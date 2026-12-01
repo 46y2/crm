@@ -132,6 +132,7 @@ function doPost(e) {
       case 'updateFinanzasProyecto': message = handleUpdateFinanzasProyecto_(data); break;
       case 'createCliente': message = handleCreateCliente_(data, authUser); break;
       case 'updateCliente': message = handleUpdateCliente_(data); break;
+      case 'deleteCliente': message = handleDeleteById_('clientes', data.id, 'Cliente'); break;
       case 'createComunicacion': message = handleCreateComunicacion_(data, authUser); break;
       case 'updateComunicacion': message = handleUpdateComunicacion_(data); break;
       case 'deleteComunicacion': message = handleDeleteById_('comunicaciones', data.id, 'Comunicación'); break;

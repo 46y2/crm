@@ -14,6 +14,7 @@ import {
   Download,
   FileCheck2,
   Trash2,
+  Loader2,
 } from 'lucide-react';
 import { AppData, GlobalFilters, MovimientoTesoreria, TreasuryAttachment } from '../../types';
 import {
@@ -23,6 +24,7 @@ import {
   matchesCommonFilters,
 } from '../../services/api';
 import {
+  ConfirmDeleteModal,
   getStatusAccentTone,
   IconActionBtn,
   ModalShell,
@@ -105,7 +107,9 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
   const [editingRec, setEditingRec] = useState<MovimientoTesoreria | null>(null);
   const [modalMode, setModalMode] = useState<'new' | 'edit' | 'payment'>('new');
   const [viewerRec, setViewerRec] = useState<MovimientoTesoreria | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<MovimientoTesoreria | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
 
   const tableScrollRef = useRef<HTMLDivElement>(null);
 
@@ -339,14 +343,30 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
   const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setUploadingFile(true);
     const objectUrl = URL.createObjectURL(file);
-    setPendingAttachment({
-      name: file.name,
-      category: formState.docCategory,
-      url: objectUrl,
-      isImage: file.type.startsWith('image/'),
-      sizeKB: Math.max(1, Math.round(file.size / 1024)),
-    });
+    const reader = new FileReader();
+    reader.onload = () => {
+      setPendingAttachment({
+        name: file.name,
+        category: formState.docCategory,
+        url: objectUrl,
+        isImage: file.type.startsWith('image/'),
+        sizeKB: Math.max(1, Math.round(file.size / 1024)),
+      });
+      setUploadingFile(false);
+    };
+    reader.onerror = () => {
+      setPendingAttachment({
+        name: file.name,
+        category: formState.docCategory,
+        url: objectUrl,
+        isImage: file.type.startsWith('image/'),
+        sizeKB: Math.max(1, Math.round(file.size / 1024)),
+      });
+      setUploadingFile(false);
+    };
+    reader.readAsArrayBuffer(file);
   };
 
   const handleSaveMovement = async (e: React.FormEvent) => {
@@ -1015,7 +1035,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                           icon={Trash2}
                           tone="rose"
                           title="Eliminar Movimiento"
-                          onClick={() => onDeleteMovimiento(r.id)}
+                          onClick={() => setDeleteTarget(r)}
                         />
                       </div>
                     </td>
@@ -1216,10 +1236,15 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
               <div className="border border-dashed border-[var(--border-strong)] rounded-xl p-3 bg-[var(--bg-well)] space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600/15 hover:bg-indigo-600/25 text-indigo-700 dark:text-indigo-300 font-semibold cursor-pointer">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Subir Archivo</span>
+                    {uploadingFile ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{uploadingFile ? 'Subiendo...' : 'Subir Archivo'}</span>
                     <input
                       type="file"
+                      disabled={uploadingFile}
                       accept=".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.docx"
                       className="hidden"
                       onChange={handleFileSelected}
@@ -1261,21 +1286,36 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
-            <button
-              type="button"
-              onClick={() => setModalOpen(false)}
-              className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
-            >
-              {saving ? 'Guardando...' : 'Guardar en Tesorería'}
-            </button>
+          <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)]">
+            <div>
+              {editingRec && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(editingRec)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Eliminar</span>
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={saving || uploadingFile}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
+              >
+                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                <span>{saving ? (editingRec ? 'Actualizando...' : 'Guardando...') : 'Guardar en Tesorería'}</span>
+              </button>
+            </div>
           </div>
         </form>
       </ModalShell>
@@ -1396,6 +1436,18 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
           </div>
         )}
       </ModalShell>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        itemLabel={deleteTarget ? `${deleteTarget.id} · ${deleteTarget.cliente} (${deleteTarget.glosa})` : ''}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          await onDeleteMovimiento(deleteTarget.id);
+          if (editingRec?.id === deleteTarget.id) setModalOpen(false);
+          if (viewerRec?.id === deleteTarget.id) setViewerRec(null);
+        }}
+      />
     </div>
   );
 };

@@ -10,10 +10,11 @@ import {
   Eye,
   Pencil,
   Trash2,
+  Loader2,
 } from 'lucide-react';
 import { AppData, Comunicacion, GlobalFilters } from '../../types';
 import { matchesCommonFilters } from '../../services/api';
-import { AccentTone, IconActionBtn, ModalShell, SemanticCard } from '../ui/CardPrimitives';
+import { AccentTone, ConfirmDeleteModal, IconActionBtn, ModalShell, SemanticCard } from '../ui/CardPrimitives';
 
 interface ComunicacionesViewProps {
   data: AppData;
@@ -64,6 +65,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
 }) => {
   const [canalFilter, setCanalFilter] = useState('');
   const [detailCom, setDetailCom] = useState<Comunicacion | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Comunicacion | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -236,7 +238,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                       icon={Trash2}
                       tone="rose"
                       title="Eliminar registro"
-                      onClick={() => onDeleteComunicacion(m.id)}
+                      onClick={() => setDeleteTarget(m)}
                     />
                   </div>
                 </div>
@@ -317,26 +319,36 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
               <button
                 type="button"
-                onClick={() => {
-                  const target = detailCom;
-                  setDetailCom(null);
-                  openEdit(target);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
+                onClick={() => setDeleteTarget(detailCom)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
               >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>Editar</span>
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Eliminar</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setDetailCom(null)}
-                className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] font-semibold cursor-pointer"
-              >
-                Cerrar
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailCom;
+                    setDetailCom(null);
+                    openEdit(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Editar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDetailCom(null)}
+                  className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] font-semibold cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -471,13 +483,25 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
             >
-              {saving ? 'Guardando...' : editingId ? 'Guardar Cambios' : 'Registrar'}
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>{saving ? (editingId ? 'Actualizando...' : 'Guardando...') : editingId ? 'Guardar Cambios' : 'Registrar'}</span>
             </button>
           </div>
         </form>
       </ModalShell>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        itemLabel={deleteTarget ? `${deleteTarget.id} · ${deleteTarget.cliente}` : ''}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          await onDeleteComunicacion(deleteTarget.id);
+          if (detailCom?.id === deleteTarget.id) setDetailCom(null);
+        }}
+      />
     </div>
   );
 };

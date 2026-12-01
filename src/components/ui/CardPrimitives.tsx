@@ -1,7 +1,9 @@
-import React, { useEffect } from 'react';
-import { X, LucideIcon } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { X, LucideIcon, Loader2, Trash2 } from 'lucide-react';
 
 export type AccentTone = 'emerald' | 'amber' | 'rose' | 'indigo' | 'sky' | 'neutral';
+
+const OPEN_MODAL_STACK: string[] = [];
 
 const ACCENT_BAR_COLORS: Record<AccentTone, string> = {
   emerald: 'bg-emerald-500 dark:bg-emerald-400',
@@ -218,22 +220,39 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   headerActions,
   children,
 }) => {
+  const modalId = useId();
+  const mouseDownBackdropRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
+    OPEN_MODAL_STACK.push(modalId);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && OPEN_MODAL_STACK[OPEN_MODAL_STACK.length - 1] === modalId) {
+        e.stopPropagation();
+        onCloseRef.current();
+      }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+    return () => {
+      const idx = OPEN_MODAL_STACK.lastIndexOf(modalId);
+      if (idx >= 0) OPEN_MODAL_STACK.splice(idx, 1);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open, modalId]);
 
   if (!open) return null;
 
   return (
     <div
       className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      onMouseDown={(e) => {
+        mouseDownBackdropRef.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (mouseDownBackdropRef.current && e.target === e.currentTarget) onClose();
+        mouseDownBackdropRef.current = false;
       }}
     >
       <div
@@ -258,7 +277,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
             <button
               type="button"
               onClick={onClose}
-              title="Cerrar"
+              title="Cerrar (Esc)"
               aria-label="Cerrar"
               className="w-8 h-8 rounded-xl bg-[var(--bg-elevated)] hover:border-[var(--border-strong)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] inline-flex items-center justify-center transition cursor-pointer"
             >
@@ -269,5 +288,91 @@ export const ModalShell: React.FC<ModalShellProps> = ({
         {children}
       </div>
     </div>
+  );
+};
+
+interface ConfirmDeleteModalProps {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => Promise<void> | void;
+  itemLabel?: string;
+}
+
+export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
+  open,
+  onClose,
+  onConfirm,
+  itemLabel,
+}) => {
+  const [deleting, setDeleting] = useState(false);
+
+  const handleConfirm = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await onConfirm();
+      onClose();
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <ModalShell
+      open={open}
+      onClose={() => {
+        if (!deleting) onClose();
+      }}
+      title="Confirmar eliminación"
+      subtitle="Acción de eliminación"
+      maxWidthClass="max-w-md"
+    >
+      <div className="space-y-4 text-xs">
+        <div className="flex items-start gap-3 p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+          <div className="w-9 h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+            <Trash2 className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-[var(--ink-primary)]">
+              Seguro que quiere eliminar este elemento?
+            </p>
+            {itemLabel && (
+              <p className="text-[11px] text-[var(--ink-secondary)] mt-1 truncate" title={itemLabel}>
+                {itemLabel}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] font-semibold cursor-pointer disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={handleConfirm}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer disabled:opacity-60"
+          >
+            {deleting ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span>Eliminando...</span>
+              </>
+            ) : (
+              <>
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Eliminar</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    </ModalShell>
   );
 };

@@ -15,10 +15,12 @@ import {
   CalendarDays,
   Table2,
   MapPin,
+  Loader2,
 } from 'lucide-react';
 import { AppData, GlobalFilters, Hito, RoadmapChannelId, RoadmapLaneId } from '../../types';
 import { inferChannel, inferLane, matchesCommonFilters } from '../../services/api';
 import {
+  ConfirmDeleteModal,
   getStatusAccentTone,
   IconActionBtn,
   ModalShell,
@@ -81,9 +83,11 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
   const [expandedCluster, setExpandedCluster] = useState(false);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [detailHito, setDetailHito] = useState<Hito | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Hito | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editingHitoId, setEditingHitoId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [cyclingStatus, setCyclingStatus] = useState(false);
 
   const canvasRef = useRef<HTMLDivElement>(null);
 
@@ -208,11 +212,16 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
   };
 
   const handleCycleStatus = async (h: Hito) => {
-    const order = ['Programado', 'Por Confirmar', 'Confirmado', 'Realizado', 'Rechazado'];
-    const idx = order.findIndex((s) => s.toLowerCase() === h.estado.toLowerCase());
-    const nextStatus = order[(idx + 1) % order.length];
-    await onUpdateHito(h.id, { estado: nextStatus });
-    setDetailHito((prev) => (prev && prev.id === h.id ? { ...prev, estado: nextStatus } : prev));
+    setCyclingStatus(true);
+    try {
+      const order = ['Programado', 'Por Confirmar', 'Confirmado', 'Realizado', 'Rechazado'];
+      const idx = order.findIndex((s) => s.toLowerCase() === h.estado.toLowerCase());
+      const nextStatus = order[(idx + 1) % order.length];
+      await onUpdateHito(h.id, { estado: nextStatus });
+      setDetailHito((prev) => (prev && prev.id === h.id ? { ...prev, estado: nextStatus } : prev));
+    } finally {
+      setCyclingStatus(false);
+    }
   };
 
   // Drag-to-scroll for Roadmap canvas
@@ -661,7 +670,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onDeleteHito(n.id);
+                                  setDeleteTarget(n);
                                 }}
                                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                               >
@@ -784,7 +793,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                                   icon={Trash2}
                                   tone="rose"
                                   title="Eliminar hito"
-                                  onClick={() => onDeleteHito(ev.id)}
+                                  onClick={() => setDeleteTarget(ev)}
                                 />
                               </div>
                             </div>
@@ -876,7 +885,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                                 icon={Trash2}
                                 tone="rose"
                                 title="Eliminar"
-                                onClick={() => onDeleteHito(ev.id)}
+                                onClick={() => setDeleteTarget(ev)}
                               />
                             </div>
                           </td>
@@ -940,13 +949,15 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={cyclingStatus}
                   onClick={() => handleCycleStatus(detailHito)}
-                  className="px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] disabled:opacity-60 font-semibold cursor-pointer"
                 >
-                  Cambiar Estado
+                  {cyclingStatus && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                  <span>{cyclingStatus ? 'Actualizando...' : 'Cambiar Estado'}</span>
                 </button>
                 <button
                   type="button"
@@ -959,6 +970,14 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                 >
                   <Pencil className="w-3.5 h-3.5" />
                   <span>Editar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(detailHito)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Eliminar</span>
                 </button>
               </div>
               <button
@@ -1103,13 +1122,25 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
             >
-              {saving ? 'Guardando...' : editingHitoId ? 'Actualizar Hito' : 'Guardar Hito'}
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>{saving ? (editingHitoId ? 'Actualizando...' : 'Guardando...') : editingHitoId ? 'Actualizar Hito' : 'Guardar Hito'}</span>
             </button>
           </div>
         </form>
       </ModalShell>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        itemLabel={deleteTarget ? `${deleteTarget.id} · ${deleteTarget.titulo}` : ''}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          await onDeleteHito(deleteTarget.id);
+          if (detailHito?.id === deleteTarget.id) setDetailHito(null);
+        }}
+      />
     </div>
   );
 };

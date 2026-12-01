@@ -9,6 +9,7 @@ import {
   ExternalLink,
   X,
   Eye,
+  Loader2,
 } from 'lucide-react';
 import { AppData, Entregable, GlobalFilters, Proyecto } from '../../types';
 import { formatCLP, formatShortCLP, matchesCommonFilters } from '../../services/api';
@@ -71,6 +72,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   const [createOpen, setCreateOpen] = useState(false);
   const [drawerProyectoId, setDrawerProyectoId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const drawerMouseDownBackdropRef = React.useRef(false);
 
   const activeDrawerId = externalEditingId || drawerProyectoId;
   const activeProyecto = useMemo(
@@ -129,10 +131,19 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
     [data.proyectos, filters]
   );
 
-  const closeDrawer = () => {
+  const closeDrawer = React.useCallback(() => {
     setDrawerProyectoId(null);
     onClearExternalEditing?.();
-  };
+  }, [onClearExternalEditing]);
+
+  React.useEffect(() => {
+    if (!activeProyecto) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeDrawer();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeProyecto, closeDrawer]);
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -593,9 +604,10 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
             >
-              {saving ? 'Creando...' : 'Crear Proyecto'}
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>{saving ? 'Guardando...' : 'Crear Proyecto'}</span>
             </button>
           </div>
         </form>
@@ -605,8 +617,12 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
       {activeProyecto && (
         <div
           className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex justify-end"
+          onMouseDown={(e) => {
+            drawerMouseDownBackdropRef.current = e.target === e.currentTarget;
+          }}
           onClick={(e) => {
-            if (e.target === e.currentTarget) closeDrawer();
+            if (drawerMouseDownBackdropRef.current && e.target === e.currentTarget) closeDrawer();
+            drawerMouseDownBackdropRef.current = false;
           }}
         >
           <div className="w-full max-w-lg h-full bg-[var(--bg-surface)] border-l border-[var(--border-strong)] p-5 sm:p-6 overflow-y-auto custom-scrollbar space-y-5 shadow-2xl">
@@ -772,9 +788,10 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
                 >
-                  {saving ? 'Guardando...' : 'Guardar Cambios'}
+                  {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                  <span>{saving ? 'Guardando...' : 'Guardar Cambios'}</span>
                 </button>
               </div>
             </form>

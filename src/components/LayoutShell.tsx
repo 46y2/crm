@@ -8,7 +8,6 @@ import {
   GitBranch,
   Landmark,
   ChevronLeft,
-  ChevronRight,
   Sun,
   Moon,
   RefreshCw,
@@ -159,8 +158,18 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
         setProfileMenuOpen(false);
       }
     };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setProfileMenuOpen(false);
+        setMobileMenuOpen(false);
+      }
+    };
     document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
   }, []);
 
   const currentNav = NAV_ITEMS.find((n) => n.id === currentView) || NAV_ITEMS[0];
@@ -253,11 +262,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
       <div className="h-full flex flex-col justify-between bg-[var(--bg-surface)] border-r border-[var(--border-subtle)] select-none">
         <div>
           {/* Top Brand + Subtle Collapse Chevron */}
-          <div
-            className={`relative h-20 flex items-center border-b border-[var(--border-subtle)] ${
-              collapsed ? 'justify-center px-2' : 'justify-between pl-[17px] pr-3'
-            }`}
-          >
+          <div className="relative h-20 flex items-center justify-between pl-[11px] pr-3 border-b border-[var(--border-subtle)]">
             <button
               type="button"
               onClick={() => {
@@ -267,26 +272,33 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               className="flex items-center min-w-0 cursor-pointer"
               title="Ir al Dashboard"
             >
-              {collapsed ? (
+              <div
+                className={`relative h-[58px] shrink-0 overflow-hidden transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  collapsed ? 'w-[58px]' : 'w-[144px]'
+                }`}
+              >
                 <img
                   src={compactLogoSrc}
                   alt="Outside Co."
-                  className={`h-[58px] w-auto object-contain shrink-0 ${logoBlendClass}`}
+                  className={`absolute left-0 top-0 h-[58px] w-[58px] max-w-none object-contain object-left transition-opacity duration-200 ${logoBlendClass} ${
+                    collapsed ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                  }`}
                 />
-              ) : (
                 <img
                   src={fullLogoSrc}
                   alt="Outside Co."
-                  className={`h-[58px] w-auto max-w-none object-contain object-left ${logoBlendClass}`}
+                  className={`absolute left-0 top-0 h-[58px] w-[144px] max-w-none object-contain object-left transition-opacity duration-300 ${logoBlendClass} ${
+                    collapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                  }`}
                 />
-              )}
+              </div>
             </button>
 
             {isMobile ? (
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-1.5 rounded-lg text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
+                className="p-1.5 rounded-lg text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer shrink-0"
                 aria-label="Cerrar menú"
               >
                 <X className="w-5 h-5" />
@@ -295,17 +307,21 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               <button
                 type="button"
                 onClick={onToggleSidebar}
-                className="absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:border-[var(--border-strong)] shadow-xs flex items-center justify-center transition cursor-pointer z-20"
+                className="absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:border-[var(--border-strong)] shadow-xs flex items-center justify-center transition-colors cursor-pointer z-20"
                 title={collapsed ? 'Expandir barra lateral' : 'Contraer barra lateral'}
                 aria-label={collapsed ? 'Expandir barra lateral' : 'Contraer barra lateral'}
               >
-                {collapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
+                <ChevronLeft
+                  className={`w-3.5 h-3.5 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    collapsed ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
             )}
           </div>
 
           {/* Navigation */}
-          <nav className="p-2.5 space-y-1">
+          <nav className="p-2.5 space-y-1 overflow-x-hidden">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = currentView === item.id;
@@ -318,16 +334,20 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                     if (isMobile) setMobileMenuOpen(false);
                   }}
                   title={collapsed ? item.label : undefined}
-                  className={`w-full flex items-center ${
-                    collapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2.5'
-                  } rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  className={`w-full flex items-center px-[21px] py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                     active
                       ? 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-strong)] shadow-xs'
                       : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]/65 border border-transparent'
                   }`}
                 >
                   <Icon className={`w-4 h-4 shrink-0 text-[var(--ink-primary)] dark:text-[#fcf8f8] ${active ? '' : 'opacity-80'}`} />
-                  {!collapsed && <span className="truncate">{item.label}</span>}
+                  <span
+                    className={`truncate whitespace-nowrap overflow-hidden transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      collapsed ? 'max-w-0 opacity-0 ml-0' : 'max-w-[175px] opacity-100 ml-3'
+                    }`}
+                  >
+                    {item.label}
+                  </span>
                 </button>
               );
             })}
@@ -341,17 +361,19 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             type="button"
             onClick={onToggleTheme}
             title={theme === 'dark' ? 'Cambiar a Papel Claro' : 'Cambiar a Modo Oscuro'}
-            className={`w-full flex items-center ${
-              collapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2'
-            } rounded-xl bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] transition cursor-pointer`}
+            className="w-full flex items-center px-[21px] py-2 rounded-xl bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] transition-colors cursor-pointer overflow-hidden"
           >
-            <span className="flex items-center gap-2.5">
-              {theme === 'dark' ? (
-                <Sun className="w-4 h-4 text-amber-400 shrink-0" />
-              ) : (
-                <Moon className="w-4 h-4 text-indigo-600 shrink-0" />
-              )}
-              {!collapsed && <span>{theme === 'dark' ? 'Modo Papel Claro' : 'Modo Oscuro'}</span>}
+            {theme === 'dark' ? (
+              <Sun className="w-4 h-4 text-amber-400 shrink-0" />
+            ) : (
+              <Moon className="w-4 h-4 text-indigo-600 shrink-0" />
+            )}
+            <span
+              className={`whitespace-nowrap overflow-hidden transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                collapsed ? 'max-w-0 opacity-0 ml-0' : 'max-w-[175px] opacity-100 ml-2.5'
+              }`}
+            >
+              {theme === 'dark' ? 'Modo Papel Claro' : 'Modo Oscuro'}
             </span>
           </button>
 
@@ -360,24 +382,23 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             type="button"
             onClick={onOpenConfig}
             title={isLiveConnected ? 'Conectado a Google Sheets' : 'Configurar conexión Google Sheets'}
-            className={`w-full flex items-center ${
-              collapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2'
-            } rounded-xl bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition cursor-pointer`}
+            className="w-full flex items-center px-[21px] py-2 rounded-xl bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer overflow-hidden"
           >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <Database className="w-4 h-4 shrink-0 text-[var(--ink-primary)] dark:text-[#fcf8f8]" />
-              {!collapsed && (
-                <span className="truncate">
-                  {isLiveConnected ? 'Sheets Conectado' : scriptUrl ? 'Sheets (Sin sesión)' : 'Modo Demo Local'}
-                </span>
-              )}
-            </span>
-            {!collapsed &&
-              (isLiveConnected ? (
+            <Database className="w-4 h-4 shrink-0 text-[var(--ink-primary)] dark:text-[#fcf8f8]" />
+            <span
+              className={`flex-1 flex items-center justify-between gap-2 min-w-0 overflow-hidden transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                collapsed ? 'max-w-0 opacity-0 ml-0' : 'max-w-[175px] opacity-100 ml-2.5'
+              }`}
+            >
+              <span className="truncate whitespace-nowrap">
+                {isLiveConnected ? 'Sheets Conectado' : scriptUrl ? 'Sheets (Sin sesión)' : 'Modo Demo Local'}
+              </span>
+              {isLiveConnected ? (
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
               ) : (
                 <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              ))}
+              )}
+            </span>
           </button>
 
           {/* User Profile Menu */}
@@ -385,9 +406,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             <button
               type="button"
               onClick={() => setProfileMenuOpen((v) => !v)}
-              className={`w-full flex items-center ${
-                collapsed ? 'justify-center p-1.5' : 'gap-2.5 px-2.5 py-2'
-              } rounded-xl hover:bg-[var(--bg-elevated)] border border-transparent hover:border-[var(--border-subtle)] transition cursor-pointer text-left`}
+              className="w-full flex items-center px-[13px] py-1.5 rounded-xl hover:bg-[var(--bg-elevated)] border border-transparent hover:border-[var(--border-subtle)] transition-colors cursor-pointer text-left overflow-hidden"
             >
               {displayUser.fotoUrl ? (
                 <img
@@ -400,17 +419,19 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                   {getUserInitials(displayUser.nombre || displayUser.email)}
                 </div>
               )}
-              {!collapsed && (
-                <>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-[var(--ink-primary)] truncate">
-                      {displayUser.nombre}
-                    </div>
-                    <div className="text-[10px] text-[var(--ink-muted)] truncate">{displayUser.rol}</div>
+              <div
+                className={`flex items-center justify-between gap-2 flex-1 min-w-0 overflow-hidden transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  collapsed ? 'max-w-0 opacity-0 ml-0' : 'max-w-[180px] opacity-100 ml-2.5'
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-bold text-[var(--ink-primary)] truncate">
+                    {displayUser.nombre}
                   </div>
-                  <MoreVertical className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
-                </>
-              )}
+                  <div className="text-[10px] text-[var(--ink-muted)] truncate">{displayUser.rol}</div>
+                </div>
+                <MoreVertical className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
+              </div>
             </button>
 
             {profileMenuOpen && (
@@ -495,7 +516,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
     <div className="min-h-screen flex bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden md:block shrink-0 sticky top-0 h-screen transition-all duration-300 z-40 ${
+        className={`hidden md:block shrink-0 sticky top-0 h-screen transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] z-40 ${
           sidebarCollapsed ? 'w-20' : 'w-64'
         }`}
       >

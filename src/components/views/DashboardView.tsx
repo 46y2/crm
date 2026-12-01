@@ -19,6 +19,9 @@ import {
   Check,
   Plus,
   Pencil,
+  Maximize2,
+  Minimize2,
+  X,
 } from 'lucide-react';
 import { AppData, Comunicacion, GlobalFilters, Hito, Proyecto } from '../../types';
 import {
@@ -136,6 +139,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   } | null>(null);
 
   const [detailActivity, setDetailActivity] = useState<Comunicacion | null>(null);
+  const [expandedPanel, setExpandedPanel] = useState<'followup' | 'activity' | null>(null);
+  const expandBackdropDownRef = React.useRef(false);
+
+  useEffect(() => {
+    if (!expandedPanel) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !detailFollowUp && !detailActivity) {
+        setExpandedPanel(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [expandedPanel, detailFollowUp, detailActivity]);
 
   const filteredProyectos = useMemo(
     () =>
@@ -824,33 +840,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </p>
                 </div>
 
-                <div className="inline-flex p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
-                  <button
-                    type="button"
-                    onClick={() => setFollowUpView('list')}
-                    title="Vista Lista"
-                    aria-label="Vista Lista"
-                    className={`p-1.5 rounded-lg transition cursor-pointer ${
-                      followUpView === 'list'
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    <List className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFollowUpView('calendar')}
-                    title="Vista Calendario"
-                    aria-label="Vista Calendario"
-                    className={`p-1.5 rounded-lg transition cursor-pointer ${
-                      followUpView === 'calendar'
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    <CalendarIcon className="w-3.5 h-3.5" />
-                  </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="inline-flex p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+                    <button
+                      type="button"
+                      onClick={() => setFollowUpView('list')}
+                      title="Vista Lista"
+                      aria-label="Vista Lista"
+                      className={`p-1.5 rounded-lg transition cursor-pointer ${
+                        followUpView === 'list'
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      <List className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFollowUpView('calendar')}
+                      title="Vista Calendario"
+                      aria-label="Vista Calendario"
+                      className={`p-1.5 rounded-lg transition cursor-pointer ${
+                        followUpView === 'calendar'
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      <CalendarIcon className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <IconActionBtn
+                    icon={Maximize2}
+                    title="Expandir al 50% de pantalla"
+                    onClick={() => setExpandedPanel('followup')}
+                  />
                 </div>
               </div>
 
@@ -1109,6 +1132,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <span className="px-2 py-0.5 rounded-full bg-[var(--bg-well)] border border-[var(--border-subtle)] text-emerald-600 dark:text-emerald-400">
                     {activityStats.comms} Comms
                   </span>
+                  <IconActionBtn
+                    icon={Maximize2}
+                    title="Expandir al 50% de pantalla"
+                    onClick={() => setExpandedPanel('activity')}
+                  />
                 </div>
               </div>
 
@@ -1765,6 +1793,419 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         )}
       </ModalShell>
+      {/* EXPANDED 50% SCREEN PANEL FOR FOLLOW UP OR ACTIVITY */}
+      {expandedPanel && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex justify-end"
+          onMouseDown={(e) => {
+            expandBackdropDownRef.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            if (expandBackdropDownRef.current && e.target === e.currentTarget) {
+              setExpandedPanel(null);
+            }
+            expandBackdropDownRef.current = false;
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={expandedPanel === 'followup' ? 'Follow Up Expandido' : 'Activity Expandido'}
+            className="w-full md:w-[50vw] h-full bg-[var(--bg-surface)] border-l border-[var(--border-strong)] p-5 sm:p-6 flex flex-col justify-between shadow-2xl overflow-hidden"
+          >
+            {/* Header */}
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4 shrink-0">
+              <div className="min-w-0">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-[#BFB2EA]">
+                  {expandedPanel === 'followup'
+                    ? `Agenda Comercial · ${followUpItems.length} seguimientos`
+                    : `Bitácora Reciente · ${activityStats.items.length} registros`}
+                </span>
+                <h3 className="text-base sm:text-lg font-extrabold text-[var(--ink-primary)] tracking-tight mt-0.5">
+                  {expandedPanel === 'followup' ? 'Follow Up' : 'Activity · Última Semana'}
+                </h3>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {expandedPanel === 'followup' && (
+                  <div className="inline-flex p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] mr-1">
+                    <button
+                      type="button"
+                      onClick={() => setFollowUpView('list')}
+                      title="Vista Lista"
+                      className={`p-1.5 rounded-lg transition cursor-pointer ${
+                        followUpView === 'list'
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      <List className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFollowUpView('calendar')}
+                      title="Vista Calendario"
+                      className={`p-1.5 rounded-lg transition cursor-pointer ${
+                        followUpView === 'calendar'
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      <CalendarIcon className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+                <IconActionBtn
+                  icon={Minimize2}
+                  size="md"
+                  title="Contraer panel"
+                  onClick={() => setExpandedPanel(null)}
+                />
+                <IconActionBtn
+                  icon={X}
+                  size="md"
+                  title="Cerrar (Esc)"
+                  onClick={() => setExpandedPanel(null)}
+                />
+              </div>
+            </div>
+
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto custom-scrollbar py-4 pr-1 space-y-3">
+              {expandedPanel === 'followup' ? (
+                <>
+                  <div className="flex items-center gap-1.5 bg-[var(--bg-well)] p-1 rounded-xl border border-[var(--border-subtle)]">
+                    <button
+                      type="button"
+                      onClick={() => setFollowUpHorizon(7)}
+                      className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        followUpHorizon === 7
+                          ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs border border-[var(--border-subtle)]'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      Esta semana (7d)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFollowUpHorizon(15)}
+                      className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        followUpHorizon === 15
+                          ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs border border-[var(--border-subtle)]'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      Próximos 15 días
+                    </button>
+                  </div>
+
+                  {followUpView === 'list' ? (
+                    <div className="space-y-2.5">
+                      {followUpItems.length === 0 ? (
+                        <div className="p-8 text-center rounded-xl bg-[var(--bg-well)] border border-dashed border-[var(--border-subtle)] text-xs text-[var(--ink-secondary)]">
+                          Sin seguimientos programados en este rango.
+                        </div>
+                      ) : (
+                        followUpItems.map((item) => {
+                          const ChannelIcon =
+                            item.channel === 'whatsapp'
+                              ? MessageCircle
+                              : item.channel === 'telefono'
+                              ? Phone
+                              : item.channel === 'reunion'
+                              ? Users
+                              : Mail;
+                          const iconTone =
+                            item.channel === 'whatsapp'
+                              ? 'emerald'
+                              : item.channel === 'telefono'
+                              ? 'sky'
+                              : item.channel === 'reunion'
+                              ? 'violet'
+                              : 'indigo';
+
+                          return (
+                            <div
+                              key={item.id}
+                              onClick={() => setDetailFollowUp(item)}
+                              className="p-3.5 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] transition flex items-start justify-between gap-3 cursor-pointer"
+                            >
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span
+                                    className={`text-[10px] font-bold tabular-nums ${
+                                      item.urgent
+                                        ? 'bg-indigo-600 text-white px-2 py-0.5 rounded-md'
+                                        : 'text-[var(--ink-secondary)]'
+                                    }`}
+                                  >
+                                    {item.dayLabel}
+                                  </span>
+                                  {item.urgent && (
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-[#BFB2EA]">
+                                      Prioritario
+                                    </span>
+                                  )}
+                                  <span className="text-[11px] font-mono text-[var(--ink-muted)]">{item.date}</span>
+                                </div>
+                                <div className="text-sm font-bold text-[var(--ink-primary)]">{item.cliente}</div>
+                                <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">{item.motivo}</p>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <IconActionBtn
+                                  icon={ChannelIcon}
+                                  tone={iconTone}
+                                  title={
+                                    item.channel === 'whatsapp'
+                                      ? 'Enviar WhatsApp'
+                                      : item.channel === 'mail'
+                                      ? 'Enviar Correo'
+                                      : 'Ver compromiso'
+                                  }
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (item.channel === 'whatsapp') onOpenWhatsApp(item.cliente, item.proyecto);
+                                    else if (item.channel === 'mail') onOpenEmail(item.cliente, item.proyecto);
+                                    else setDetailFollowUp(item);
+                                  }}
+                                />
+                                <IconActionBtn
+                                  icon={Pencil}
+                                  title="Editar seguimiento"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (item.rawHito) onEditHito(item.rawHito);
+                                    else if (item.rawCom) onEditComunicacion(item.rawCom);
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="bg-[var(--bg-well)] rounded-xl p-4 border border-[var(--border-subtle)]">
+                        <div className="flex items-center justify-between mb-3">
+                          <button
+                            type="button"
+                            onClick={() => changeCalMonth(-1)}
+                            className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--ink-primary)] cursor-pointer"
+                            aria-label="Mes anterior"
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+                          <span className="text-xs font-bold uppercase tracking-wider text-[var(--ink-primary)]">
+                            {monthNames[calMonth]} {calYear}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => changeCalMonth(1)}
+                            className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--ink-primary)] cursor-pointer"
+                            aria-label="Mes siguiente"
+                          >
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-7 text-center text-[10px] font-bold text-[var(--ink-muted)] mb-1.5">
+                          <span>LUN</span><span>MAR</span><span>MIÉ</span><span>JUE</span><span>VIE</span><span>SÁB</span><span>DOM</span>
+                        </div>
+
+                        <div className="grid grid-cols-7 gap-1.5 text-center">
+                          {Array.from({ length: startWeekday }).map((_, i) => (
+                            <div key={`exp-empty-${i}`} className="h-9" />
+                          ))}
+                          {Array.from({ length: daysInMonth }).map((_, idx) => {
+                            const day = idx + 1;
+                            const mm = String(calMonth + 1).padStart(2, '0');
+                            const dd = String(day).padStart(2, '0');
+                            const dateStr = `${calYear}-${mm}-${dd}`;
+                            const isSelected = selectedCalDate === dateStr;
+                            const hasEvent = followUpDateSet.has(dateStr);
+                            return (
+                              <button
+                                key={dateStr}
+                                type="button"
+                                onClick={() => setSelectedCalDate(dateStr)}
+                                className={`relative h-9 rounded-lg text-xs font-semibold flex flex-col items-center justify-center transition cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-indigo-600 text-white font-bold shadow-xs'
+                                    : 'text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]'
+                                }`}
+                              >
+                                <span>{day}</span>
+                                {hasEvent && (
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full ${
+                                      isSelected ? 'bg-emerald-400' : 'bg-indigo-500 dark:bg-[#BFB2EA]'
+                                    }`}
+                                  />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between mb-2 text-xs">
+                          <span className="font-bold text-[var(--ink-primary)]">Agenda {selectedCalDate}</span>
+                          <span className="text-[11px] text-[var(--ink-secondary)]">
+                            {selectedDayEvents.length} eventos
+                          </span>
+                        </div>
+                        <div className="space-y-2">
+                          {selectedDayEvents.length === 0 ? (
+                            <div className="p-4 rounded-xl bg-[var(--bg-well)] text-xs text-[var(--ink-muted)] text-center border border-[var(--border-subtle)]">
+                              Sin seguimientos este día.
+                            </div>
+                          ) : (
+                            selectedDayEvents.map((ev) => (
+                              <div
+                                key={ev.id}
+                                onClick={() => setDetailFollowUp(ev)}
+                                className="p-3 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--bg-elevated)]"
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold text-[var(--ink-primary)]">{ev.cliente}</div>
+                                  <div className="text-xs text-[var(--ink-secondary)] mt-0.5">{ev.motivo}</div>
+                                </div>
+                                <IconActionBtn
+                                  icon={Pencil}
+                                  title="Editar"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (ev.rawHito) onEditHito(ev.rawHito);
+                                    else if (ev.rawCom) onEditComunicacion(ev.rawCom);
+                                  }}
+                                />
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                    <span className="px-2.5 py-1 rounded-full bg-[var(--bg-well)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA]">
+                      {activityStats.reunions} Reuniones
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-[var(--bg-well)] border border-[var(--border-subtle)] text-sky-600 dark:text-sky-400">
+                      {activityStats.emails} Emails
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-[var(--bg-well)] border border-[var(--border-subtle)] text-emerald-600 dark:text-emerald-400">
+                      {activityStats.comms} Comms
+                    </span>
+                  </div>
+
+                  {activityStats.items.length === 0 ? (
+                    <div className="p-8 text-center rounded-xl bg-[var(--bg-well)] border border-dashed border-[var(--border-subtle)] text-xs text-[var(--ink-secondary)]">
+                      No hay actividad registrada para este filtro.
+                    </div>
+                  ) : (
+                    activityStats.items.map((act) => {
+                      const low = act.canal.toLowerCase();
+                      const Icon = low.includes('whatsapp')
+                        ? MessageCircle
+                        : low.includes('reuni') || low.includes('workshop')
+                        ? Users
+                        : low.includes('tel')
+                        ? Phone
+                        : String(act.resumen).startsWith('[Enviado]')
+                        ? Send
+                        : Mail;
+                      const iconCls = low.includes('whatsapp')
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : low.includes('reuni') || low.includes('workshop') || low.includes('video')
+                        ? 'text-violet-600 dark:text-violet-400'
+                        : low.includes('tel')
+                        ? 'text-sky-600 dark:text-sky-400'
+                        : 'text-indigo-600 dark:text-[#BFB2EA]';
+
+                      return (
+                        <div
+                          key={act.id}
+                          onClick={() => setDetailActivity(act)}
+                          className="p-3.5 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] transition flex items-start gap-3 cursor-pointer"
+                        >
+                          <div className={`w-9 h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 mt-0.5 ${iconCls}`}>
+                            <Icon className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-xs sm:text-sm font-bold text-[var(--ink-primary)] truncate">
+                                  {act.cliente}
+                                </span>
+                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] shrink-0">
+                                  {act.canal}
+                                </span>
+                              </div>
+                              <span className="text-[11px] font-mono text-[var(--ink-muted)] shrink-0">
+                                {act.fecha}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[var(--ink-primary)]/90 leading-relaxed">{act.resumen}</p>
+                            {act.acuerdos && (
+                              <p className="text-[11px] text-[var(--ink-secondary)] leading-relaxed">
+                                Acuerdos: {act.acuerdos}
+                              </p>
+                            )}
+                            {act.proximaAccion && (
+                              <p className="text-[11px] font-semibold text-indigo-600 dark:text-[#BFB2EA]">
+                                Próx: {act.proximaAccion}
+                              </p>
+                            )}
+                          </div>
+                          <IconActionBtn
+                            icon={Pencil}
+                            title="Editar registro"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onEditComunicacion(act);
+                            }}
+                          />
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-xs shrink-0">
+              {expandedPanel === 'followup' ? (
+                <button
+                  type="button"
+                  onClick={onCreateHito}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Agendar nuevo hito</span>
+                </button>
+              ) : (
+                <span className="text-[11px] text-[var(--ink-secondary)]">
+                  Mostrando {activityStats.items.length} interacciones recientes
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setExpandedPanel(null)}
+                className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-semibold cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

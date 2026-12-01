@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Mail, MessageCircle, Phone, MapPin, Pencil, Plus, Building2, UserCheck } from 'lucide-react';
+import { Mail, MessageCircle, Phone, MapPin, Pencil, Plus, Building2, UserCheck, Trash2, Loader2 } from 'lucide-react';
 import { AppData, Cliente, GlobalFilters } from '../../types';
 import { matchesCommonFilters, sanitizeHttpsUrl } from '../../services/api';
 import {
+  ConfirmDeleteModal,
   getStatusAccentTone,
   IconActionBtn,
   ModalShell,
@@ -15,6 +16,7 @@ interface ClientesViewProps {
   filters: GlobalFilters;
   onCreateCliente: (payload: Omit<Cliente, 'id'>) => Promise<void>;
   onUpdateCliente: (id: string, updates: Partial<Cliente>) => Promise<void>;
+  onDeleteCliente: (id: string) => Promise<void>;
   onOpenEmail: (cliente?: string, proyectoId?: string, clienteId?: string) => void;
   onOpenWhatsApp: (cliente?: string, proyectoId?: string, clienteId?: string) => void;
 }
@@ -42,12 +44,14 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
   filters,
   onCreateCliente,
   onUpdateCliente,
+  onDeleteCliente,
   onOpenEmail,
   onOpenWhatsApp,
 }) => {
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [detailCliente, setDetailCliente] = useState<Cliente | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Cliente | null>(null);
   const [formState, setFormState] = useState(EMPTY_CLIENT_FORM);
   const [saving, setSaving] = useState(false);
 
@@ -334,6 +338,14 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  onClick={() => setDeleteTarget(detailCliente)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Eliminar</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     const c = detailCliente;
                     setDetailCliente(null);
@@ -478,24 +490,56 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
-            <button
-              type="button"
-              onClick={() => setFormOpen(false)}
-              className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
-            >
-              {saving ? 'Guardando...' : editingId ? 'Guardar Cambios' : 'Crear Cliente'}
-            </button>
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <div>
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const found = data.clientes.find((c) => c.id === editingId) || null;
+                    if (found) setDeleteTarget(found);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Eliminar Cliente</span>
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setFormOpen(false)}
+                className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
+              >
+                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                <span>
+                  {saving ? (editingId ? 'Actualizando...' : 'Guardando...') : editingId ? 'Guardar Cambios' : 'Crear Cliente'}
+                </span>
+              </button>
+            </div>
           </div>
         </form>
       </ModalShell>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        itemLabel={deleteTarget ? `${deleteTarget.id} · ${deleteTarget.empresa}` : ''}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          await onDeleteCliente(deleteTarget.id);
+          if (detailCliente?.id === deleteTarget.id) setDetailCliente(null);
+          if (editingId === deleteTarget.id) setFormOpen(false);
+        }}
+      />
     </div>
   );
 };

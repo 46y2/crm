@@ -11,6 +11,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   X,
+  Loader2,
 } from 'lucide-react';
 import { AppData, DriveItemFile, DriveItemFolder, Entregable, GlobalFilters } from '../../types';
 import {
@@ -76,6 +77,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
   const [createOpen, setCreateOpen] = useState(false);
   const [editDoc, setEditDoc] = useState<Entregable | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
   const [formError, setFormError] = useState('');
 
   // Create form state
@@ -182,6 +184,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       return;
     }
     setFormError('');
+    setUploadingFile(true);
     const objectUrl = URL.createObjectURL(file);
     const reader = new FileReader();
     reader.onload = () => {
@@ -195,6 +198,11 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         localPreviewUrl: objectUrl,
         titulo: prev.titulo.trim() ? prev.titulo : file.name,
       }));
+      setUploadingFile(false);
+    };
+    reader.onerror = () => {
+      setFormError('No se pudo leer el archivo seleccionado.');
+      setUploadingFile(false);
     };
     reader.readAsDataURL(file);
   };
@@ -409,9 +417,13 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
           <div className="p-3 rounded-xl bg-[var(--bg-well)] border border-dashed border-[var(--border-strong)] space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] font-semibold cursor-pointer transition">
-                <Upload className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
-                <span>Subir desde PC</span>
-                <input type="file" className="hidden" onChange={handlePcFile} />
+                {uploadingFile ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600 dark:text-[#BFB2EA] shrink-0" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA] shrink-0" />
+                )}
+                <span>{uploadingFile ? 'Subiendo...' : 'Subir desde PC'}</span>
+                <input type="file" disabled={uploadingFile} className="hidden" onChange={handlePcFile} />
               </label>
 
               <button
@@ -561,10 +573,17 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
             </button>
             <button
               type="submit"
-              disabled={saving}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+              disabled={saving || uploadingFile}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
             >
-              {saving ? 'Guardando...' : 'Vincular Entregable'}
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>
+                {saving
+                  ? createForm.fileBase64
+                    ? 'Subiendo...'
+                    : 'Guardando...'
+                  : 'Vincular Entregable'}
+              </span>
             </button>
           </div>
         </form>
@@ -683,9 +702,10 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
             >
-              {saving ? 'Guardando...' : 'Guardar Cambios'}
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>{saving ? 'Actualizando...' : 'Guardar Cambios'}</span>
             </button>
           </div>
         </form>
@@ -831,16 +851,21 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
             </div>
             <button
               type="button"
+              disabled={driveLoading}
               onClick={() => loadDriveFolder('', driveQuery)}
-              className="px-3 py-2 rounded-xl bg-indigo-600 text-white font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-semibold cursor-pointer"
             >
-              Buscar
+              {driveLoading && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>{driveLoading ? 'Cargando...' : 'Buscar'}</span>
             </button>
           </div>
 
           <div className="max-h-72 overflow-y-auto custom-scrollbar space-y-1.5">
             {driveLoading ? (
-              <div className="py-8 text-center text-[var(--ink-muted)]">Cargando Drive...</div>
+              <div className="py-8 flex items-center justify-center gap-2 text-[var(--ink-muted)]">
+                <Loader2 className="w-4 h-4 animate-spin text-indigo-600 dark:text-[#BFB2EA]" />
+                <span>Cargando Drive...</span>
+              </div>
             ) : (
               <>
                 {driveFolders.map((f) => (

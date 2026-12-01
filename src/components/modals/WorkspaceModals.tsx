@@ -5,15 +5,15 @@ import {
   Copy,
   Check,
   Database,
-  Lock,
   Upload,
   KeyRound,
   User as UserIcon,
   ExternalLink,
   Trash2,
+  Loader2,
 } from 'lucide-react';
 import { AuthUser, Cliente, Proyecto, ThemeMode } from '../../types';
-import { ModalShell } from '../ui/CardPrimitives';
+import { ConfirmDeleteModal, ModalShell } from '../ui/CardPrimitives';
 import { FULL_APPS_SCRIPT_CODE } from '../../data/appsScriptCode';
 import { getUserInitials, normalizeProfilePhotoUrl } from '../../services/api';
 
@@ -348,7 +348,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             disabled={loading}
             className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold transition cursor-pointer flex items-center justify-center gap-2 shadow-sm"
           >
-            {loading && <Lock className="w-3.5 h-3.5" />}
+            {loading && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
             <span>{loading ? 'Verificando...' : 'Ingresar al Portal'}</span>
           </button>
 
@@ -501,9 +501,10 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
             >
-              {saving ? 'Conectando...' : 'Guardar y Sincronizar'}
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>{saving ? 'Conectando...' : 'Guardar y Sincronizar'}</span>
             </button>
           </div>
         </div>
@@ -568,6 +569,8 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   const [nombre, setNombre] = useState(user.nombre);
   const [fotoUrl, setFotoUrl] = useState(user.fotoUrl || '');
   const [saving, setSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [confirmRemovePhoto, setConfirmRemovePhoto] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -581,12 +584,15 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setUploadingPhoto(true);
     try {
       const dataUrl = await compressImageFileToDataUrl(file);
       setFotoUrl(dataUrl);
       setError('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error procesando imagen');
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
@@ -626,14 +632,18 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
           <div className="space-y-2 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600/15 text-indigo-600 dark:text-[#BFB2EA] font-semibold cursor-pointer hover:bg-indigo-600/25">
-                <Upload className="w-3.5 h-3.5" />
-                <span>Subir foto PC</span>
-                <input type="file" accept="image/*" className="hidden" onChange={handleFile} />
+                {uploadingPhoto ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{uploadingPhoto ? 'Subiendo...' : 'Subir foto PC'}</span>
+                <input type="file" accept="image/*" disabled={uploadingPhoto} className="hidden" onChange={handleFile} />
               </label>
               {fotoUrl && (
                 <button
                   type="button"
-                  onClick={() => setFotoUrl('')}
+                  onClick={() => setConfirmRemovePhoto(true)}
                   title="Quitar foto"
                   aria-label="Quitar foto"
                   className="w-8 h-8 rounded-xl bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 inline-flex items-center justify-center cursor-pointer"
@@ -705,14 +715,23 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={saving}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+              disabled={saving || uploadingPhoto}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
             >
-              {saving ? 'Guardando...' : 'Guardar Perfil'}
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>{saving ? 'Guardando...' : 'Guardar Perfil'}</span>
             </button>
           </div>
         </div>
       </form>
+      <ConfirmDeleteModal
+        open={confirmRemovePhoto}
+        onClose={() => setConfirmRemovePhoto(false)}
+        itemLabel="Foto de perfil"
+        onConfirm={() => {
+          setFotoUrl('');
+        }}
+      />
     </ModalShell>
   );
 };
@@ -810,9 +829,10 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
           >
-            {saving ? 'Actualizando...' : 'Actualizar Clave'}
+            {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+            <span>{saving ? 'Actualizando...' : 'Actualizar Clave'}</span>
           </button>
         </div>
       </form>
@@ -1010,9 +1030,9 @@ export const SendEmailModal: React.FC<SendEmailModalProps> = ({
           <button
             type="submit"
             disabled={sending}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
           >
-            <Mail className="w-3.5 h-3.5" />
+            {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" /> : <Mail className="w-3.5 h-3.5 shrink-0" />}
             <span>{sending ? 'Enviando...' : 'Enviar y Registrar'}</span>
           </button>
         </div>
@@ -1195,9 +1215,13 @@ export const SendWhatsAppModal: React.FC<SendWhatsAppModalProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold cursor-pointer"
             >
-              <MessageCircle className="w-3.5 h-3.5" />
+              {saving ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+              )}
               <span>{saving ? 'Guardando...' : 'Abrir WA y Registrar'}</span>
             </button>
           </div>

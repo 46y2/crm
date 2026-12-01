@@ -509,6 +509,29 @@ export default function App() {
     );
   };
 
+  const handleDeleteCliente = async (id: string) => {
+    const deletedItem = data.clientes.find((c) => c.id === id);
+    await runMutation(
+      'deleteCliente',
+      { id },
+      (prev) => ({
+        ...prev,
+        clientes: prev.clientes.filter((c) => c.id !== id),
+      }),
+      `Cliente ${deletedItem?.empresa || id} eliminado.`,
+      deletedItem
+        ? () => {
+            void runMutation(
+              'createCliente',
+              { ...deletedItem, direccionCasaMatriz: deletedItem.direccion },
+              (prev) => ({ ...prev, clientes: [deletedItem, ...prev.clientes] }),
+              `Cliente ${deletedItem.empresa} restaurado.`
+            );
+          }
+        : undefined
+    );
+  };
+
   const handleCreateComunicacion = async (payload: Omit<Comunicacion, 'id'>) => {
     const nextId = generateNextId(data.comunicaciones, 'COM');
     const newCom: Comunicacion = { id: nextId, ...payload };
@@ -874,6 +897,7 @@ export default function App() {
             filters={filters}
             onCreateCliente={handleCreateCliente}
             onUpdateCliente={handleUpdateCliente}
+            onDeleteCliente={handleDeleteCliente}
             onOpenEmail={handleOpenEmail}
             onOpenWhatsApp={handleOpenWhatsApp}
           />
