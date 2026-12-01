@@ -3,6 +3,7 @@ import {
   AuthUser,
   Cliente,
   Comunicacion,
+  Contacto,
   DriveItemFile,
   DriveItemFolder,
   Entregable,
@@ -191,6 +192,7 @@ export function inferChannel(h: Partial<Hito>): RoadmapChannelId {
 export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
   const rawProy = Array.isArray(raw.proyectos) ? raw.proyectos : [];
   const rawCli = Array.isArray(raw.clientes) ? raw.clientes : [];
+  const rawCon = Array.isArray(raw.contactos) ? raw.contactos : [];
   const rawCom = Array.isArray(raw.comunicaciones) ? raw.comunicaciones : [];
   const rawEnt = Array.isArray(raw.entregables) ? raw.entregables : [];
   const rawCal = Array.isArray(raw.calendario) ? raw.calendario : [];
@@ -268,6 +270,49 @@ export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
       notas: String(pickField(c, ['Notas', 'notas'], '')).trim(),
     };
   });
+
+  let contactos: Contacto[] = rawCon.map((item, idx) => {
+    const ct = item as Record<string, unknown>;
+    const empresaVal = String(pickField(ct, ['Empresa', 'Cliente', 'empresa'], '')).trim();
+    const matchedCli = clientes.find(
+      (c) => c.empresa.toLowerCase() === empresaVal.toLowerCase()
+    );
+    const principalRaw = pickField(ct, ['Principal', 'esPrincipal'], '');
+    const esPrincipal =
+      typeof principalRaw === 'boolean'
+        ? principalRaw
+        : ['true', 'sí', 'si', '1', 'yes'].includes(String(principalRaw).trim().toLowerCase());
+    return {
+      id: String(pickField(ct, ['ID Contacto', 'id'], `CON-${String(idx + 1).padStart(3, '0')}`)).trim(),
+      clienteId: String(pickField(ct, ['ID Cliente', 'clienteId'], matchedCli?.id || '')).trim(),
+      empresa: empresaVal || matchedCli?.empresa || '',
+      nombre: String(pickField(ct, ['Nombre', 'Contacto', 'nombre'], '')).trim(),
+      cargo: String(pickField(ct, ['Cargo', 'cargo'], '')).trim(),
+      email: String(pickField(ct, ['Email', 'email'], '')).trim(),
+      telefono: String(pickField(ct, ['Teléfono', 'Telefono', 'telefono'], '')).trim(),
+      esPrincipal,
+      syncContactos: String(pickField(ct, ['Sincronización Contactos', 'syncContactos'], 'Pendiente')).trim(),
+      notas: String(pickField(ct, ['Notas', 'notas'], '')).trim(),
+    };
+  });
+
+  // Fallback para planillas antiguas que aún no tienen hoja Contactos: proyectar desde Clientes
+  if (contactos.length === 0 && clientes.length > 0) {
+    contactos = clientes
+      .filter((c) => c.contacto || c.email || c.telefono)
+      .map((c, idx) => ({
+        id: `CON-${String(idx + 1).padStart(3, '0')}`,
+        clienteId: c.id,
+        empresa: c.empresa,
+        nombre: c.contacto || c.empresa,
+        cargo: c.cargo || 'Contacto Principal',
+        email: c.email,
+        telefono: c.telefono,
+        esPrincipal: true,
+        syncContactos: c.syncContactos || 'Pendiente',
+        notas: '',
+      }));
+  }
 
   const comunicaciones: Comunicacion[] = rawCom.map((item, idx) => {
     const m = item as Record<string, unknown>;
@@ -381,7 +426,7 @@ export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
     }));
   }
 
-  return { proyectos, clientes, comunicaciones, entregables, calendario, tesoreria };
+  return { proyectos, clientes, contactos, comunicaciones, entregables, calendario, tesoreria };
 }
 
 export function loadSavedAuth(): { token: string; user: AuthUser | null; persistent: boolean } {
@@ -408,9 +453,28 @@ export function loadInitialData(scriptUrl: string, token: string): AppData {
       if (cached) {
         const parsed = JSON.parse(cached) as Partial<AppData>;
         if (parsed && Array.isArray(parsed.proyectos) && parsed.proyectos.length > 0) {
+          const cachedClientes = parsed.clientes || OUTSIDE_INITIAL_DATA.clientes;
+          const fallbackContactos: Contacto[] =
+            Array.isArray(parsed.contactos) && parsed.contactos.length > 0
+              ? parsed.contactos
+              : cachedClientes
+                  .filter((c) => c.contacto || c.email || c.telefono)
+                  .map((c, idx) => ({
+                    id: `CON-${String(idx + 1).padStart(3, '0')}`,
+                    clienteId: c.id,
+                    empresa: c.empresa,
+                    nombre: c.contacto || c.empresa,
+                    cargo: c.cargo || 'Contacto Principal',
+                    email: c.email,
+                    telefono: c.telefono,
+                    esPrincipal: true,
+                    syncContactos: c.syncContactos || 'Pendiente',
+                    notas: '',
+                  }));
           return {
             proyectos: parsed.proyectos,
-            clientes: parsed.clientes || OUTSIDE_INITIAL_DATA.clientes,
+            clientes: cachedClientes,
+            contactos: fallbackContactos.length > 0 ? fallbackContactos : OUTSIDE_INITIAL_DATA.contactos,
             comunicaciones: parsed.comunicaciones || OUTSIDE_INITIAL_DATA.comunicaciones,
             entregables: parsed.entregables || OUTSIDE_INITIAL_DATA.entregables,
             calendario: parsed.calendario || OUTSIDE_INITIAL_DATA.calendario,

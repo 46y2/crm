@@ -12,7 +12,7 @@ import {
   Trash2,
   Loader2,
 } from 'lucide-react';
-import { AuthUser, Cliente, Proyecto, ThemeMode } from '../../types';
+import { AuthUser, Cliente, Contacto, Proyecto, ThemeMode } from '../../types';
 import { ConfirmDeleteModal, ModalShell } from '../ui/CardPrimitives';
 import { FULL_APPS_SCRIPT_CODE } from '../../data/appsScriptCode';
 import { getUserInitials, normalizeProfilePhotoUrl } from '../../services/api';
@@ -849,7 +849,9 @@ interface SendEmailModalProps {
   initialCliente?: string;
   initialProyectoId?: string;
   initialClienteId?: string;
+  initialContactoId?: string;
   clientes: Cliente[];
+  contactos?: Contacto[];
   proyectos: Proyecto[];
   onSendEmail: (payload: {
     cliente: string;
@@ -868,7 +870,9 @@ export const SendEmailModal: React.FC<SendEmailModalProps> = ({
   initialCliente = '',
   initialProyectoId = '',
   initialClienteId = '',
+  initialContactoId = '',
   clientes,
+  contactos = [],
   proyectos,
   onSendEmail,
 }) => {
@@ -882,35 +886,80 @@ export const SendEmailModal: React.FC<SendEmailModalProps> = ({
   const [proximaAccion, setProximaAccion] = useState('');
   const [sending, setSending] = useState(false);
 
+  const contactOptions = React.useMemo(() => {
+    const list = contactos.map((ct) => ({
+      id: ct.id,
+      clienteId: ct.clienteId || '',
+      empresa: ct.empresa,
+      nombre: ct.nombre,
+      cargo: ct.cargo,
+      email: ct.email,
+      esPrincipal: Boolean(ct.esPrincipal),
+    }));
+    clientes.forEach((c) => {
+      const hasAny = list.some(
+        (x) => x.clienteId === c.id || x.empresa.toLowerCase() === c.empresa.toLowerCase()
+      );
+      if (!hasAny && (c.contacto || c.email)) {
+        list.push({
+          id: c.id,
+          clienteId: c.id,
+          empresa: c.empresa,
+          nombre: c.contacto || c.empresa,
+          cargo: c.cargo || '',
+          email: c.email,
+          esPrincipal: true,
+        });
+      }
+    });
+    return list;
+  }, [contactos, clientes]);
+
   useEffect(() => {
     if (!open) return;
-    const matchCli =
+    const matchCliObj =
       (initialClienteId ? clientes.find((c) => c.id === initialClienteId) : null) ||
       (initialCliente
         ? clientes.find((c) => c.empresa.toLowerCase() === initialCliente.toLowerCase())
         : null) ||
-      clientes[0];
+      null;
+    const targetEmpresa = matchCliObj?.empresa || initialCliente || '';
+    const matchContact =
+      (initialContactoId ? contactOptions.find((x) => x.id === initialContactoId) : null) ||
+      (initialClienteId
+        ? contactOptions.find((x) => x.clienteId === initialClienteId && x.esPrincipal) ||
+          contactOptions.find((x) => x.clienteId === initialClienteId)
+        : null) ||
+      (targetEmpresa
+        ? contactOptions.find(
+            (x) => x.empresa.toLowerCase() === targetEmpresa.toLowerCase() && x.esPrincipal
+          ) ||
+          contactOptions.find((x) => x.empresa.toLowerCase() === targetEmpresa.toLowerCase())
+        : null) ||
+      contactOptions[0] ||
+      null;
+
     const matchProy = initialProyectoId ? proyectos.find((p) => p.id === initialProyectoId) : null;
 
-    setSelectedContactId(matchCli?.id || '');
-    setCliente(matchCli?.empresa || initialCliente || '');
-    setTo(matchCli?.email || '');
+    setSelectedContactId(matchContact?.id || '');
+    setCliente(matchContact?.empresa || targetEmpresa || '');
+    setTo(matchContact?.email || matchCliObj?.email || '');
     setProyecto(matchProy ? `${matchProy.id} · ${matchProy.iniciativa}` : initialProyectoId || '');
     setCc('');
     setSubject(
       matchProy
         ? `[Outside Co.] Seguimiento ${matchProy.iniciativa}`
-        : `[Outside Co.] Seguimiento ${matchCli?.empresa || initialCliente || 'Proyecto'}`
+        : `[Outside Co.] Seguimiento ${matchContact?.empresa || targetEmpresa || 'Proyecto'}`
     );
     setBody(
-      `Hola ${matchCli?.contacto || ''},\n\nTe comparto actualización de próximos pasos.\n\nSaludos,\nEquipo Outside Co.`
+      `Hola ${matchContact?.nombre || matchCliObj?.contacto || ''},\n\nTe comparto actualización de próximos pasos.\n\nSaludos,\nEquipo Outside Co.`
     );
     setProximaAccion(matchProy?.proximoPaso || 'Confirmar recepción y próximos pasos');
-  }, [open, initialCliente, initialProyectoId, initialClienteId, clientes, proyectos]);
+  }, [open, initialCliente, initialProyectoId, initialClienteId, initialContactoId, clientes, contactOptions, proyectos]);
 
   const handleContactChange = (cid: string) => {
     setSelectedContactId(cid);
-    const c = clientes.find((x) => x.id === cid);
+    const c = contactOptions.find((x) => x.id === cid);
     if (c) {
       setCliente(c.empresa);
       setTo(c.email);
@@ -946,9 +995,10 @@ export const SendEmailModal: React.FC<SendEmailModalProps> = ({
               className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
             >
               <option value="">Seleccionar contacto...</option>
-              {clientes.map((c) => (
+              {contactOptions.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.empresa} — {c.contacto}
+                  {c.empresa} — {c.nombre}
+                  {c.cargo ? ` (${c.cargo})` : ''}
                 </option>
               ))}
             </select>
@@ -1050,7 +1100,9 @@ interface SendWhatsAppModalProps {
   initialCliente?: string;
   initialProyectoId?: string;
   initialClienteId?: string;
+  initialContactoId?: string;
   clientes: Cliente[];
+  contactos?: Contacto[];
   proyectos: Proyecto[];
   onLogWhatsApp: (payload: {
     cliente: string;
@@ -1067,7 +1119,9 @@ export const SendWhatsAppModal: React.FC<SendWhatsAppModalProps> = ({
   initialCliente = '',
   initialProyectoId = '',
   initialClienteId = '',
+  initialContactoId = '',
   clientes,
+  contactos = [],
   proyectos,
   onLogWhatsApp,
 }) => {
@@ -1079,31 +1133,76 @@ export const SendWhatsAppModal: React.FC<SendWhatsAppModalProps> = ({
   const [proximaAccion, setProximaAccion] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const contactOptions = React.useMemo(() => {
+    const list = contactos.map((ct) => ({
+      id: ct.id,
+      clienteId: ct.clienteId || '',
+      empresa: ct.empresa,
+      nombre: ct.nombre,
+      cargo: ct.cargo,
+      telefono: ct.telefono,
+      esPrincipal: Boolean(ct.esPrincipal),
+    }));
+    clientes.forEach((c) => {
+      const hasAny = list.some(
+        (x) => x.clienteId === c.id || x.empresa.toLowerCase() === c.empresa.toLowerCase()
+      );
+      if (!hasAny && (c.contacto || c.telefono)) {
+        list.push({
+          id: c.id,
+          clienteId: c.id,
+          empresa: c.empresa,
+          nombre: c.contacto || c.empresa,
+          cargo: c.cargo || '',
+          telefono: c.telefono,
+          esPrincipal: true,
+        });
+      }
+    });
+    return list;
+  }, [contactos, clientes]);
+
   useEffect(() => {
     if (!open) return;
-    const matchCli =
+    const matchCliObj =
       (initialClienteId ? clientes.find((c) => c.id === initialClienteId) : null) ||
       (initialCliente
         ? clientes.find((c) => c.empresa.toLowerCase() === initialCliente.toLowerCase())
         : null) ||
-      clientes[0];
+      null;
+    const targetEmpresa = matchCliObj?.empresa || initialCliente || '';
+    const matchContact =
+      (initialContactoId ? contactOptions.find((x) => x.id === initialContactoId) : null) ||
+      (initialClienteId
+        ? contactOptions.find((x) => x.clienteId === initialClienteId && x.esPrincipal) ||
+          contactOptions.find((x) => x.clienteId === initialClienteId)
+        : null) ||
+      (targetEmpresa
+        ? contactOptions.find(
+            (x) => x.empresa.toLowerCase() === targetEmpresa.toLowerCase() && x.esPrincipal
+          ) ||
+          contactOptions.find((x) => x.empresa.toLowerCase() === targetEmpresa.toLowerCase())
+        : null) ||
+      contactOptions[0] ||
+      null;
+
     const matchProy = initialProyectoId ? proyectos.find((p) => p.id === initialProyectoId) : null;
 
-    setSelectedContactId(matchCli?.id || '');
-    setCliente(matchCli?.empresa || initialCliente || '');
-    setPhone(matchCli?.telefono || '');
+    setSelectedContactId(matchContact?.id || '');
+    setCliente(matchContact?.empresa || targetEmpresa || '');
+    setPhone(matchContact?.telefono || matchCliObj?.telefono || '');
     setProyecto(matchProy ? `${matchProy.id} · ${matchProy.iniciativa}` : initialProyectoId || '');
     setMessage(
-      `Hola ${matchCli?.contacto || ''}, te escribo desde Outside Co. respecto a ${
-        matchProy?.iniciativa || matchCli?.empresa || 'nuestro proyecto'
+      `Hola ${matchContact?.nombre || matchCliObj?.contacto || ''}, te escribo desde Outside Co. respecto a ${
+        matchProy?.iniciativa || matchContact?.empresa || targetEmpresa || 'nuestro proyecto'
       }.`
     );
     setProximaAccion(matchProy?.proximoPaso || 'Esperar confirmación por WhatsApp');
-  }, [open, initialCliente, initialProyectoId, initialClienteId, clientes, proyectos]);
+  }, [open, initialCliente, initialProyectoId, initialClienteId, initialContactoId, clientes, contactOptions, proyectos]);
 
   const handleContactChange = (cid: string) => {
     setSelectedContactId(cid);
-    const c = clientes.find((x) => x.id === cid);
+    const c = contactOptions.find((x) => x.id === cid);
     if (c) {
       setCliente(c.empresa);
       setPhone(c.telefono);
@@ -1149,9 +1248,10 @@ export const SendWhatsAppModal: React.FC<SendWhatsAppModalProps> = ({
               className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
             >
               <option value="">Seleccionar...</option>
-              {clientes.map((c) => (
+              {contactOptions.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.empresa} — {c.contacto}
+                  {c.empresa} — {c.nombre}
+                  {c.cargo ? ` (${c.cargo})` : ''}
                 </option>
               ))}
             </select>

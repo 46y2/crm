@@ -5,6 +5,7 @@ import {
   AuthUser,
   Cliente,
   Comunicacion,
+  Contacto,
   Entregable,
   GlobalFilters,
   Hito,
@@ -116,6 +117,7 @@ export default function App() {
     cliente?: string;
     proyectoId?: string;
     clienteId?: string;
+    contactoId?: string;
   }>({ open: false });
 
   const [waModalCtx, setWaModalCtx] = useState<{
@@ -123,6 +125,7 @@ export default function App() {
     cliente?: string;
     proyectoId?: string;
     clienteId?: string;
+    contactoId?: string;
   }>({ open: false });
 
   // Cross-view deep-link triggers
@@ -486,6 +489,29 @@ export default function App() {
     );
   };
 
+  const handleDeleteProyecto = async (id: string) => {
+    const deletedItem = data.proyectos.find((p) => p.id === id);
+    await runMutation(
+      'deleteProyecto',
+      { id },
+      (prev) => ({
+        ...prev,
+        proyectos: prev.proyectos.filter((p) => p.id !== id),
+      }),
+      `Proyecto ${deletedItem?.id || id} eliminado.`,
+      deletedItem
+        ? () => {
+            void runMutation(
+              'createProyecto',
+              deletedItem,
+              (prev) => ({ ...prev, proyectos: [deletedItem, ...prev.proyectos] }),
+              `Proyecto ${deletedItem.id} restaurado.`
+            );
+          }
+        : undefined
+    );
+  };
+
   const handleCreateCliente = async (payload: Omit<Cliente, 'id'>) => {
     const nextId = generateNextId(data.clientes, 'CLI');
     const newCli: Cliente = { id: nextId, ...payload };
@@ -498,12 +524,21 @@ export default function App() {
   };
 
   const handleUpdateCliente = async (id: string, updates: Partial<Cliente>) => {
+    const prevCliente = data.clientes.find((c) => c.id === id);
     await runMutation(
       'updateCliente',
       { id, ...updates },
       (prev) => ({
         ...prev,
         clientes: prev.clientes.map((c) => (c.id === id ? { ...c, ...updates } : c)),
+        contactos: updates.empresa
+          ? prev.contactos.map((ct) =>
+              ct.clienteId === id ||
+              (prevCliente && ct.empresa.toLowerCase() === prevCliente.empresa.toLowerCase())
+                ? { ...ct, clienteId: id, empresa: updates.empresa as string }
+                : ct
+            )
+          : prev.contactos,
       }),
       `Cliente ${id} actualizado.`
     );
@@ -526,6 +561,73 @@ export default function App() {
               { ...deletedItem, direccionCasaMatriz: deletedItem.direccion },
               (prev) => ({ ...prev, clientes: [deletedItem, ...prev.clientes] }),
               `Cliente ${deletedItem.empresa} restaurado.`
+            );
+          }
+        : undefined
+    );
+  };
+
+  const handleCreateContacto = async (payload: Omit<Contacto, 'id'>) => {
+    const nextId = generateNextId(data.contactos, 'CON');
+    const newContacto: Contacto = { id: nextId, ...payload };
+    await runMutation(
+      'createContacto',
+      newContacto,
+      (prev) => {
+        const nextContactos = payload.esPrincipal
+          ? prev.contactos.map((ct) =>
+              ct.empresa.toLowerCase() === payload.empresa.toLowerCase()
+                ? { ...ct, esPrincipal: false }
+                : ct
+            )
+          : prev.contactos;
+        return { ...prev, contactos: [newContacto, ...nextContactos] };
+      },
+      `Contacto ${newContacto.nombre} agregado.`
+    );
+  };
+
+  const handleUpdateContacto = async (id: string, updates: Partial<Contacto>) => {
+    const current = data.contactos.find((ct) => ct.id === id);
+    const merged = { ...current, ...updates, id };
+    await runMutation(
+      'updateContacto',
+      merged,
+      (prev) => ({
+        ...prev,
+        contactos: prev.contactos.map((ct) => {
+          if (ct.id === id) return { ...ct, ...updates };
+          if (
+            updates.esPrincipal &&
+            merged.empresa &&
+            ct.empresa.toLowerCase() === merged.empresa.toLowerCase()
+          ) {
+            return { ...ct, esPrincipal: false };
+          }
+          return ct;
+        }),
+      }),
+      `Contacto ${merged.nombre || id} actualizado.`
+    );
+  };
+
+  const handleDeleteContacto = async (id: string) => {
+    const deletedItem = data.contactos.find((ct) => ct.id === id);
+    await runMutation(
+      'deleteContacto',
+      { id },
+      (prev) => ({
+        ...prev,
+        contactos: prev.contactos.filter((ct) => ct.id !== id),
+      }),
+      `Contacto ${deletedItem?.nombre || id} eliminado.`,
+      deletedItem
+        ? () => {
+            void runMutation(
+              'createContacto',
+              deletedItem,
+              (prev) => ({ ...prev, contactos: [deletedItem, ...prev.contactos] }),
+              `Contacto ${deletedItem.nombre} restaurado.`
             );
           }
         : undefined
@@ -633,6 +735,38 @@ export default function App() {
         entregables: prev.entregables.map((d) => (d.id === id ? { ...d, ...updates } : d)),
       }),
       `Entregable ${id} actualizado.`
+    );
+  };
+
+  const handleDeleteEntregable = async (id: string) => {
+    const deletedItem = data.entregables.find((d) => d.id === id);
+    await runMutation(
+      'deleteEntregable',
+      { id },
+      (prev) => ({
+        ...prev,
+        entregables: prev.entregables.filter((d) => d.id !== id),
+      }),
+      `Entregable ${deletedItem?.titulo || id} eliminado.`,
+      deletedItem
+        ? () => {
+            void runMutation(
+              'createEntregable',
+              {
+                cliente: deletedItem.cliente,
+                proyecto: deletedItem.proyecto,
+                categoria: deletedItem.categoria,
+                titulo: deletedItem.titulo,
+                version: deletedItem.version,
+                estadoDoc: deletedItem.estado,
+                driveUrl: deletedItem.driveUrl,
+                notas: deletedItem.notas,
+              },
+              (prev) => ({ ...prev, entregables: [deletedItem, ...prev.entregables] }),
+              `Entregable ${deletedItem.id} restaurado.`
+            );
+          }
+        : undefined
     );
   };
 
@@ -751,12 +885,22 @@ export default function App() {
   /* ============================================================================
      MESSAGING & NAVIGATION SHORTCUTS
   ============================================================================ */
-  const handleOpenEmail = (cliente?: string, proyectoId?: string, clienteId?: string) => {
-    setEmailModalCtx({ open: true, cliente, proyectoId, clienteId });
+  const handleOpenEmail = (
+    cliente?: string,
+    proyectoId?: string,
+    clienteId?: string,
+    contactoId?: string
+  ) => {
+    setEmailModalCtx({ open: true, cliente, proyectoId, clienteId, contactoId });
   };
 
-  const handleOpenWhatsApp = (cliente?: string, proyectoId?: string, clienteId?: string) => {
-    setWaModalCtx({ open: true, cliente, proyectoId, clienteId });
+  const handleOpenWhatsApp = (
+    cliente?: string,
+    proyectoId?: string,
+    clienteId?: string,
+    contactoId?: string
+  ) => {
+    setWaModalCtx({ open: true, cliente, proyectoId, clienteId, contactoId });
   };
 
   const handleSendEmail = async (payload: {
@@ -882,6 +1026,7 @@ export default function App() {
             onClearExternalEditing={() => setExternalEditingProyId(null)}
             onCreateProyecto={handleCreateProyecto}
             onUpdateProyecto={handleUpdateProyecto}
+            onDeleteProyecto={handleDeleteProyecto}
             onOpenEmail={handleOpenEmail}
             onOpenWhatsApp={handleOpenWhatsApp}
             onViewEntregable={(doc) => {
@@ -898,6 +1043,9 @@ export default function App() {
             onCreateCliente={handleCreateCliente}
             onUpdateCliente={handleUpdateCliente}
             onDeleteCliente={handleDeleteCliente}
+            onCreateContacto={handleCreateContacto}
+            onUpdateContacto={handleUpdateContacto}
+            onDeleteContacto={handleDeleteContacto}
             onOpenEmail={handleOpenEmail}
             onOpenWhatsApp={handleOpenWhatsApp}
           />
@@ -925,6 +1073,7 @@ export default function App() {
             onClearExternalViewer={() => setExternalViewerDoc(null)}
             onCreateEntregable={handleCreateEntregable}
             onUpdateEntregable={handleUpdateEntregable}
+            onDeleteEntregable={handleDeleteEntregable}
           />
         )}
 
@@ -1004,7 +1153,9 @@ export default function App() {
         initialCliente={emailModalCtx.cliente}
         initialProyectoId={emailModalCtx.proyectoId}
         initialClienteId={emailModalCtx.clienteId}
+        initialContactoId={emailModalCtx.contactoId}
         clientes={data.clientes}
+        contactos={data.contactos}
         proyectos={data.proyectos}
         onSendEmail={handleSendEmail}
       />
@@ -1015,7 +1166,9 @@ export default function App() {
         initialCliente={waModalCtx.cliente}
         initialProyectoId={waModalCtx.proyectoId}
         initialClienteId={waModalCtx.clienteId}
+        initialContactoId={waModalCtx.contactoId}
         clientes={data.clientes}
+        contactos={data.contactos}
         proyectos={data.proyectos}
         onLogWhatsApp={handleLogWhatsApp}
       />

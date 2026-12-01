@@ -1111,22 +1111,39 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
-            <button
-              type="button"
-              onClick={() => setFormOpen(false)}
-              className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
-            >
-              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
-              <span>{saving ? (editingHitoId ? 'Actualizando...' : 'Guardando...') : editingHitoId ? 'Actualizar Hito' : 'Guardar Hito'}</span>
-            </button>
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <div>
+              {editingHitoId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const found = data.calendario.find((h) => h.id === editingHitoId) || null;
+                    if (found) setDeleteTarget(found);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Eliminar</span>
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setFormOpen(false)}
+                className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
+              >
+                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                <span>{saving ? (editingHitoId ? 'Actualizando...' : 'Guardando...') : editingHitoId ? 'Actualizar Hito' : 'Guardar Hito'}</span>
+              </button>
+            </div>
           </div>
         </form>
       </ModalShell>
@@ -1139,6 +1156,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
           if (!deleteTarget) return;
           await onDeleteHito(deleteTarget.id);
           if (detailHito?.id === deleteTarget.id) setDetailHito(null);
+          if (editingHitoId === deleteTarget.id) setFormOpen(false);
         }}
       />
     </div>

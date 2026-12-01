@@ -56,6 +56,19 @@ export interface Cliente {
   notas: string;
 }
 
+export interface Contacto {
+  id: string;
+  clienteId?: string;
+  empresa: string;
+  nombre: string;
+  cargo: string;
+  email: string;
+  telefono: string;
+  esPrincipal?: boolean;
+  syncContactos?: string;
+  notas?: string;
+}
+
 export interface Comunicacion {
   id: string;
   fecha: string;
@@ -142,6 +155,7 @@ export interface MovimientoTesoreria {
 export interface AppData {
   proyectos: Proyecto[];
   clientes: Cliente[];
+  contactos: Contacto[];
   comunicaciones: Comunicacion[];
   entregables: Entregable[];
   calendario: Hito[];

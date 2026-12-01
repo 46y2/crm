@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   X,
   Loader2,
+  Trash2,
 } from 'lucide-react';
 import { AppData, DriveItemFile, DriveItemFolder, Entregable, GlobalFilters } from '../../types';
 import {
@@ -21,6 +22,7 @@ import {
   toDrivePreviewUrl,
 } from '../../services/api';
 import {
+  ConfirmDeleteModal,
   getStatusAccentTone,
   IconActionBtn,
   ModalShell,
@@ -50,6 +52,7 @@ interface EntregablesViewProps {
     localPreviewUrl?: string;
   }) => Promise<void>;
   onUpdateEntregable: (id: string, updates: Partial<Entregable>) => Promise<void>;
+  onDeleteEntregable: (id: string) => Promise<void>;
 }
 
 const ESTADOS = ['', 'Aprobado', 'Enviado a Cliente', 'Revisión Interna', 'Borrador'];
@@ -71,11 +74,13 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
   onClearExternalViewer,
   onCreateEntregable,
   onUpdateEntregable,
+  onDeleteEntregable,
 }) => {
   const [estadoFilter, setEstadoFilter] = useState('');
   const [viewerDoc, setViewerDoc] = useState<Entregable | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [editDoc, setEditDoc] = useState<Entregable | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Entregable | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
   const [formError, setFormError] = useState('');
@@ -691,22 +696,36 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
-            <button
-              type="button"
-              onClick={() => setEditDoc(null)}
-              className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
-            >
-              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
-              <span>{saving ? 'Actualizando...' : 'Guardar Cambios'}</span>
-            </button>
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <div>
+              {editDoc && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(editDoc)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Eliminar</span>
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setEditDoc(null)}
+                className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
+              >
+                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                <span>{saving ? 'Actualizando...' : 'Guardar Cambios'}</span>
+              </button>
+            </div>
           </div>
         </form>
       </ModalShell>
@@ -781,7 +800,15 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
               ) : (
                 <span />
               )}
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap justify-end">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(viewerDoc)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Eliminar</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -911,6 +938,18 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
           </div>
         </div>
       </ModalShell>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        itemLabel={deleteTarget ? `${deleteTarget.id} · ${deleteTarget.titulo}` : ''}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          await onDeleteEntregable(deleteTarget.id);
+          if (viewerDoc?.id === deleteTarget.id) setViewerDoc(null);
+          if (editDoc?.id === deleteTarget.id) setEditDoc(null);
+        }}
+      />
     </div>
   );
 };

@@ -37,6 +37,15 @@ const SHEET_SCHEMAS = {
       'Sponsor Ejecutivo', 'Responsable Outside', 'Estado Cuenta', 'Notas'
     ]
   },
+  contactos: {
+    name: 'Contactos',
+    aliases: ['Contactos', 'Contactos Clientes'],
+    idHeaders: ['ID Contacto', 'id'],
+    headers: [
+      'ID Contacto', 'ID Cliente', 'Empresa', 'Nombre', 'Cargo',
+      'Email', 'Teléfono', 'Principal', 'Sincronización Contactos', 'Notas'
+    ]
+  },
   comunicaciones: {
     name: 'Comunicaciones',
     aliases: ['Comunicaciones & Bitácora', 'Bitácora', 'Comunicaciones'],
@@ -129,15 +138,20 @@ function doPost(e) {
     switch (action) {
       case 'createProyecto': message = handleCreateProyecto_(data, authUser); break;
       case 'updateProyecto': message = handleUpdateProyecto_(data); break;
+      case 'deleteProyecto': message = handleDeleteById_('proyectos', data.id, 'Proyecto'); break;
       case 'updateFinanzasProyecto': message = handleUpdateFinanzasProyecto_(data); break;
       case 'createCliente': message = handleCreateCliente_(data, authUser); break;
       case 'updateCliente': message = handleUpdateCliente_(data); break;
       case 'deleteCliente': message = handleDeleteById_('clientes', data.id, 'Cliente'); break;
+      case 'createContacto': message = handleCreateContacto_(data); break;
+      case 'updateContacto': message = handleUpdateContacto_(data); break;
+      case 'deleteContacto': message = handleDeleteById_('contactos', data.id, 'Contacto'); break;
       case 'createComunicacion': message = handleCreateComunicacion_(data, authUser); break;
       case 'updateComunicacion': message = handleUpdateComunicacion_(data); break;
       case 'deleteComunicacion': message = handleDeleteById_('comunicaciones', data.id, 'Comunicación'); break;
       case 'createEntregable': message = handleCreateEntregable_(data, authUser); break;
       case 'updateEntregable': message = handleUpdateEntregable_(data); break;
+      case 'deleteEntregable': message = handleDeleteById_('entregables', data.id, 'Entregable'); break;
       case 'createHito': message = handleCreateHito_(data); break;
       case 'updateHito': message = handleUpdateHito_(data); break;
       case 'deleteHito': message = handleDeleteById_('calendario', data.id, 'Hito'); break;
@@ -180,6 +194,40 @@ function handleUpdateProyecto_(d) {
   if (d.driveUrl !== undefined) updates['Carpeta Drive Proyecto'] = d.driveUrl;
   updateRecordById_(sheet, SHEET_SCHEMAS.proyectos.idHeaders, d.id, updates);
   return 'Proyecto ' + d.id + ' actualizado en Google Sheets.';
+}
+
+function handleCreateContacto_(d) {
+  const sheet = getOrCreateSheet_('contactos');
+  const nextId = d.id || nextPrefixedId_(sheet, SHEET_SCHEMAS.contactos.idHeaders, 'CON');
+  appendRecord_(sheet, {
+    'ID Contacto': nextId,
+    'ID Cliente': d.clienteId || '',
+    'Empresa': d.empresa || '',
+    'Nombre': d.nombre || '',
+    'Cargo': d.cargo || '',
+    'Email': d.email || '',
+    'Teléfono': d.telefono || '',
+    'Principal': d.esPrincipal ? 'Sí' : 'No',
+    'Sincronización Contactos': d.syncContactos || 'Pendiente',
+    'Notas': d.notas || ''
+  });
+  return 'Contacto ' + nextId + ' creado en Google Sheets.';
+}
+
+function handleUpdateContacto_(d) {
+  const sheet = getOrCreateSheet_('contactos');
+  updateRecordById_(sheet, SHEET_SCHEMAS.contactos.idHeaders, d.id, {
+    'ID Cliente': d.clienteId,
+    'Empresa': d.empresa,
+    'Nombre': d.nombre,
+    'Cargo': d.cargo,
+    'Email': d.email,
+    'Teléfono': d.telefono,
+    'Principal': d.esPrincipal !== undefined ? (d.esPrincipal ? 'Sí' : 'No') : undefined,
+    'Sincronización Contactos': d.syncContactos,
+    'Notas': d.notas
+  });
+  return 'Contacto ' + d.id + ' actualizado en Google Sheets.';
 }
 
 function handleUpdateComunicacion_(d) {
@@ -294,6 +342,7 @@ function buildFullPayload_() {
   return {
     proyectos: readSheetObjects_('proyectos'),
     clientes: readSheetObjects_('clientes'),
+    contactos: readSheetObjects_('contactos'),
     comunicaciones: readSheetObjects_('comunicaciones'),
     entregables: readSheetObjects_('entregables'),
     calendario: readSheetObjects_('calendario'),

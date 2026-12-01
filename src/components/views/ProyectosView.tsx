@@ -10,10 +10,12 @@ import {
   X,
   Eye,
   Loader2,
+  Trash2,
 } from 'lucide-react';
 import { AppData, Entregable, GlobalFilters, Proyecto } from '../../types';
 import { formatCLP, formatShortCLP, matchesCommonFilters } from '../../services/api';
 import {
+  ConfirmDeleteModal,
   getStatusAccentTone,
   IconActionBtn,
   ModalShell,
@@ -28,6 +30,7 @@ interface ProyectosViewProps {
   onClearExternalEditing?: () => void;
   onCreateProyecto: (payload: Omit<Proyecto, 'id'>) => Promise<void>;
   onUpdateProyecto: (id: string, updates: Partial<Proyecto>) => Promise<void>;
+  onDeleteProyecto: (id: string) => Promise<void>;
   onOpenEmail: (cliente?: string, proyectoId?: string) => void;
   onOpenWhatsApp: (cliente?: string, proyectoId?: string) => void;
   onViewEntregable: (doc: Entregable) => void;
@@ -64,6 +67,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   onClearExternalEditing,
   onCreateProyecto,
   onUpdateProyecto,
+  onDeleteProyecto,
   onOpenEmail,
   onOpenWhatsApp,
   onViewEntregable,
@@ -71,6 +75,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
   const [createOpen, setCreateOpen] = useState(false);
   const [drawerProyectoId, setDrawerProyectoId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Proyecto | null>(null);
   const [saving, setSaving] = useState(false);
   const drawerMouseDownBackdropRef = React.useRef(false);
 
@@ -139,11 +144,11 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   React.useEffect(() => {
     if (!activeProyecto) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeDrawer();
+      if (e.key === 'Escape' && !deleteTarget) closeDrawer();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeProyecto, closeDrawer]);
+  }, [activeProyecto, deleteTarget, closeDrawer]);
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -768,7 +773,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 />
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
                 <div className="flex items-center gap-1.5">
                   <IconActionBtn
                     icon={Mail}
@@ -784,6 +789,14 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     title="Enviar WhatsApp"
                     onClick={() => onOpenWhatsApp(activeProyecto.cliente, activeProyecto.id)}
                   />
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(activeProyecto)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Eliminar</span>
+                  </button>
                 </div>
                 <button
                   type="submit"
@@ -853,6 +866,17 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
           </div>
         </div>
       )}
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        itemLabel={deleteTarget ? `${deleteTarget.id} · ${deleteTarget.iniciativa}` : ''}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          await onDeleteProyecto(deleteTarget.id);
+          if (activeProyecto?.id === deleteTarget.id) closeDrawer();
+        }}
+      />
     </div>
   );
 };
