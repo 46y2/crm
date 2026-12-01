@@ -259,8 +259,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
   const logoSrc =
     theme === 'dark'
-      ? '/assets/aistudio/outside-logo-white_c11b21a9.png'
-      : '/assets/aistudio/outside-logo-black_d7ddb54f.png';
+      ? `${import.meta.env.BASE_URL}assets/aistudio/outside-logo-white_c11b21a9.png`
+      : `${import.meta.env.BASE_URL}assets/aistudio/outside-logo-black_d7ddb54f.png`;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

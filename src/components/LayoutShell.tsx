@@ -237,13 +237,13 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
 
   const fullLogoSrc =
     theme === 'dark'
-      ? '/assets/aistudio/outside-logo-white_c11b21a9.png'
-      : '/assets/aistudio/outside-logo-black_d7ddb54f.png';
+      ? `${import.meta.env.BASE_URL}assets/aistudio/outside-logo-white_c11b21a9.png`
+      : `${import.meta.env.BASE_URL}assets/aistudio/outside-logo-black_d7ddb54f.png`;
 
   const compactLogoSrc =
     theme === 'dark'
-      ? '/assets/aistudio/outside-logo-white-corto_a4301ffc.png'
-      : '/assets/aistudio/outside-logo-black-corto_9a17a04c.png';
+      ? `${import.meta.env.BASE_URL}assets/aistudio/outside-logo-white-corto_a4301ffc.png`
+      : `${import.meta.env.BASE_URL}assets/aistudio/outside-logo-black-corto_9a17a04c.png`;
 
   const logoBlendClass = theme === 'dark' ? 'mix-blend-screen' : 'mix-blend-multiply';
 
