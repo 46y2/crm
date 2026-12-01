@@ -111,7 +111,7 @@ const NAV_ITEMS: Array<{
     label: 'Calendario & Hitos',
     shortDesc: 'Cronograma operativo, tabla y Roadmap / Journey con bifurcaciones',
     icon: GitBranch,
-    iconTone: 'text-lime-700 dark:text-[#d8eb7e]',
+    iconTone: 'text-indigo-600 dark:text-[#BFB2EA]',
   },
   {
     id: 'finanzas',
@@ -577,19 +577,19 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                   type="button"
                   onClick={onToggleFiltersExpanded}
                   aria-expanded={filtersExpanded}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-[var(--ink-primary)] text-[var(--bg-canvas)] hover:opacity-90 text-[11px] sm:text-xs font-bold shadow-xs transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[11px] sm:text-xs font-semibold text-[var(--ink-primary)] transition cursor-pointer"
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-lime-400 dark:text-[#7d961d]" />
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
                   <span>{filtersExpanded ? 'Ocultar filtros' : 'Filtros'}</span>
                   {activeCount > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-indigo-500 text-white dark:bg-[#201C2D] dark:text-[#E4F497] text-[10px] font-extrabold tabular-nums">
+                    <span className="px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px] font-extrabold tabular-nums">
                       {activeCount}
                     </span>
                   )}
                   {filtersExpanded ? (
-                    <ChevronUp className="w-3.5 h-3.5 opacity-80" />
+                    <ChevronUp className="w-3.5 h-3.5 text-[var(--ink-secondary)]" />
                   ) : (
-                    <ChevronDown className="w-3.5 h-3.5 opacity-80" />
+                    <ChevronDown className="w-3.5 h-3.5 text-[var(--ink-secondary)]" />
                   )}
                 </button>
               </div>

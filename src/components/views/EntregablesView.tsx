@@ -293,9 +293,9 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 sm:space-y-5 pb-8">
       {/* Toolbar */}
-      <SemanticCard accent="amber" className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <SemanticCard accent="amber" className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 flex-wrap">
           {ESTADOS.map((st) => {
             const count = st
@@ -307,9 +307,9 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                 key={st || 'all'}
                 type="button"
                 onClick={() => setEstadoFilter(st)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition border cursor-pointer ${
+                className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition border cursor-pointer ${
                   active
-                    ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)] border-transparent shadow-xs'
+                    ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
                     : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
                 }`}
               >
@@ -342,7 +342,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
               accent={getStatusAccentTone(d.estado)}
               hoverable
               onClick={() => setViewerDoc(d)}
-              className="p-5 flex flex-col justify-between gap-3 text-xs cursor-pointer"
+              className="p-4 sm:p-5 flex flex-col justify-between gap-3 text-xs cursor-pointer"
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -379,7 +379,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                   )}
                   <IconActionBtn
                     icon={Eye}
-                    tone="indigo"
+                    tone="sky"
                     title="Abrir Visor"
                     onClick={() => setViewerDoc(d)}
                   />
@@ -408,8 +408,8 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
           {/* Upload PC or Explore Drive */}
           <div className="p-3 rounded-xl bg-[var(--bg-well)] border border-dashed border-[var(--border-strong)] space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600/15 hover:bg-indigo-600/25 text-indigo-700 dark:text-[#BFB2EA] font-semibold cursor-pointer">
-                <Upload className="w-3.5 h-3.5" />
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] font-semibold cursor-pointer transition">
+                <Upload className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
                 <span>Subir desde PC</span>
                 <input type="file" className="hidden" onChange={handlePcFile} />
               </label>
@@ -417,9 +417,9 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
               <button
                 type="button"
                 onClick={openDriveExplorer}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] font-semibold cursor-pointer transition"
               >
-                <FolderOpen className="w-3.5 h-3.5" />
+                <FolderOpen className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                 <span>Explorar Google Drive</span>
               </button>
             </div>
@@ -873,7 +873,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                     className="w-full flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-left cursor-pointer"
                   >
                     <span className="flex items-center gap-2 min-w-0">
-                      <FileText className="w-4 h-4 text-indigo-500 shrink-0" />
+                      <FileText className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                       <span className="font-medium truncate">{file.name}</span>
                     </span>
                     <span className="text-[10px] font-mono text-[var(--ink-muted)] shrink-0">

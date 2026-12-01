@@ -49,11 +49,11 @@ const CHANNELS: Record<
   RoadmapChannelId,
   { label: string; iconColor: string; icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }> }
 > = {
-  lead: { label: 'Lead / Contacto', iconColor: '#a3b829', icon: User },
-  mail: { label: 'Mail', iconColor: '#60a5fa', icon: Mail },
+  lead: { label: 'Lead / Contacto', iconColor: '#6366f1', icon: User },
+  mail: { label: 'Mail', iconColor: '#818cf8', icon: Mail },
   whatsapp: { label: 'WhatsApp', iconColor: '#34d399', icon: MessageCircle },
   reunion: { label: 'Reunión / Workshop', iconColor: '#a78bfa', icon: Lightbulb },
-  entregable: { label: 'Propuesta / Entregable', iconColor: '#4ade80', icon: FileText },
+  entregable: { label: 'Propuesta / Entregable', iconColor: '#f59e0b', icon: FileText },
 };
 
 const STATUS_LIST = ['Todos', 'Confirmado', 'Programado', 'Por Confirmar', 'Rechazado', 'Realizado'];
@@ -311,9 +311,9 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
   }, [filteredEvents]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 sm:space-y-5 pb-8">
       {/* Top Bar: Status Filter Pills + View Tabs + Agendar Hito */}
-      <SemanticCard accent="emerald" className="p-3.5 sm:px-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <SemanticCard accent="indigo" className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {STATUS_LIST.map((st) => {
             const count =
@@ -329,7 +329,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                 onClick={() => setStatusFilter(st)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition border cursor-pointer ${
                   active
-                    ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)] border-transparent shadow-xs'
+                    ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
                     : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
                 }`}
               >
@@ -351,7 +351,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
               onClick={() => setSubView('cronograma')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 subView === 'cronograma'
-                  ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] border border-[var(--border-strong)] shadow-xs'
+                  ? 'bg-indigo-600 text-white shadow-xs'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
@@ -363,7 +363,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
               onClick={() => setSubView('tabla')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 subView === 'tabla'
-                  ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] border border-[var(--border-strong)] shadow-xs'
+                  ? 'bg-indigo-600 text-white shadow-xs'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
@@ -375,7 +375,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
               onClick={() => setSubView('roadmap')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 subView === 'roadmap'
-                  ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] border border-[var(--border-strong)] shadow-xs'
+                  ? 'bg-indigo-600 text-white shadow-xs'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
@@ -396,7 +396,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
       </SemanticCard>
 
       {/* MAIN VIEW PANEL */}
-      <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-4 sm:p-6 shadow-sm overflow-visible">
+      <SemanticCard accent="neutral" className="p-4 sm:p-5 overflow-visible">
         {subView === 'roadmap' && (
           <div className="space-y-5">
             {/* Header & Legend */}
@@ -653,7 +653,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                                 }}
                                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
                               >
-                                <Pencil className="w-3.5 h-3.5 text-amber-500" />
+                                <Pencil className="w-3.5 h-3.5 text-[var(--ink-secondary)]" />
                                 <span>Editar</span>
                               </button>
                               <div className="my-1 border-t border-[var(--border-subtle)]" />
@@ -889,7 +889,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
             </div>
           </div>
         )}
-      </div>
+      </SemanticCard>
 
       {/* HITO DETAIL MODAL (WITH STATUS CYCLE & EDIT BUTTON) */}
       <ModalShell
@@ -920,7 +920,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
               <div>
                 <span className="text-[var(--ink-muted)] block">Canal / Ubicación</span>
                 <span className="font-semibold text-[var(--ink-primary)] mt-0.5 inline-flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-amber-500" />
+                  <MapPin className="w-3 h-3 text-rose-600 dark:text-rose-400" />
                   {detailHito.ubicacion || CHANNELS[detailHito.channel || 'reunion'].label}
                 </span>
               </div>

@@ -14,7 +14,6 @@
     --ink-muted: #7c7569;
     --accent-ink: #1b1917;
     --accent-lilac: #7e6bc4;
-    --accent-lime: #7d961d;
   }
 
   .dark {
@@ -29,7 +28,6 @@
     --ink-muted: #747b8c;
     --accent-ink: #f4f5f7;
     --accent-lilac: #bfb2ea;
-    --accent-lime: #d8eb7e;
   }
 
   html {

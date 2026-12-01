@@ -216,9 +216,9 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
     : [];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 sm:space-y-5 pb-8">
       {/* Top Toolbar */}
-      <SemanticCard accent="indigo" className="p-4 flex flex-wrap items-center justify-between gap-3">
+      <SemanticCard accent="indigo" className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-bold text-[var(--ink-primary)]">
             Portafolio de Proyectos &amp; Solicitudes ({filteredList.length})
@@ -236,7 +236,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               title="Vista Tabla"
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 viewMode === 'table'
-                  ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)]'
+                  ? 'bg-indigo-600 text-white shadow-xs'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
@@ -249,7 +249,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               title="Vista Kanban"
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 viewMode === 'kanban'
-                  ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)]'
+                  ? 'bg-indigo-600 text-white shadow-xs'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
@@ -281,7 +281,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
             return (
               <div
                 key={col.key}
-                className="rounded-2xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-3.5 space-y-3"
+                className="rounded-2xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-4 space-y-3"
               >
                 <div className="flex items-center justify-between px-1">
                   <span className="text-xs font-bold text-[var(--ink-primary)]">{col.label}</span>
@@ -301,7 +301,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                         accent={getStatusAccentTone(p.estado)}
                         hoverable
                         onClick={() => setDrawerProyectoId(p.id)}
-                        className="p-3.5 cursor-pointer space-y-2 text-xs"
+                        className="p-4 cursor-pointer space-y-2.5 text-xs"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono font-bold text-indigo-600 dark:text-[#BFB2EA]">
@@ -803,7 +803,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     <span className="font-semibold truncate text-[var(--ink-primary)]">{d.titulo}</span>
                     <IconActionBtn
                       icon={Eye}
-                      tone="indigo"
+                      tone="sky"
                       title="Abrir Visor"
                       onClick={() => onViewEntregable(d)}
                     />

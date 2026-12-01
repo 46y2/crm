@@ -409,7 +409,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
   const docsAttachedCount = tableRecords.filter((r) => Boolean(r.attachment)).length;
 
   return (
-    <div className="space-y-5 pb-6">
+    <div className="space-y-4 sm:space-y-5 pb-8">
       {/* HEADER BAR */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -417,8 +417,8 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
             <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-[var(--ink-primary)]">
               Finanzas &amp; Tesorería
             </h2>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
-              <FileSpreadsheet className="w-3 h-3" />
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--bg-well)] text-[var(--ink-primary)] border border-[var(--border-subtle)]">
+              <FileSpreadsheet className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
               Base: Hoja &quot;Tesorería&quot;
             </span>
           </div>
@@ -445,9 +445,9 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
           <button
             type="button"
             onClick={() => openMovementModal(null, 'new')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--ink-primary)] transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5 text-indigo-500" />
+            <Plus className="w-3.5 h-3.5" />
             <span>Nuevo Movimiento</span>
           </button>
 
@@ -455,9 +455,9 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
             type="button"
             onClick={onSync}
             disabled={isSyncing}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-sm transition cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--ink-primary)] transition cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 ${isSyncing ? 'animate-spin' : ''}`} />
             <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar'}</span>
           </button>
         </div>
@@ -475,7 +475,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                 {formatCLP(kpis.totalCommitted)}
               </div>
             </div>
-            <div className="w-8 h-8 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA] flex items-center justify-center shrink-0">
               <Briefcase className="w-4 h-4" />
             </div>
           </div>
@@ -495,7 +495,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                 {formatCLP(kpis.totalBilled)}
               </div>
             </div>
-            <div className="w-8 h-8 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-600 dark:text-sky-300 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
               <FileSpreadsheet className="w-4 h-4" />
             </div>
           </div>
@@ -515,7 +515,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                 {formatCLP(kpis.totalPayable)}
               </div>
             </div>
-            <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
               <ClockAlert className="w-4 h-4" />
             </div>
           </div>
@@ -535,7 +535,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                 {formatCLP(kpis.totalPaid)}
               </div>
             </div>
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-300 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
               <Wallet className="w-4 h-4" />
             </div>
           </div>
@@ -547,7 +547,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
       </section>
 
       {/* COMBINED 13-MONTH CASHFLOW SVG CHART */}
-      <SemanticCard accent="indigo" className="p-4 sm:p-6 space-y-4">
+      <SemanticCard accent="indigo" className="p-4 sm:p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
@@ -733,7 +733,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
       </SemanticCard>
 
       {/* 2 HORIZONTAL 3-TONE BAR CHARTS */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
         {[
           { title: 'Ventas por Cliente', data: ventasPorCliente },
           { title: 'Ventas por Proyecto', data: ventasPorProyecto },
@@ -748,15 +748,15 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
               </div>
               <div className="flex flex-wrap items-center gap-2.5 text-[10px] text-[var(--ink-secondary)] shrink-0">
                 <span className="inline-flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-xs bg-indigo-900 dark:bg-indigo-900 border border-indigo-700/60" />
+                  <span className="w-2 h-2 rounded-xs bg-indigo-700 dark:bg-indigo-600" />
                   PPTO
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-xs bg-indigo-500" />
+                  <span className="w-2 h-2 rounded-xs bg-indigo-500 dark:bg-violet-400" />
                   Facturado
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-xs bg-indigo-300" />
+                  <span className="w-2 h-2 rounded-xs bg-indigo-300 dark:bg-[#BFB2EA]" />
                   x Facturar
                 </span>
               </div>
@@ -790,27 +790,29 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
 
                       <div className="w-full h-3 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden">
                         <div style={{ width: `${barWidthPct}%` }} className="h-full flex rounded-full overflow-hidden">
-                          {item.ppto > 0 && <div style={{ width: `${pptoPct}%` }} className="h-full bg-indigo-900" />}
+                          {item.ppto > 0 && (
+                            <div style={{ width: `${pptoPct}%` }} className="h-full bg-indigo-700 dark:bg-indigo-600" />
+                          )}
                           {item.facturado > 0 && (
-                            <div style={{ width: `${factPct}%` }} className="h-full bg-indigo-500" />
+                            <div style={{ width: `${factPct}%` }} className="h-full bg-indigo-500 dark:bg-violet-400" />
                           )}
                           {item.porFacturar > 0 && (
-                            <div style={{ width: `${xFactPct}%` }} className="h-full bg-indigo-300" />
+                            <div style={{ width: `${xFactPct}%` }} className="h-full bg-indigo-300 dark:bg-[#BFB2EA]" />
                           )}
                         </div>
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] pt-0.5 text-[var(--ink-secondary)] tabular-nums">
                         <span className="inline-flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-900" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-700 dark:bg-indigo-600" />
                           PPTO: {formatShortCLP(item.ppto)}
                         </span>
                         <span className="inline-flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 dark:bg-violet-400" />
                           Facturado: {formatShortCLP(item.facturado)}
                         </span>
                         <span className="inline-flex items-center gap-1 font-semibold text-[var(--ink-primary)]">
-                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-300" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-300 dark:bg-[#BFB2EA]" />
                           x Facturar: {formatShortCLP(item.porFacturar)}
                         </span>
                       </div>
@@ -997,13 +999,14 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                         {r.attachment ? (
                           <IconActionBtn
                             icon={FileText}
-                            tone="indigo"
+                            tone="amber"
                             title={`Ver Documento: ${r.attachment.name}`}
                             onClick={() => setViewerRec(r)}
                           />
                         ) : (
                           <IconActionBtn
                             icon={Upload}
+                            tone="indigo"
                             title="Subir Documento de Respaldo"
                             onClick={() => openMovementModal(r, 'edit')}
                           />
@@ -1341,7 +1344,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                 />
               ) : (
                 <>
-                  <div className="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-500 flex items-center justify-center mb-3">
+                  <div className="w-12 h-12 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA] flex items-center justify-center mb-3">
                     <FileCheck2 className="w-6 h-6" />
                   </div>
                   <p className="text-xs font-bold text-[var(--ink-primary)]">

@@ -49,7 +49,7 @@ const OUTSIDE_STAGES = [
   { num: 5, short: 'Measure', full: 'Medir' },
 ];
 
-const DONUT_COLORS = ['#bfb2ea', '#9bb528', '#60a5fa', '#f59e0b', '#34d399', '#64748b'];
+const DONUT_COLORS = ['#6366f1', '#bfb2ea', '#60a5fa', '#34d399', '#f59e0b', '#64748b'];
 
 function getStageNum(etapa: string): number {
   const s = String(etapa || '').toLowerCase();
@@ -443,9 +443,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const minDays = Math.min(mail.daysSince, whatsapp.daysSince, telefono.daysSince);
 
     const channels = [
-      { key: 'mail', name: 'Mail', icon: Mail, stats: mail, barCls: 'bg-indigo-500 dark:bg-[#BFB2EA]' },
-      { key: 'whatsapp', name: 'WhatsApp', icon: MessageCircle, stats: whatsapp, barCls: 'bg-emerald-500 dark:bg-emerald-400' },
-      { key: 'telefono', name: 'Tel / Reunión', icon: Phone, stats: telefono, barCls: 'bg-sky-500 dark:bg-sky-400' },
+      {
+        key: 'mail',
+        name: 'Mail',
+        icon: Mail,
+        stats: mail,
+        iconCls: 'text-indigo-600 dark:text-[#BFB2EA]',
+        barCls: 'bg-indigo-500 dark:bg-[#BFB2EA]',
+      },
+      {
+        key: 'whatsapp',
+        name: 'WhatsApp',
+        icon: MessageCircle,
+        stats: whatsapp,
+        iconCls: 'text-emerald-600 dark:text-emerald-400',
+        barCls: 'bg-emerald-500 dark:bg-emerald-400',
+      },
+      {
+        key: 'telefono',
+        name: 'Tel / Reunión',
+        icon: Phone,
+        stats: telefono,
+        iconCls: 'text-sky-600 dark:text-sky-400',
+        barCls: 'bg-sky-500 dark:bg-sky-400',
+      },
     ];
     const topCh = channels.reduce((prev, curr) => (curr.stats.count > prev.stats.count ? curr : prev), channels[0]);
 
@@ -555,29 +576,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   let cumulativeFraction = 0;
 
   return (
-    <div className="space-y-5 sm:space-y-6 pb-12">
+    <div className="space-y-4 sm:space-y-5 pb-8">
       {/* SECTION 1 & 2: TOP GRID (KPIs + PIPELINE | FOLLOW UP) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
         {/* LEFT 8/12: 3 KPIs + PIPELINE SANKEY */}
         <section id="dash-sec-pipeline" className="lg:col-span-8 flex flex-col gap-4 scroll-mt-28">
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             {/* KPI 1: Open Deals */}
-            <SemanticCard accent="indigo" className="p-3 sm:p-4 flex flex-col justify-between">
+            <SemanticCard accent="indigo" className="p-4 flex flex-col justify-between">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <span className="block text-[9px] sm:text-xs font-bold uppercase tracking-wider text-[var(--ink-secondary)] truncate">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-secondary)] truncate">
                     Open Deals
                   </span>
-                  <div className="mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-[var(--ink-primary)] tabular-nums truncate">
+                  <div className="mt-1 text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--ink-primary)] tabular-nums truncate">
                     {formatShortCLP(pipelineMetrics.openVal)}
                   </div>
                 </div>
-                <div className="hidden sm:flex w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-[#BFB2EA] items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA] flex items-center justify-center shrink-0">
                   <Briefcase className="w-4 h-4" />
                 </div>
               </div>
-              <div className="mt-2.5 pt-2 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[9px] sm:text-xs">
-                <span className="font-bold text-indigo-700 dark:text-[#E4F497] tabular-nums">
+              <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-indigo-600 dark:text-[#BFB2EA] tabular-nums">
                   {pipelineMetrics.openDeals.length} deal{pipelineMetrics.openDeals.length === 1 ? '' : 's'}
                 </span>
                 <span className="text-[var(--ink-muted)] font-medium truncate tabular-nums">
@@ -587,22 +608,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </SemanticCard>
 
             {/* KPI 2: Leads Activos */}
-            <SemanticCard accent="sky" className="p-3 sm:p-4 flex flex-col justify-between">
+            <SemanticCard accent="sky" className="p-4 flex flex-col justify-between">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <span className="block text-[9px] sm:text-xs font-bold uppercase tracking-wider text-[var(--ink-secondary)] truncate">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-secondary)] truncate">
                     Leads Activos
                   </span>
-                  <div className="mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-[var(--ink-primary)] tabular-nums truncate">
+                  <div className="mt-1 text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--ink-primary)] tabular-nums truncate">
                     {formatShortCLP(pipelineMetrics.leadVal)}
                   </div>
                 </div>
-                <div className="hidden sm:flex w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-600 dark:text-sky-400 items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
                   <Sparkles className="w-4 h-4" />
                 </div>
               </div>
-              <div className="mt-2.5 pt-2 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[9px] sm:text-xs">
-                <span className="font-bold text-sky-700 dark:text-sky-300 tabular-nums">
+              <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-sky-600 dark:text-sky-400 tabular-nums">
                   {pipelineMetrics.leads.length} lead{pipelineMetrics.leads.length === 1 ? '' : 's'}
                 </span>
                 <span className="text-[var(--ink-muted)] font-medium truncate tabular-nums">
@@ -612,22 +633,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </SemanticCard>
 
             {/* KPI 3: Revenue */}
-            <SemanticCard accent="emerald" className="p-3 sm:p-4 flex flex-col justify-between">
+            <SemanticCard accent="emerald" className="p-4 flex flex-col justify-between">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <span className="block text-[9px] sm:text-xs font-bold uppercase tracking-wider text-[var(--ink-secondary)] truncate">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-secondary)] truncate">
                     Revenue Cerrado
                   </span>
-                  <div className="mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-[var(--ink-primary)] tabular-nums truncate">
+                  <div className="mt-1 text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--ink-primary)] tabular-nums truncate">
                     {formatShortCLP(pipelineMetrics.wonVal)}
                   </div>
                 </div>
-                <div className="hidden sm:flex w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                   <TrendingUp className="w-4 h-4" />
                 </div>
               </div>
-              <div className="mt-2.5 pt-2 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[9px] sm:text-xs">
-                <span className="font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+              <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
                   {pipelineMetrics.conv2to3}% conv.
                 </span>
                 <span className="text-[var(--ink-muted)] font-medium truncate tabular-nums">
@@ -637,104 +658,104 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </SemanticCard>
           </div>
 
-          {/* Pipeline Visual Orgánico */}
-          <div className="rounded-2xl bg-[#201C2D] dark:bg-[#141724] text-[#FAF9F5] p-4 sm:p-6 border border-[#201C2D]/15 dark:border-white/10 shadow-sm flex-1 flex flex-col justify-between relative overflow-hidden">
+          {/* Pipeline Visual Orgánico (homologado con tema claro/oscuro SaaS) */}
+          <SemanticCard accent="indigo" className="p-4 sm:p-5 flex-1 flex flex-col justify-between relative overflow-hidden">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm sm:text-base font-bold text-white tracking-tight">
-                    Pipeline Comercial & Conversión
+                  <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
+                    Pipeline Comercial &amp; Conversión
                   </h2>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-[#E4F497]">
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-well)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA]">
                     Flujo Activo
                   </span>
                 </div>
-                <p className="text-[11px] sm:text-xs text-white/65 mt-0.5">
+                <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
                   Conversión de valor ($) desde Leads hasta Cierre Ganado
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-[10px] sm:text-xs">
-                <span className="inline-flex items-center gap-1.5 text-white/85">
-                  <span className="w-2 h-2 rounded-full bg-[#E4F497]" /> Hot
+                <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
+                  <span className="w-2 h-2 rounded-full bg-indigo-600" /> Hot
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-white/85">
-                  <span className="w-2 h-2 rounded-full bg-[#BFB2EA]" /> Warm
+                <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
+                  <span className="w-2 h-2 rounded-full bg-[#a78bfa]" /> Warm
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-white/85">
-                  <span className="w-2 h-2 rounded-full bg-[#645B84]" /> Exploración
+                <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
+                  <span className="w-2 h-2 rounded-full bg-slate-400 dark:bg-slate-500" /> Exploración
                 </span>
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 sm:gap-3 mt-4 mb-2.5">
-              <div className="bg-white/[0.06] rounded-xl p-2.5 sm:p-3 border border-white/10 min-w-0">
-                <div className="text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider text-white/60 truncate">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 mt-4 mb-3">
+              <div className="bg-[var(--bg-well)] rounded-xl p-2.5 sm:p-3 border border-[var(--border-subtle)] min-w-0">
+                <div className="text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] truncate">
                   1. Leads Calificados
                 </div>
-                <div className="text-sm sm:text-lg font-extrabold text-white mt-0.5 truncate tabular-nums">
+                <div className="text-sm sm:text-lg font-extrabold text-[var(--ink-primary)] mt-0.5 truncate tabular-nums">
                   {formatShortCLP(pipelineMetrics.stage1Total)}
                 </div>
-                <div className="text-[9px] sm:text-[11px] text-[#E4F497] font-medium mt-0.5 truncate">
+                <div className="text-[9px] sm:text-[11px] text-indigo-600 dark:text-[#BFB2EA] font-semibold mt-0.5 truncate">
                   {filteredProyectos.length} oport.
                 </div>
               </div>
 
-              <div className="bg-white/[0.06] rounded-xl p-2.5 sm:p-3 border border-white/10 min-w-0">
+              <div className="bg-[var(--bg-well)] rounded-xl p-2.5 sm:p-3 border border-[var(--border-subtle)] min-w-0">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider text-white/60 truncate">
+                  <span className="text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] truncate">
                     2. Propuesta
                   </span>
-                  <span className="text-[9px] sm:text-[10px] font-bold text-[#E4F497] bg-[#E4F497]/15 px-1.5 py-0.5 rounded tabular-nums">
+                  <span className="text-[9px] sm:text-[10px] font-bold text-indigo-600 dark:text-[#BFB2EA] bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-1.5 py-0.5 rounded tabular-nums">
                     {pipelineMetrics.conv1to2}%
                   </span>
                 </div>
-                <div className="text-sm sm:text-lg font-extrabold text-white mt-0.5 truncate tabular-nums">
+                <div className="text-sm sm:text-lg font-extrabold text-[var(--ink-primary)] mt-0.5 truncate tabular-nums">
                   {formatShortCLP(pipelineMetrics.stage2Total)}
                 </div>
-                <div className="text-[9px] sm:text-[11px] text-[#BFB2EA] font-medium mt-0.5 truncate">
-                  Negociación & Ejecución
+                <div className="text-[9px] sm:text-[11px] text-[var(--ink-secondary)] font-medium mt-0.5 truncate">
+                  Negociación &amp; Ejecución
                 </div>
               </div>
 
-              <div className="bg-white/[0.06] rounded-xl p-2.5 sm:p-3 border border-white/10 min-w-0">
+              <div className="bg-[var(--bg-well)] rounded-xl p-2.5 sm:p-3 border border-[var(--border-subtle)] min-w-0">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider text-white/60 truncate">
+                  <span className="text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] truncate">
                     3. Cierre
                   </span>
-                  <span className="text-[9px] sm:text-[10px] font-bold text-[#E4F497] bg-[#E4F497]/15 px-1.5 py-0.5 rounded tabular-nums">
+                  <span className="text-[9px] sm:text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-1.5 py-0.5 rounded tabular-nums">
                     {pipelineMetrics.conv2to3}%
                   </span>
                 </div>
-                <div className="text-sm sm:text-lg font-extrabold text-[#E4F497] mt-0.5 truncate tabular-nums">
+                <div className="text-sm sm:text-lg font-extrabold text-indigo-600 dark:text-[#BFB2EA] mt-0.5 truncate tabular-nums">
                   {formatShortCLP(pipelineMetrics.stage3Total)}
                 </div>
-                <div className="text-[9px] sm:text-[11px] text-white/75 font-medium mt-0.5 truncate">
+                <div className="text-[9px] sm:text-[11px] text-[var(--ink-secondary)] font-medium mt-0.5 truncate">
                   Ganado
                 </div>
               </div>
             </div>
 
-            <div className="relative w-full h-[180px] sm:h-[215px] mt-1 rounded-xl bg-white/[0.03] border border-white/10 overflow-hidden select-none">
+            <div className="relative w-full h-[180px] sm:h-[215px] mt-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] overflow-hidden select-none">
               <svg viewBox="0 0 800 220" preserveAspectRatio="none" className="w-full h-full block">
                 <defs>
                   <linearGradient id="dashGradHot" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#E4F497" stopOpacity="0.92" />
-                    <stop offset="50%" stopColor="#D4EC6E" stopOpacity="0.95" />
-                    <stop offset="100%" stopColor="#E4F497" stopOpacity="1" />
+                    <stop offset="0%" stopColor="#6366f1" stopOpacity="0.92" />
+                    <stop offset="50%" stopColor="#4f46e5" stopOpacity="0.95" />
+                    <stop offset="100%" stopColor="#7c3aed" stopOpacity="0.98" />
                   </linearGradient>
                   <linearGradient id="dashGradWarm" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#BFB2EA" stopOpacity="0.88" />
-                    <stop offset="50%" stopColor="#A795E2" stopOpacity="0.90" />
-                    <stop offset="100%" stopColor="#BFB2EA" stopOpacity="0.95" />
+                    <stop offset="0%" stopColor="#a78bfa" stopOpacity="0.82" />
+                    <stop offset="50%" stopColor="#bfb2ea" stopOpacity="0.86" />
+                    <stop offset="100%" stopColor="#c4b5fd" stopOpacity="0.90" />
                   </linearGradient>
                   <linearGradient id="dashGradCold" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#645B84" stopOpacity="0.85" />
-                    <stop offset="50%" stopColor="#51486E" stopOpacity="0.85" />
-                    <stop offset="100%" stopColor="#433B5C" stopOpacity="0.90" />
+                    <stop offset="0%" stopColor="#64748b" stopOpacity="0.55" />
+                    <stop offset="50%" stopColor="#475569" stopOpacity="0.60" />
+                    <stop offset="100%" stopColor="#334155" stopOpacity="0.68" />
                   </linearGradient>
                 </defs>
-                <line x1="270" y1="6" x2="270" y2="214" stroke="rgba(255,255,255,0.14)" strokeDasharray="4 4" strokeWidth="1" />
-                <line x1="540" y1="6" x2="540" y2="214" stroke="rgba(255,255,255,0.14)" strokeDasharray="4 4" strokeWidth="1" />
+                <line x1="270" y1="6" x2="270" y2="214" stroke="currentColor" className="text-[var(--border-strong)]" strokeDasharray="4 4" strokeWidth="1" />
+                <line x1="540" y1="6" x2="540" y2="214" stroke="currentColor" className="text-[var(--border-strong)]" strokeDasharray="4 4" strokeWidth="1" />
                 <path className="ribbon-path" fill="url(#dashGradCold)" d={pipelineMetrics.pathCold} />
                 <path className="ribbon-path" fill="url(#dashGradWarm)" d={pipelineMetrics.pathWarm} />
                 <path className="ribbon-path" fill="url(#dashGradHot)" d={pipelineMetrics.pathHot} />
@@ -743,45 +764,45 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="absolute inset-0 pointer-events-none">
                 <div
                   style={{ top: pipelineMetrics.topB1Hot, transform: 'translateY(-50%)' }}
-                  className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[#201C2D]/95 text-[#E4F497] text-[9px] sm:text-[10px] font-bold border border-[#E4F497]/40 whitespace-nowrap tabular-nums"
+                  className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-indigo-600 dark:text-[#BFB2EA] text-[9px] sm:text-[10px] font-bold border border-[var(--border-strong)] shadow-xs whitespace-nowrap tabular-nums"
                 >
                   {pipelineMetrics.pctHot}% · {formatShortCLP(pipelineMetrics.hotVal)}
                 </div>
                 <div
                   style={{ top: pipelineMetrics.topB1Warm, transform: 'translateY(-50%)' }}
-                  className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[#201C2D]/95 text-[#BFB2EA] text-[9px] sm:text-[10px] font-bold border border-[#BFB2EA]/40 whitespace-nowrap tabular-nums"
+                  className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-[var(--ink-primary)] text-[9px] sm:text-[10px] font-bold border border-[var(--border-subtle)] shadow-xs whitespace-nowrap tabular-nums"
                 >
                   {pipelineMetrics.pctWarm}% · {formatShortCLP(pipelineMetrics.warmVal)}
                 </div>
                 <div
                   style={{ top: pipelineMetrics.topB1Cold, transform: 'translateY(-50%)' }}
-                  className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[#201C2D]/95 text-white/90 text-[9px] sm:text-[10px] font-bold border border-white/20 whitespace-nowrap tabular-nums"
+                  className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-[var(--ink-secondary)] text-[9px] sm:text-[10px] font-bold border border-[var(--border-subtle)] shadow-xs whitespace-nowrap tabular-nums"
                 >
                   {pipelineMetrics.pctCold}% · {formatShortCLP(pipelineMetrics.coldVal)}
                 </div>
 
                 <div
                   style={{ top: pipelineMetrics.topB2Hot, transform: 'translateY(-50%)' }}
-                  className="absolute left-[36%] px-2 py-0.5 rounded-full bg-[#201C2D]/95 text-[#E4F497] text-[9px] sm:text-[10px] font-bold border border-[#E4F497]/40 whitespace-nowrap tabular-nums"
+                  className="absolute left-[36%] px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-indigo-600 dark:text-[#BFB2EA] text-[9px] sm:text-[10px] font-bold border border-[var(--border-strong)] shadow-xs whitespace-nowrap tabular-nums"
                 >
                   {pipelineMetrics.s2HotPct}% Hot
                 </div>
                 <div
                   style={{ top: pipelineMetrics.topB2Warm, transform: 'translateY(-50%)' }}
-                  className="absolute left-[36%] px-2 py-0.5 rounded-full bg-[#201C2D]/95 text-[#BFB2EA] text-[9px] sm:text-[10px] font-bold border border-[#BFB2EA]/40 whitespace-nowrap tabular-nums"
+                  className="absolute left-[36%] px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-[var(--ink-primary)] text-[9px] sm:text-[10px] font-bold border border-[var(--border-subtle)] shadow-xs whitespace-nowrap tabular-nums"
                 >
                   {pipelineMetrics.s2WarmPct}% Warm
                 </div>
 
                 <div
                   style={{ top: pipelineMetrics.topB3Win, transform: 'translateY(-50%)' }}
-                  className="absolute right-2 sm:right-3 px-2.5 py-0.5 sm:py-1 rounded-full bg-[#E4F497] text-[#201C2D] text-[9px] sm:text-[10px] font-extrabold whitespace-nowrap tabular-nums"
+                  className="absolute right-2 sm:right-3 px-2.5 py-0.5 sm:py-1 rounded-full bg-indigo-600 text-white text-[9px] sm:text-[10px] font-extrabold shadow-sm whitespace-nowrap tabular-nums"
                 >
                   {formatShortCLP(pipelineMetrics.stage3Total)}
                 </div>
               </div>
             </div>
-          </div>
+          </SemanticCard>
         </section>
 
         {/* RIGHT 4/12: FOLLOW UP */}
@@ -794,7 +815,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
                       Follow Up
                     </h2>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E4F497] text-[#201C2D] tabular-nums">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white tabular-nums">
                       {followUpItems.length}
                     </span>
                   </div>
@@ -811,7 +832,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     aria-label="Vista Lista"
                     className={`p-1.5 rounded-lg transition cursor-pointer ${
                       followUpView === 'list'
-                        ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)]'
+                        ? 'bg-indigo-600 text-white shadow-xs'
                         : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                     }`}
                   >
@@ -824,7 +845,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     aria-label="Vista Calendario"
                     className={`p-1.5 rounded-lg transition cursor-pointer ${
                       followUpView === 'calendar'
-                        ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)]'
+                        ? 'bg-indigo-600 text-white shadow-xs'
                         : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                     }`}
                   >
@@ -880,7 +901,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           : item.channel === 'telefono'
                           ? 'sky'
                           : item.channel === 'reunion'
-                          ? 'amber'
+                          ? 'violet'
                           : 'indigo';
 
                       return (
@@ -894,7 +915,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               <span
                                 className={`text-[10px] font-bold tabular-nums ${
                                   item.urgent
-                                    ? 'bg-[#E4F497] text-[#201C2D] px-2 py-0.5 rounded-md'
+                                    ? 'bg-indigo-600 text-white px-2 py-0.5 rounded-md'
                                     : 'text-[var(--ink-secondary)]'
                                 }`}
                               >
@@ -994,7 +1015,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             onClick={() => setSelectedCalDate(dateStr)}
                             className={`relative h-7 rounded-lg text-[11px] font-semibold flex flex-col items-center justify-center transition cursor-pointer ${
                               isSelected
-                                ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)] font-bold'
+                                ? 'bg-indigo-600 text-white font-bold shadow-xs'
                                 : 'text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]'
                             }`}
                           >
@@ -1064,10 +1085,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* SECTION 3 & 4: MIDDLE GRID (ACTIVITY + DETALLE DE VENTAS DONUT) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
         {/* SECTION 3: ACTIVITY */}
         <section id="dash-sec-activity" className="lg:col-span-6 scroll-mt-28 flex">
-          <SemanticCard accent="sky" className="p-4 sm:p-6 w-full flex flex-col justify-between">
+          <SemanticCard accent="sky" className="p-4 sm:p-5 w-full flex flex-col justify-between">
             <div>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3.5">
                 <div>
@@ -1079,13 +1100,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
-                  <span className="px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-indigo-700 dark:text-[#BFB2EA]">
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--bg-well)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA]">
                     {activityStats.reunions} Reuniones
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sky-700 dark:text-sky-300">
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--bg-well)] border border-[var(--border-subtle)] text-sky-600 dark:text-sky-400">
                     {activityStats.emails} Emails
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-emerald-700 dark:text-emerald-300">
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--bg-well)] border border-[var(--border-subtle)] text-emerald-600 dark:text-emerald-400">
                     {activityStats.comms} Comms
                   </span>
                 </div>
@@ -1109,10 +1130,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       ? Send
                       : Mail;
                     const iconCls = low.includes('whatsapp')
-                      ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
-                      : low.includes('reuni')
-                      ? 'text-violet-600 dark:text-[#BFB2EA] bg-violet-500/10 border-violet-500/20'
-                      : 'text-sky-600 dark:text-sky-400 bg-sky-500/10 border-sky-500/20';
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : low.includes('reuni') || low.includes('workshop') || low.includes('video')
+                      ? 'text-violet-600 dark:text-violet-400'
+                      : low.includes('tel')
+                      ? 'text-sky-600 dark:text-sky-400'
+                      : 'text-indigo-600 dark:text-[#BFB2EA]';
 
                     return (
                       <div
@@ -1120,7 +1143,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         onClick={() => setDetailActivity(act)}
                         className="p-3 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] transition flex items-start gap-2.5 cursor-pointer"
                       >
-                        <div className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${iconCls}`}>
+                        <div className={`w-8 h-8 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 mt-0.5 ${iconCls}`}>
                           <Icon className="w-4 h-4" />
                         </div>
                         <div className="min-w-0 flex-1">
@@ -1168,7 +1191,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* SECTION 4: DETALLE DE VENTAS (DONUT + TABLA) */}
         <section id="dash-sec-sales" className="lg:col-span-6 scroll-mt-28 flex">
-          <SemanticCard accent="indigo" className="p-4 sm:p-6 w-full flex flex-col justify-between">
+          <SemanticCard accent="indigo" className="p-4 sm:p-5 w-full flex flex-col justify-between">
             <div>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4">
                 <div>
@@ -1197,7 +1220,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       }}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
                         salesDimension === key
-                          ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)] shadow-xs'
+                          ? 'bg-indigo-600 text-white shadow-xs'
                           : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                       }`}
                     >
@@ -1295,7 +1318,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               onClick={() => setSelectedDonutIdx(isSelected ? null : idx)}
                               className={`cursor-pointer transition ${
                                 isSelected
-                                  ? 'bg-[#E4F497]/30 dark:bg-[#E4F497]/15 font-bold'
+                                  ? 'bg-indigo-500/12 dark:bg-indigo-500/20 font-bold'
                                   : 'hover:bg-[var(--bg-elevated)]'
                               }`}
                             >
@@ -1342,12 +1365,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* SECTION 5 & 6: BOTTOM GRID (ENGAGEMENT + AVANCE DE PROYECTOS) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
         {/* SECTION 5: ENGAGEMENT */}
         <section id="dash-sec-engagement" className="lg:col-span-6 scroll-mt-28 flex">
           <SemanticCard
             accent={engagementStats.maxDays > 6 ? 'amber' : 'emerald'}
-            className="p-4 sm:p-6 w-full flex flex-col justify-between"
+            className="p-4 sm:p-5 w-full flex flex-col justify-between"
           >
             <div>
               <div className="flex items-start justify-between gap-2 mb-3.5">
@@ -1380,7 +1403,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       return (
                         <div key={ch.key} className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <span className="w-7 h-7 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--ink-primary)]">
+                            <span className={`w-7 h-7 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center ${ch.iconCls}`}>
                               <Icon className="w-3.5 h-3.5" />
                             </span>
                             <span className="text-xs font-semibold text-[var(--ink-primary)]">{ch.name}</span>
@@ -1388,7 +1411,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <span
                             className={`text-xs font-extrabold px-2.5 py-0.5 rounded-lg border tabular-nums ${
                               isAlert
-                                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                                ? 'bg-[var(--bg-surface)] text-amber-600 dark:text-amber-400 border-amber-500/40'
                                 : 'bg-[var(--bg-surface)] text-[var(--ink-primary)] border-[var(--border-subtle)]'
                             }`}
                           >
@@ -1404,7 +1427,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <div>
                     <div className="flex items-center justify-between mb-3">
                       <span className="text-xs font-bold text-[var(--ink-primary)]">Contactos realizados</span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-[#BFB2EA] tabular-nums">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA] tabular-nums">
                         {engagementStats.total} contactos
                       </span>
                     </div>
@@ -1416,7 +1439,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <div key={ch.key}>
                             <div className="flex items-center justify-between text-xs mb-1">
                               <span className="font-semibold text-[var(--ink-primary)] flex items-center gap-1.5">
-                                <Icon className="w-3.5 h-3.5 text-[var(--ink-secondary)]" />
+                                <Icon className={`w-3.5 h-3.5 ${ch.iconCls}`} />
                                 {ch.name}
                               </span>
                               <span className="font-extrabold text-[var(--ink-primary)] tabular-nums">
@@ -1445,7 +1468,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
-              <span>Alerta: &gt; 6 días sin toque</span>
+              <span>Alerta: &gt; 6 días sin respuesta</span>
               <span className="font-semibold text-[var(--ink-primary)]">
                 Último contacto hace {engagementStats.minDays}{' '}
                 {engagementStats.minDays === 1 ? 'día' : 'días'}
@@ -1456,7 +1479,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* SECTION 6: AVANCE DE PROYECTOS & FRAMEWORK OUTSIDE CO. */}
         <section id="dash-sec-progress" className="lg:col-span-6 scroll-mt-28 flex">
-          <SemanticCard accent="emerald" className="p-4 sm:p-6 w-full flex flex-col justify-between">
+          <SemanticCard accent="emerald" className="p-4 sm:p-5 w-full flex flex-col justify-between">
             <div>
               <div className="flex items-start justify-between gap-2 mb-3.5">
                 <div className="min-w-0">
@@ -1483,7 +1506,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="bg-[var(--bg-well)] rounded-xl p-3 border border-[var(--border-subtle)] mb-4">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-7 h-7 rounded-full bg-[#201C2D] text-[#E4F497] flex items-center justify-center shrink-0">
+                      <span className="w-8 h-8 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA] flex items-center justify-center shrink-0">
                         <Flag className="w-3.5 h-3.5" />
                       </span>
                       <div className="min-w-0">
@@ -1497,7 +1520,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-[#BFB2EA] tabular-nums">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA] tabular-nums">
                         {frameworkProgress.focusProyecto.fechaEntrega || 'Sin fecha'}
                       </span>
                       <IconActionBtn
@@ -1514,7 +1537,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="relative pt-1 pb-2">
                 <div className="relative h-10 sm:h-11 rounded-full bg-[var(--bg-well)] border border-[var(--border-subtle)] p-1.5 flex items-center justify-between overflow-hidden">
                   <div
-                    className="absolute left-1.5 top-1.5 bottom-1.5 rounded-full bg-gradient-to-r from-[#201C2D] via-[#4C426B] to-[#9BB528] transition-all duration-500"
+                    className="absolute left-1.5 top-1.5 bottom-1.5 rounded-full bg-gradient-to-r from-indigo-900 via-indigo-600 to-violet-400 transition-all duration-500"
                     style={{ width: `${frameworkProgress.fillWidth}%` }}
                   />
                   <div className="relative z-10 w-full flex items-center justify-between px-0.5">
@@ -1526,7 +1549,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <div
                             key={st.num}
                             title={`${st.short} (${st.full})`}
-                            className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white text-[#201C2D] flex items-center justify-center shadow-xs font-extrabold text-xs"
+                            className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white text-indigo-700 flex items-center justify-center shadow-xs font-extrabold text-xs"
                           >
                             <Check className="w-3.5 h-3.5 stroke-[3]" />
                           </div>
@@ -1537,7 +1560,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <div
                             key={st.num}
                             title={`Etapa actual: ${st.short}`}
-                            className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#E4F497] text-[#201C2D] ring-4 ring-[#201C2D]/20 flex items-center justify-center shadow-md font-extrabold text-xs"
+                            className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-indigo-600 text-white ring-4 ring-indigo-500/20 flex items-center justify-center shadow-md font-extrabold text-xs"
                           >
                             {st.num}
                           </div>
@@ -1585,7 +1608,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
               <div className="flex items-center gap-2 text-[var(--ink-primary)] min-w-0">
-                <span className="w-5 h-5 rounded-full bg-[#E4F497] flex items-center justify-center shrink-0 text-[#201C2D]">
+                <span className="w-6 h-6 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 text-indigo-600 dark:text-[#BFB2EA]">
                   <ArrowRight className="w-3 h-3" />
                 </span>
                 <span className="font-medium truncate">
@@ -1600,23 +1623,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </section>
       </div>
 
-      {/* FLOATING SECTION NAVIGATOR (1/6) */}
+      {/* FLOATING SECTION NAVIGATOR (MOBILE/TABLET ONLY — HIDDEN ON DESKTOP) */}
       <div
         aria-label="Navegación rápida entre secciones"
-        className="fixed bottom-4 right-3 sm:bottom-6 sm:right-6 z-40 flex flex-col items-center gap-1.5 bg-[#201C2D]/95 backdrop-blur-md text-white p-1.5 rounded-2xl shadow-lg border border-white/15"
+        className="md:hidden fixed bottom-4 right-3 z-40 flex flex-col items-center gap-1.5 bg-[var(--bg-surface)]/95 backdrop-blur-md text-[var(--ink-primary)] p-1.5 rounded-2xl shadow-lg border border-[var(--border-strong)]"
       >
         <button
           type="button"
           onClick={() => navigateSection(-1)}
           disabled={activeSectionIdx <= 0}
-          className="w-9 h-9 rounded-xl bg-white/10 hover:bg-[#E4F497] hover:text-[#201C2D] disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition cursor-pointer"
+          className="w-8 h-8 rounded-xl bg-[var(--bg-well)] hover:bg-indigo-600 hover:text-white disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition cursor-pointer"
           title="Subir a la sección anterior"
           aria-label="Sección anterior"
         >
           <ChevronUp className="w-4 h-4" />
         </button>
         <div className="px-1 py-0.5 text-center leading-none">
-          <span className="text-[10px] font-extrabold tracking-tight text-[#E4F497] tabular-nums">
+          <span className="text-[10px] font-extrabold tracking-tight text-indigo-600 dark:text-[#BFB2EA] tabular-nums">
             {activeSectionIdx + 1}/{sectionIds.length}
           </span>
         </div>
@@ -1624,7 +1647,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           type="button"
           onClick={() => navigateSection(1)}
           disabled={activeSectionIdx >= sectionIds.length - 1}
-          className="w-9 h-9 rounded-xl bg-white/10 hover:bg-[#E4F497] hover:text-[#201C2D] disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition cursor-pointer"
+          className="w-8 h-8 rounded-xl bg-[var(--bg-well)] hover:bg-indigo-600 hover:text-white disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition cursor-pointer"
           title="Avanzar a la siguiente sección"
           aria-label="Siguiente sección"
         >

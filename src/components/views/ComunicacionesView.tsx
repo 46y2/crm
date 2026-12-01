@@ -33,24 +33,24 @@ function getCanalMeta(canal: string, resumen: string) {
     return { icon: MessageCircle, accent: 'emerald' as AccentTone, color: 'text-emerald-600 dark:text-emerald-400' };
   }
   if (low.includes('video')) {
-    return { icon: Video, accent: 'sky' as AccentTone, color: 'text-sky-600 dark:text-sky-400' };
+    return { icon: Video, accent: 'indigo' as AccentTone, color: 'text-violet-600 dark:text-violet-400' };
   }
   if (low.includes('reuni')) {
-    return { icon: Users, accent: 'indigo' as AccentTone, color: 'text-indigo-600 dark:text-[#BFB2EA]' };
+    return { icon: Users, accent: 'indigo' as AccentTone, color: 'text-violet-600 dark:text-violet-400' };
   }
   if (low.includes('tel')) {
-    return { icon: Phone, accent: 'amber' as AccentTone, color: 'text-amber-600 dark:text-amber-400' };
+    return { icon: Phone, accent: 'sky' as AccentTone, color: 'text-sky-600 dark:text-sky-400' };
   }
   if (low.includes('workshop')) {
     return { icon: Sparkles, accent: 'indigo' as AccentTone, color: 'text-violet-600 dark:text-violet-400' };
   }
   if (low.includes('radar')) {
-    return { icon: Mail, accent: 'amber' as AccentTone, color: 'text-amber-600 dark:text-amber-400' };
+    return { icon: Mail, accent: 'amber' as AccentTone, color: 'text-indigo-600 dark:text-[#BFB2EA]' };
   }
   if (resumen.startsWith('[Enviado]')) {
-    return { icon: Mail, accent: 'emerald' as AccentTone, color: 'text-emerald-600 dark:text-emerald-400' };
+    return { icon: Mail, accent: 'emerald' as AccentTone, color: 'text-indigo-600 dark:text-[#BFB2EA]' };
   }
-  return { icon: Mail, accent: 'sky' as AccentTone, color: 'text-sky-600 dark:text-sky-400' };
+  return { icon: Mail, accent: 'indigo' as AccentTone, color: 'text-indigo-600 dark:text-[#BFB2EA]' };
 }
 
 export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
@@ -156,9 +156,9 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 sm:space-y-5 pb-8">
       {/* Filter Toolbar */}
-      <SemanticCard accent="indigo" className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <SemanticCard accent="indigo" className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1.5">
           <div className="flex items-center gap-1.5 flex-wrap">
             {CANALES.map((c) => {
@@ -171,9 +171,9 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                   key={c || 'all'}
                   type="button"
                   onClick={() => setCanalFilter(c)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition border cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition border cursor-pointer ${
                     active
-                      ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)] border-transparent shadow-xs'
+                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
                       : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
@@ -213,7 +213,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                 accent={meta.accent}
                 hoverable
                 onClick={() => setDetailCom(m)}
-                className="p-4 space-y-2.5 text-xs cursor-pointer"
+                className="p-4 sm:p-5 space-y-2.5 text-xs cursor-pointer"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -302,9 +302,9 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
             )}
 
             {detailCom.proximaAccion && (
-              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-between gap-2">
+              <div className="p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] flex items-center justify-between gap-2">
                 <div>
-                  <span className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400 block">
+                  <span className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400 block">
                     Próxima Acción
                   </span>
                   <span className="font-semibold text-[var(--ink-primary)]">{detailCom.proximaAccion}</span>

@@ -113,11 +113,25 @@ export const StatusDotBadge: React.FC<StatusPillProps> = ({ label, tone, classNa
   );
 };
 
+export const ICON_TONE_TEXT = {
+  mail: 'text-indigo-600 dark:text-[#BFB2EA]',
+  whatsapp: 'text-emerald-600 dark:text-emerald-400',
+  phone: 'text-sky-600 dark:text-sky-400',
+  meeting: 'text-violet-600 dark:text-violet-400',
+  document: 'text-amber-600 dark:text-amber-400',
+  upload: 'text-indigo-600 dark:text-[#BFB2EA]',
+  view: 'text-sky-600 dark:text-sky-400',
+  location: 'text-rose-600 dark:text-rose-400',
+  payment: 'text-emerald-600 dark:text-emerald-400',
+  edit: 'text-[var(--ink-secondary)]',
+  delete: 'text-rose-600 dark:text-rose-400',
+} as const;
+
 interface IconActionBtnProps {
   icon: LucideIcon;
   title: string;
   onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
-  tone?: 'default' | 'indigo' | 'emerald' | 'amber' | 'rose' | 'sky';
+  tone?: 'default' | 'indigo' | 'violet' | 'emerald' | 'amber' | 'rose' | 'sky';
   size?: 'sm' | 'md';
   href?: string;
   disabled?: boolean;
@@ -126,17 +140,19 @@ interface IconActionBtnProps {
 
 const ACTION_TONE_CLASSES: Record<NonNullable<IconActionBtnProps['tone']>, string> = {
   default:
-    'bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]',
+    'bg-[var(--bg-well)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]',
   indigo:
-    'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/20 hover:bg-indigo-500/20',
+    'bg-[var(--bg-well)] text-indigo-600 dark:text-[#BFB2EA] border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]',
+  violet:
+    'bg-[var(--bg-well)] text-violet-600 dark:text-violet-400 border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]',
   emerald:
-    'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20 hover:bg-emerald-500/20',
+    'bg-[var(--bg-well)] text-emerald-600 dark:text-emerald-400 border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]',
   amber:
-    'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20 hover:bg-amber-500/20',
+    'bg-[var(--bg-well)] text-amber-600 dark:text-amber-400 border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]',
   rose:
-    'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20 hover:bg-rose-500/20',
+    'bg-[var(--bg-well)] text-rose-600 dark:text-rose-400 border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]',
   sky:
-    'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/20 hover:bg-sky-500/20',
+    'bg-[var(--bg-well)] text-sky-600 dark:text-sky-400 border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]',
 };
 
 export const IconActionBtn: React.FC<IconActionBtnProps> = ({

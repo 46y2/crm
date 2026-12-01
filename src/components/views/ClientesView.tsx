@@ -123,8 +123,8 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
   };
 
   return (
-    <div className="space-y-4">
-      <SemanticCard accent="emerald" className="p-4 flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-4 sm:space-y-5 pb-8">
+      <SemanticCard accent="emerald" className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-bold text-[var(--ink-primary)]">
             Clientes &amp; Contactos ({filteredList.length})
@@ -159,7 +159,7 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
                 accent={getStatusAccentTone(c.estadoCuenta)}
                 hoverable
                 onClick={() => setDetailCliente(c)}
-                className="p-5 flex flex-col justify-between gap-3 text-xs cursor-pointer"
+                className="p-4 sm:p-5 flex flex-col justify-between gap-3 text-xs cursor-pointer"
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -176,14 +176,14 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
                     <div className="font-bold text-sm text-[var(--ink-primary)]">{c.contacto || 'Sin contacto'}</div>
                     <div className="text-[11px] text-[var(--ink-secondary)]">{c.cargo || 'Contacto Principal'}</div>
                     {c.email && (
-                      <div className="flex items-center gap-1.5 text-sky-600 dark:text-sky-400 min-w-0">
-                        <Mail className="w-3.5 h-3.5 shrink-0" />
+                      <div className="flex items-center gap-1.5 text-[var(--ink-primary)] min-w-0">
+                        <Mail className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-[#BFB2EA]" />
                         <span className="truncate">{c.email}</span>
                       </div>
                     )}
                     {c.telefono && (
-                      <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                        <Phone className="w-3.5 h-3.5 shrink-0" />
+                      <div className="flex items-center gap-1.5 text-[var(--ink-primary)]">
+                        <Phone className="w-3.5 h-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
                         <span className="font-mono">{c.telefono}</span>
                       </div>
                     )}
@@ -224,7 +224,7 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
                     {mapsHref && (
                       <IconActionBtn
                         icon={MapPin}
-                        tone="amber"
+                        tone="rose"
                         title={`Ver ubicación: ${c.direccion}`}
                         href={mapsHref}
                       />
@@ -266,14 +266,16 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
               </div>
               <div>
                 <span className="text-[var(--ink-muted)] block">Email</span>
-                <span className="font-medium text-sky-600 dark:text-sky-400 break-all">
-                  {detailCliente.email || '—'}
+                <span className="font-medium text-[var(--ink-primary)] break-all inline-flex items-center gap-1.5 mt-0.5">
+                  <Mail className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-[#BFB2EA]" />
+                  <span>{detailCliente.email || '—'}</span>
                 </span>
               </div>
               <div>
                 <span className="text-[var(--ink-muted)] block">Teléfono</span>
-                <span className="font-mono text-emerald-600 dark:text-emerald-400">
-                  {detailCliente.telefono || '—'}
+                <span className="font-mono text-[var(--ink-primary)] inline-flex items-center gap-1.5 mt-0.5">
+                  <Phone className="w-3.5 h-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
+                  <span>{detailCliente.telefono || '—'}</span>
                 </span>
               </div>
               <div className="col-span-2">
@@ -322,7 +324,7 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
                 {getMapsHref(detailCliente) && (
                   <IconActionBtn
                     icon={MapPin}
-                    tone="amber"
+                    tone="rose"
                     title="Ver en Google Maps"
                     href={getMapsHref(detailCliente)}
                   />

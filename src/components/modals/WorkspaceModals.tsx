@@ -85,13 +85,13 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       [191, 178, 234], // Lavender Outside
       [129, 140, 248], // Indigo glow
       [96, 165, 250],  // Cool sky
-      [228, 244, 151], // Lime highlight accent
+      [167, 139, 250], // Violet highlight accent
     ];
     const lightPalette = [
       [99, 102, 241],
       [124, 58, 237],
       [79, 70, 229],
-      [132, 168, 28],
+      [139, 92, 246],
     ];
     const palette = theme === 'dark' ? darkPalette : lightPalette;
 
