@@ -1,0 +1,1208 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Mail,
+  MessageCircle,
+  Copy,
+  Check,
+  Database,
+  Lock,
+  Upload,
+  KeyRound,
+  User as UserIcon,
+  ExternalLink,
+  Trash2,
+} from 'lucide-react';
+import { AuthUser, Cliente, Proyecto, ThemeMode } from '../../types';
+import { ModalShell } from '../ui/CardPrimitives';
+import { FULL_APPS_SCRIPT_CODE } from '../../data/appsScriptCode';
+import { getUserInitials, normalizeProfilePhotoUrl } from '../../services/api';
+
+/* ============================================================================
+   1. LOGIN MODAL WITH BOKEH PARTICLE CANVAS
+============================================================================ */
+interface LoginModalProps {
+  open: boolean;
+  onClose: () => void;
+  scriptUrl: string;
+  theme: ThemeMode;
+  onOpenConfig: () => void;
+  onSubmitLogin: (email: string, password: string, remember: boolean) => Promise<void>;
+}
+
+export const LoginModal: React.FC<LoginModalProps> = ({
+  open,
+  onClose,
+  scriptUrl,
+  theme,
+  onOpenConfig,
+  onSubmitLogin,
+}) => {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let rafId = 0;
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const resize = () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    const pointer = { x: width * 0.5, y: height * 0.5, tx: width * 0.5, ty: height * 0.5, active: false };
+    const handlePointerMove = (e: PointerEvent) => {
+      pointer.tx = e.clientX;
+      pointer.ty = e.clientY;
+      pointer.active = true;
+    };
+    const handlePointerLeave = () => {
+      pointer.active = false;
+    };
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('pointerleave', handlePointerLeave);
+
+    const darkPalette = [
+      [191, 178, 234], // Lavender Outside
+      [129, 140, 248], // Indigo glow
+      [96, 165, 250],  // Cool sky
+      [228, 244, 151], // Lime highlight accent
+    ];
+    const lightPalette = [
+      [99, 102, 241],
+      [124, 58, 237],
+      [79, 70, 229],
+      [132, 168, 28],
+    ];
+    const palette = theme === 'dark' ? darkPalette : lightPalette;
+
+    type BokehParticle = {
+      x: number;
+      y: number;
+      r: number;
+      vx: number;
+      vy: number;
+      baseAlpha: number;
+      pulseSpeed: number;
+      pulsePhase: number;
+      driftPhase: number;
+      driftAmp: number;
+      depth: number;
+      tier: 'orb' | 'mid' | 'dust';
+      rgb: number[];
+    };
+
+    const particles: BokehParticle[] = [
+      // 18 large soft blurred bokeh orbs
+      ...Array.from({ length: 18 }, () => ({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        r: Math.random() * 34 + 22,
+        vx: (Math.random() - 0.5) * 0.22,
+        vy: -(Math.random() * 0.16 + 0.05),
+        baseAlpha: theme === 'dark' ? Math.random() * 0.12 + 0.06 : Math.random() * 0.09 + 0.04,
+        pulseSpeed: Math.random() * 0.6 + 0.35,
+        pulsePhase: Math.random() * Math.PI * 2,
+        driftPhase: Math.random() * Math.PI * 2,
+        driftAmp: Math.random() * 0.25 + 0.12,
+        depth: 0.25 + Math.random() * 0.25,
+        tier: 'orb' as const,
+        rgb: palette[Math.floor(Math.random() * 3)],
+      })),
+      // 36 mid glowing particles with soft radial blur
+      ...Array.from({ length: 36 }, () => ({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        r: Math.random() * 7 + 3.5,
+        vx: (Math.random() - 0.5) * 0.36,
+        vy: -(Math.random() * 0.28 + 0.08),
+        baseAlpha: theme === 'dark' ? Math.random() * 0.38 + 0.2 : Math.random() * 0.24 + 0.12,
+        pulseSpeed: Math.random() * 1.1 + 0.5,
+        pulsePhase: Math.random() * Math.PI * 2,
+        driftPhase: Math.random() * Math.PI * 2,
+        driftAmp: Math.random() * 0.35 + 0.15,
+        depth: 0.5 + Math.random() * 0.35,
+        tier: 'mid' as const,
+        rgb: palette[Math.floor(Math.random() * palette.length)],
+      })),
+      // 28 crisp luminous motes
+      ...Array.from({ length: 28 }, () => ({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        r: Math.random() * 2 + 1,
+        vx: (Math.random() - 0.5) * 0.45,
+        vy: -(Math.random() * 0.34 + 0.12),
+        baseAlpha: theme === 'dark' ? Math.random() * 0.55 + 0.28 : Math.random() * 0.3 + 0.15,
+        pulseSpeed: Math.random() * 1.8 + 0.8,
+        pulsePhase: Math.random() * Math.PI * 2,
+        driftPhase: Math.random() * Math.PI * 2,
+        driftAmp: Math.random() * 0.4 + 0.18,
+        depth: 0.85 + Math.random() * 0.35,
+        tier: 'dust' as const,
+        rgb: palette[Math.floor(Math.random() * palette.length)],
+      })),
+    ];
+
+    const startTime = performance.now();
+
+    const tick = (now: number) => {
+      const t = (now - startTime) * 0.001;
+      pointer.x += (pointer.tx - pointer.x) * 0.04;
+      pointer.y += (pointer.ty - pointer.y) * 0.04;
+
+      const parallaxX = ((pointer.x - width * 0.5) / Math.max(width, 1)) * 18;
+      const parallaxY = ((pointer.y - height * 0.5) / Math.max(height, 1)) * 18;
+
+      ctx.clearRect(0, 0, width, height);
+      ctx.globalCompositeOperation = theme === 'dark' ? 'lighter' : 'source-over';
+
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        const swayX = Math.sin(t * 0.7 + p.driftPhase) * p.driftAmp;
+        const swayY = Math.cos(t * 0.55 + p.driftPhase * 1.3) * (p.driftAmp * 0.45);
+
+        p.x += p.vx + swayX;
+        p.y += p.vy + swayY;
+
+        // Subtle cursor gentle repulsion/swirl when pointer is active
+        if (pointer.active) {
+          const dx = p.x - pointer.x;
+          const dy = p.y - pointer.y;
+          const distSq = dx * dx + dy * dy;
+          if (distSq > 1 && distSq < 26000) {
+            const force = (1 - Math.sqrt(distSq) / 161) * 0.28 * p.depth;
+            p.x += (dx / Math.sqrt(distSq)) * force;
+            p.y += (dy / Math.sqrt(distSq)) * force;
+          }
+        }
+
+        const margin = p.r * 2 + 12;
+        if (p.x < -margin) p.x = width + margin;
+        if (p.x > width + margin) p.x = -margin;
+        if (p.y < -margin) p.y = height + margin;
+        if (p.y > height + margin) p.y = -margin;
+
+        const pulse = 0.72 + 0.28 * Math.sin(t * p.pulseSpeed + p.pulsePhase);
+        const alpha = p.baseAlpha * pulse;
+        const radius = p.r * (0.94 + 0.08 * pulse);
+        const drawX = p.x - parallaxX * p.depth;
+        const drawY = p.y - parallaxY * p.depth;
+
+        const [r, g, b] = p.rgb;
+
+        if (p.tier === 'orb') {
+          const grad = ctx.createRadialGradient(drawX, drawY, 0, drawX, drawY, radius);
+          grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${alpha})`);
+          grad.addColorStop(0.45, `rgba(${r}, ${g}, ${b}, ${alpha * 0.45})`);
+          grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(drawX, drawY, radius, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (p.tier === 'mid') {
+          const haloRadius = radius * 2.2;
+          const grad = ctx.createRadialGradient(drawX, drawY, 0, drawX, drawY, haloRadius);
+          grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${Math.min(1, alpha * 1.15)})`);
+          grad.addColorStop(0.32, `rgba(${r}, ${g}, ${b}, ${alpha * 0.52})`);
+          grad.addColorStop(0.7, `rgba(${r}, ${g}, ${b}, ${alpha * 0.14})`);
+          grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(drawX, drawY, haloRadius, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          const haloRadius = radius * 3.1;
+          const grad = ctx.createRadialGradient(drawX, drawY, 0, drawX, drawY, haloRadius);
+          grad.addColorStop(0, `rgba(255, 255, 255, ${theme === 'dark' ? alpha * 0.95 : alpha * 0.5})`);
+          grad.addColorStop(0.28, `rgba(${r}, ${g}, ${b}, ${alpha * 0.7})`);
+          grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(drawX, drawY, haloRadius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      ctx.globalCompositeOperation = 'source-over';
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', resize);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerleave', handlePointerLeave);
+    };
+  }, [open, theme]);
+
+  if (!open) return null;
+
+  const logoSrc =
+    theme === 'dark'
+      ? '/assets/aistudio/outside-logo-white_c11b21a9.png'
+      : '/assets/aistudio/outside-logo-black_d7ddb54f.png';
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      await onSubmitLogin(email.trim(), password, remember);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo iniciar sesión.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 overflow-hidden ${
+        theme === 'dark' ? 'bg-[#070910]' : 'bg-[#f3efe6]'
+      }`}
+    >
+      {/* Ambient radial glow backdrop */}
+      <div
+        className={`pointer-events-none fixed inset-0 ${
+          theme === 'dark'
+            ? 'bg-[radial-gradient(circle_at_50%_42%,rgba(99,102,241,0.16),rgba(191,178,234,0.06)_36%,transparent_72%)]'
+            : 'bg-[radial-gradient(circle_at_50%_42%,rgba(99,102,241,0.12),rgba(191,178,234,0.08)_40%,transparent_72%)]'
+        }`}
+      />
+      <canvas ref={canvasRef} className="fixed inset-0 pointer-events-none blur-[0.8px]" />
+      <div className="relative z-10 w-full max-w-[400px] rounded-2xl bg-[var(--bg-surface)]/92 backdrop-blur-xl border border-[var(--border-strong)] px-6 py-7 shadow-[0_24px_80px_-16px_rgba(79,70,229,0.28)] space-y-5">
+        <div className="flex justify-center pb-5 border-b border-[var(--border-subtle)]">
+          <img
+            src={logoSrc}
+            alt="Outside Co."
+            className={`h-14 w-auto object-contain ${theme === 'dark' ? 'mix-blend-screen' : 'mix-blend-multiply'}`}
+          />
+        </div>
+
+        {error && (
+          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-semibold text-[var(--ink-primary)] mb-1.5">
+              Correo electrónico *
+            </label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="nombre@outsidecompany.cl"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-[var(--ink-primary)] mb-1.5">
+              Contraseña *
+            </label>
+            <input
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <label className="inline-flex items-center gap-2 cursor-pointer text-[var(--ink-secondary)]">
+            <input
+              type="checkbox"
+              checked={remember}
+              onChange={(e) => setRemember(e.target.checked)}
+              className="rounded border-[var(--border-strong)] accent-indigo-600"
+            />
+            <span>Mantener sesión iniciada en este navegador (7 días)</span>
+          </label>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold transition cursor-pointer flex items-center justify-center gap-2 shadow-sm"
+          >
+            {loading && <Lock className="w-3.5 h-3.5" />}
+            <span>{loading ? 'Verificando...' : 'Ingresar al Portal'}</span>
+          </button>
+
+          <div className="pt-1 flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
+            <button
+              type="button"
+              onClick={() => {
+                onOpenConfig();
+              }}
+              className="hover:text-[var(--ink-primary)] transition cursor-pointer"
+            >
+              Configurar URL Apps Script
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="hover:text-[var(--ink-primary)] transition cursor-pointer"
+            >
+              Seguir en Demo
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+/* ============================================================================
+   2. CONFIG MODAL (APPS SCRIPT URL + CODE COPY)
+============================================================================ */
+interface ConfigModalProps {
+  open: boolean;
+  onClose: () => void;
+  scriptUrl: string;
+  onSaveUrl: (url: string, shouldSync: boolean) => Promise<void>;
+  onOpenLogin: () => void;
+}
+
+export const ConfigModal: React.FC<ConfigModalProps> = ({
+  open,
+  onClose,
+  scriptUrl,
+  onSaveUrl,
+  onOpenLogin,
+}) => {
+  const [urlInput, setUrlInput] = useState(scriptUrl);
+  const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (open) setUrlInput(scriptUrl);
+  }, [open, scriptUrl]);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(FULL_APPS_SCRIPT_CODE);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await onSaveUrl(urlInput.trim(), true);
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      title="Conexión Google Sheets & Apps Script"
+      subtitle="Base de datos en vivo · Outside Co."
+      maxWidthClass="max-w-2xl"
+    >
+      <form onSubmit={handleSave} className="space-y-4 text-xs">
+        <div>
+          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">
+            URL Web App de Google Apps Script (/exec)
+          </label>
+          <input
+            type="url"
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            placeholder="https://script.google.com/macros/s/.../exec"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-mono text-[11px] focus:outline-none focus:border-indigo-500"
+          />
+          <p className="text-[11px] text-[var(--ink-muted)] mt-1">
+            Déjala vacía si deseas trabajar exclusivamente en Modo Demo local sin sincronización.
+          </p>
+        </div>
+
+        <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-3.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Database className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
+              <span className="font-bold text-[var(--ink-primary)]">
+                Código Apps Script v2 (incluye hoja Tesorería, CRUD Hitos y Bitácora)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] font-semibold cursor-pointer"
+            >
+              {copied ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Copiado</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>Copiar .gs</span>
+                </>
+              )}
+            </button>
+          </div>
+          <p className="text-[11px] text-[var(--ink-secondary)] leading-relaxed">
+            Pega este código en <span className="font-mono">Extensiones &gt; Apps Script</span> de tu Google Sheet y despliégalo como Aplicación Web.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenLogin();
+            }}
+            className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-semibold hover:border-[var(--border-strong)] cursor-pointer"
+          >
+            Ir a Iniciar Sesión
+          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+            >
+              {saving ? 'Conectando...' : 'Guardar y Sincronizar'}
+            </button>
+          </div>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};
+
+/* ============================================================================
+   3. EDIT PROFILE MODAL (CLIENT-SIDE IMAGE COMPRESSION <= 38KB OR DRIVE URL)
+============================================================================ */
+function compressImageFileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 192;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return reject(new Error('No se pudo procesar la imagen.'));
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+        let quality = 0.85;
+        let out = canvas.toDataURL('image/jpeg', quality);
+        while (out.length > 38000 && quality > 0.35) {
+          quality -= 0.1;
+          out = canvas.toDataURL('image/jpeg', quality);
+        }
+        resolve(out);
+      };
+      img.onerror = () => reject(new Error('Imagen no válida.'));
+      img.src = String(reader.result);
+    };
+    reader.onerror = () => reject(new Error('Error leyendo archivo.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+interface EditProfileModalProps {
+  open: boolean;
+  onClose: () => void;
+  user: AuthUser;
+  isLive: boolean;
+  onSaveProfile: (nombre: string, fotoUrl: string) => Promise<void>;
+  onOpenChangePassword: () => void;
+}
+
+export const EditProfileModal: React.FC<EditProfileModalProps> = ({
+  open,
+  onClose,
+  user,
+  isLive,
+  onSaveProfile,
+  onOpenChangePassword,
+}) => {
+  const [nombre, setNombre] = useState(user.nombre);
+  const [fotoUrl, setFotoUrl] = useState(user.fotoUrl || '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (open) {
+      setNombre(user.nombre);
+      setFotoUrl(user.fotoUrl || '');
+      setError('');
+    }
+  }, [open, user]);
+
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setFotoUrl(dataUrl);
+      setError('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error procesando imagen');
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const norm = normalizeProfilePhotoUrl(fotoUrl);
+    if (norm === null) {
+      setError('Ingresa una URL https:// válida o sube una foto desde tu PC.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await onSaveProfile(nombre.trim(), norm);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo actualizar perfil');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ModalShell open={open} onClose={onClose} title="Editar Perfil" subtitle={user.email}>
+      <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+        <div className="flex items-center gap-4">
+          {fotoUrl ? (
+            <img
+              src={fotoUrl}
+              alt={nombre}
+              className="w-16 h-16 rounded-2xl object-cover border border-[var(--border-strong)] shrink-0"
+            />
+          ) : (
+            <div className="w-16 h-16 rounded-2xl bg-indigo-500/15 text-indigo-600 dark:text-[#BFB2EA] flex items-center justify-center text-lg font-extrabold shrink-0">
+              {getUserInitials(nombre)}
+            </div>
+          )}
+          <div className="space-y-2 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600/15 text-indigo-600 dark:text-[#BFB2EA] font-semibold cursor-pointer hover:bg-indigo-600/25">
+                <Upload className="w-3.5 h-3.5" />
+                <span>Subir foto PC</span>
+                <input type="file" accept="image/*" className="hidden" onChange={handleFile} />
+              </label>
+              {fotoUrl && (
+                <button
+                  type="button"
+                  onClick={() => setFotoUrl('')}
+                  title="Quitar foto"
+                  aria-label="Quitar foto"
+                  className="w-8 h-8 rounded-xl bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 inline-flex items-center justify-center cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-[var(--ink-muted)]">
+              También puedes pegar un enlace https:// de Google Drive.
+            </p>
+          </div>
+        </div>
+
+        {error && (
+          <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-300">
+            {error}
+          </div>
+        )}
+
+        <div>
+          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Nombre completo</label>
+          <div className="relative">
+            <UserIcon className="w-3.5 h-3.5 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              required
+              value={nombre}
+              onChange={(e) => setNombre(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">URL de Foto (opcional)</label>
+          <input
+            type="text"
+            value={fotoUrl}
+            onChange={(e) => setFotoUrl(e.target.value)}
+            placeholder="https://drive.google.com/file/d/.../view"
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-indigo-500"
+          />
+        </div>
+
+        <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
+          {isLive ? (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenChangePassword();
+              }}
+              className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-semibold hover:underline cursor-pointer"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>Cambiar clave</span>
+            </button>
+          ) : (
+            <span className="text-[11px] text-[var(--ink-muted)]">Perfil local Demo</span>
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+            >
+              {saving ? 'Guardando...' : 'Guardar Perfil'}
+            </button>
+          </div>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};
+
+/* ============================================================================
+   4. CHANGE PASSWORD MODAL
+============================================================================ */
+interface ChangePasswordModalProps {
+  open: boolean;
+  onClose: () => void;
+  onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+}
+
+export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
+  open,
+  onClose,
+  onChangePassword,
+}) => {
+  const [currPass, setCurrPass] = useState('');
+  const [newPass, setNewPass] = useState('');
+  const [confirmPass, setConfirmPass] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPass.length < 6) {
+      setError('La nueva clave debe tener al menos 6 caracteres.');
+      return;
+    }
+    if (newPass !== confirmPass) {
+      setError('Las contraseñas no coinciden.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await onChangePassword(currPass, newPass);
+      setCurrPass('');
+      setNewPass('');
+      setConfirmPass('');
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo cambiar la clave');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ModalShell open={open} onClose={onClose} title="Modificar Contraseña" subtitle="Seguridad de cuenta">
+      <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+        {error && (
+          <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-300">
+            {error}
+          </div>
+        )}
+        <div>
+          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Contraseña actual</label>
+          <input
+            type="password"
+            required
+            value={currPass}
+            onChange={(e) => setCurrPass(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+          />
+        </div>
+        <div>
+          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Nueva contraseña</label>
+          <input
+            type="password"
+            required
+            value={newPass}
+            onChange={(e) => setNewPass(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+          />
+        </div>
+        <div>
+          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Confirmar contraseña</label>
+          <input
+            type="password"
+            required
+            value={confirmPass}
+            onChange={(e) => setConfirmPass(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+          />
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+          >
+            {saving ? 'Actualizando...' : 'Actualizar Clave'}
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};
+
+/* ============================================================================
+   5. SEND EMAIL MODAL
+============================================================================ */
+interface SendEmailModalProps {
+  open: boolean;
+  onClose: () => void;
+  initialCliente?: string;
+  initialProyectoId?: string;
+  initialClienteId?: string;
+  clientes: Cliente[];
+  proyectos: Proyecto[];
+  onSendEmail: (payload: {
+    cliente: string;
+    proyecto: string;
+    to: string;
+    cc: string;
+    subject: string;
+    body: string;
+    proximaAccion: string;
+  }) => Promise<void>;
+}
+
+export const SendEmailModal: React.FC<SendEmailModalProps> = ({
+  open,
+  onClose,
+  initialCliente = '',
+  initialProyectoId = '',
+  initialClienteId = '',
+  clientes,
+  proyectos,
+  onSendEmail,
+}) => {
+  const [selectedContactId, setSelectedContactId] = useState('');
+  const [cliente, setCliente] = useState('');
+  const [proyecto, setProyecto] = useState('');
+  const [to, setTo] = useState('');
+  const [cc, setCc] = useState('');
+  const [subject, setSubject] = useState('');
+  const [body, setBody] = useState('');
+  const [proximaAccion, setProximaAccion] = useState('');
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const matchCli =
+      (initialClienteId ? clientes.find((c) => c.id === initialClienteId) : null) ||
+      (initialCliente
+        ? clientes.find((c) => c.empresa.toLowerCase() === initialCliente.toLowerCase())
+        : null) ||
+      clientes[0];
+    const matchProy = initialProyectoId ? proyectos.find((p) => p.id === initialProyectoId) : null;
+
+    setSelectedContactId(matchCli?.id || '');
+    setCliente(matchCli?.empresa || initialCliente || '');
+    setTo(matchCli?.email || '');
+    setProyecto(matchProy ? `${matchProy.id} · ${matchProy.iniciativa}` : initialProyectoId || '');
+    setCc('');
+    setSubject(
+      matchProy
+        ? `[Outside Co.] Seguimiento ${matchProy.iniciativa}`
+        : `[Outside Co.] Seguimiento ${matchCli?.empresa || initialCliente || 'Proyecto'}`
+    );
+    setBody(
+      `Hola ${matchCli?.contacto || ''},\n\nTe comparto actualización de próximos pasos.\n\nSaludos,\nEquipo Outside Co.`
+    );
+    setProximaAccion(matchProy?.proximoPaso || 'Confirmar recepción y próximos pasos');
+  }, [open, initialCliente, initialProyectoId, initialClienteId, clientes, proyectos]);
+
+  const handleContactChange = (cid: string) => {
+    setSelectedContactId(cid);
+    const c = clientes.find((x) => x.id === cid);
+    if (c) {
+      setCliente(c.empresa);
+      setTo(c.email);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSending(true);
+    try {
+      await onSendEmail({ cliente, proyecto, to, cc, subject, body, proximaAccion });
+      onClose();
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      title="Enviar Correo & Registrar en Bitácora"
+      subtitle="Integración Gmail / Bitácora Outside Co."
+      maxWidthClass="max-w-xl"
+    >
+      <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Contacto CRM</label>
+            <select
+              value={selectedContactId}
+              onChange={(e) => handleContactChange(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+            >
+              <option value="">Seleccionar contacto...</option>
+              {clientes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.empresa} — {c.contacto}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Proyecto asociado</label>
+            <input
+              type="text"
+              value={proyecto}
+              onChange={(e) => setProyecto(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Para (Email)</label>
+            <input
+              type="email"
+              required
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-[var(--ink-secondary)] mb-1">CC (opcional)</label>
+            <input
+              type="text"
+              value={cc}
+              onChange={(e) => setCc(e.target.value)}
+              placeholder="equipo@outsidecompany.cl"
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Asunto</label>
+          <input
+            type="text"
+            required
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+          />
+        </div>
+
+        <div>
+          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Mensaje</label>
+          <textarea
+            rows={4}
+            required
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+          />
+        </div>
+
+        <div>
+          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Próxima acción</label>
+          <input
+            type="text"
+            value={proximaAccion}
+            onChange={(e) => setProximaAccion(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+          />
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={sending}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+          >
+            <Mail className="w-3.5 h-3.5" />
+            <span>{sending ? 'Enviando...' : 'Enviar y Registrar'}</span>
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};
+
+/* ============================================================================
+   6. SEND WHATSAPP MODAL
+============================================================================ */
+interface SendWhatsAppModalProps {
+  open: boolean;
+  onClose: () => void;
+  initialCliente?: string;
+  initialProyectoId?: string;
+  initialClienteId?: string;
+  clientes: Cliente[];
+  proyectos: Proyecto[];
+  onLogWhatsApp: (payload: {
+    cliente: string;
+    proyecto: string;
+    phone: string;
+    message: string;
+    proximaAccion: string;
+  }) => Promise<void>;
+}
+
+export const SendWhatsAppModal: React.FC<SendWhatsAppModalProps> = ({
+  open,
+  onClose,
+  initialCliente = '',
+  initialProyectoId = '',
+  initialClienteId = '',
+  clientes,
+  proyectos,
+  onLogWhatsApp,
+}) => {
+  const [selectedContactId, setSelectedContactId] = useState('');
+  const [cliente, setCliente] = useState('');
+  const [proyecto, setProyecto] = useState('');
+  const [phone, setPhone] = useState('');
+  const [message, setMessage] = useState('');
+  const [proximaAccion, setProximaAccion] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const matchCli =
+      (initialClienteId ? clientes.find((c) => c.id === initialClienteId) : null) ||
+      (initialCliente
+        ? clientes.find((c) => c.empresa.toLowerCase() === initialCliente.toLowerCase())
+        : null) ||
+      clientes[0];
+    const matchProy = initialProyectoId ? proyectos.find((p) => p.id === initialProyectoId) : null;
+
+    setSelectedContactId(matchCli?.id || '');
+    setCliente(matchCli?.empresa || initialCliente || '');
+    setPhone(matchCli?.telefono || '');
+    setProyecto(matchProy ? `${matchProy.id} · ${matchProy.iniciativa}` : initialProyectoId || '');
+    setMessage(
+      `Hola ${matchCli?.contacto || ''}, te escribo desde Outside Co. respecto a ${
+        matchProy?.iniciativa || matchCli?.empresa || 'nuestro proyecto'
+      }.`
+    );
+    setProximaAccion(matchProy?.proximoPaso || 'Esperar confirmación por WhatsApp');
+  }, [open, initialCliente, initialProyectoId, initialClienteId, clientes, proyectos]);
+
+  const handleContactChange = (cid: string) => {
+    setSelectedContactId(cid);
+    const c = clientes.find((x) => x.id === cid);
+    if (c) {
+      setCliente(c.empresa);
+      setPhone(c.telefono);
+    }
+  };
+
+  const digits = phone.replace(/[^\d]/g, '');
+  const waHref = digits ? `https://wa.me/${digits}?text=${encodeURIComponent(message)}` : '#';
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await onLogWhatsApp({ cliente, proyecto, phone, message, proximaAccion });
+      if (digits) {
+        const a = document.createElement('a');
+        a.href = waHref;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.click();
+      }
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      title="Mensaje WhatsApp & Bitácora"
+      subtitle="Mensajería directa Outside Co."
+      maxWidthClass="max-w-lg"
+    >
+      <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Contacto CRM</label>
+            <select
+              value={selectedContactId}
+              onChange={(e) => handleContactChange(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+            >
+              <option value="">Seleccionar...</option>
+              {clientes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.empresa} — {c.contacto}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Teléfono WhatsApp</label>
+            <input
+              type="text"
+              required
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+56 9 ..."
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-mono"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Mensaje</label>
+          <textarea
+            rows={4}
+            required
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+          />
+        </div>
+
+        <div>
+          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Próxima acción</label>
+          <input
+            type="text"
+            value={proximaAccion}
+            onChange={(e) => setProximaAccion(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+          {digits ? (
+            <a
+              href={waHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold hover:underline"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Abrir chat</span>
+            </a>
+          ) : (
+            <span />
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>{saving ? 'Guardando...' : 'Abrir WA y Registrar'}</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};

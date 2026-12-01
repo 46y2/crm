@@ -1,0 +1,1628 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Finanzas & Tesorería - Outside Co.</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #090c14;
+      color: #f8fafc;
+    }
+    .panel-card {
+      background-color: #111522;
+      border: 1px solid #1e2538;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      height: 6px;
+      width: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: #0b0e17;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #28324e;
+      border-radius: 9999px;
+    }
+    .drag-scroll-x {
+      cursor: grab;
+      touch-action: pan-x pan-y;
+    }
+    .drag-scroll-x.is-dragging {
+      cursor: grabbing;
+      user-select: none;
+    }
+    .drag-scroll-x.is-dragging button {
+      pointer-events: none;
+    }
+    select.dark-select {
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 0.7rem center;
+      background-size: 13px;
+    }
+  </style>
+</head>
+<body class="min-h-screen p-3 sm:p-6 selection:bg-indigo-500/30">
+  <div class="max-w-7xl mx-auto space-y-5">
+
+    <!-- ENCABEZADO SUPERIOR Y ACCIONES -->
+    <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">Finanzas &amp; Tesorería</h1>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+            <i data-lucide="sheet" class="w-3 h-3"></i>
+            Base: Hoja "Tesorería"
+          </span>
+        </div>
+        <p class="text-xs text-slate-400 mt-1">
+          Control exclusivo de documentos, bancos, abonos, proyecciones y respaldos · Outside Co.
+        </p>
+      </div>
+
+      <div class="flex items-center gap-2.5 self-start sm:self-auto">
+        <button type="button" onclick="openMovementModal()"
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-white transition cursor-pointer">
+          <i data-lucide="plus" class="w-3.5 h-3.5 text-indigo-400"></i>
+          <span>Nuevo Movimiento</span>
+        </button>
+
+        <button id="btnSyncTreasury" type="button" onclick="syncTreasurySheet()"
+          class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-lg shadow-indigo-600/25 transition active:scale-[0.98] cursor-pointer">
+          <i id="syncIcon" data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+          <span id="syncLabel">Sincronizar</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- BARRA DE FILTROS EN CASCADA -->
+    <section class="panel-card rounded-2xl p-3 sm:px-4 sm:py-3">
+      <div class="flex flex-col lg:flex-row lg:items-center gap-2.5">
+        <div class="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-400 shrink-0 pr-1">
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+          <span>Filtros</span>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 lg:flex lg:flex-1 items-center gap-2">
+          <!-- Cliente -->
+          <select id="filterCliente" onchange="handleFilterChange('cliente', this.value)"
+            class="dark-select w-full lg:w-auto lg:min-w-[155px] pl-3 pr-8 py-2 rounded-xl bg-[#0b0e17] border border-slate-800 text-xs font-medium text-slate-200 focus:outline-none focus:border-indigo-500 cursor-pointer">
+            <option value="ALL">Todos los Clientes</option>
+          </select>
+
+          <!-- Proyecto -->
+          <select id="filterProyecto" onchange="handleFilterChange('proyecto', this.value)"
+            class="dark-select w-full lg:w-auto lg:min-w-[165px] pl-3 pr-8 py-2 rounded-xl bg-[#0b0e17] border border-slate-800 text-xs font-medium text-slate-200 focus:outline-none focus:border-indigo-500 cursor-pointer">
+            <option value="ALL">Todos los Proyectos</option>
+          </select>
+
+          <!-- Estado -->
+          <select id="filterEstado" onchange="handleFilterChange('estado', this.value)"
+            class="dark-select w-full lg:w-auto lg:min-w-[165px] pl-3 pr-8 py-2 rounded-xl bg-[#0b0e17] border border-slate-800 text-xs font-medium text-slate-200 focus:outline-none focus:border-indigo-500 cursor-pointer">
+            <option value="ALL">Todos los Estados</option>
+          </select>
+
+          <!-- Banco Abono -->
+          <select id="filterBanco" onchange="handleFilterChange('banco', this.value)"
+            class="dark-select w-full lg:w-auto lg:min-w-[145px] pl-3 pr-8 py-2 rounded-xl bg-[#0b0e17] border border-slate-800 text-xs font-medium text-slate-200 focus:outline-none focus:border-indigo-500 cursor-pointer">
+            <option value="ALL">Todos los Bancos</option>
+          </select>
+
+          <!-- Buscador -->
+          <div class="col-span-2 sm:col-span-3 lg:flex-1 relative">
+            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input id="filterSearch" type="text" oninput="handleFilterChange('search', this.value)"
+              placeholder="Buscar glosa, N° documento, cliente o nota..."
+              class="w-full pl-8 pr-3 py-2 rounded-xl bg-[#0b0e17] border border-slate-800 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500" />
+          </div>
+
+          <!-- Limpiar -->
+          <button type="button" onclick="resetFilters()"
+            class="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#0b0e17] hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-300 hover:text-white transition shrink-0 cursor-pointer">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+            <span>Limpiar</span>
+          </button>
+        </div>
+      </div>
+    </section>
+    <!-- 4 TARJETAS SUPERIORES KPI DE TESORERÍA (TEXTOS NEUTROS, ACENTO SUTIL SOLO EN EL ÍCONO) -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <!-- 1. Honorarios Comprometidos -->
+      <div class="panel-card rounded-2xl p-4 flex flex-col justify-between">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Honorarios Comprometidos</span>
+            <div id="kpiHonorariosComprometidos" class="text-xl sm:text-2xl font-extrabold text-white mt-1.5 truncate">$0</div>
+          </div>
+          <div class="w-8 h-8 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-300/85 flex items-center justify-center shrink-0">
+            <i data-lucide="briefcase" class="w-4 h-4"></i>
+          </div>
+        </div>
+        <div class="mt-3 pt-2.5 border-t border-slate-800/80 flex flex-col gap-1 text-xs">
+          <span id="kpiHonorariosDiff" class="inline-flex items-center gap-1 font-medium text-slate-300 text-[11px]">
+            +$0 (0%) vs mes ant.
+          </span>
+          <span id="kpiHonorariosSub" class="text-[11px] text-slate-500">Aprobados y en ejecución</span>
+        </div>
+      </div>
+
+      <!-- 2. Total Facturado -->
+      <div class="panel-card rounded-2xl p-4 flex flex-col justify-between">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Total Facturado</span>
+            <div id="kpiTotalFacturado" class="text-xl sm:text-2xl font-extrabold text-white mt-1.5 truncate">$0</div>
+          </div>
+          <div class="w-8 h-8 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-300/85 flex items-center justify-center shrink-0">
+            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+          </div>
+        </div>
+        <div class="mt-3 pt-2.5 border-t border-slate-800/80 flex flex-col gap-1 text-xs">
+          <span id="kpiFacturadoDiff" class="inline-flex items-center gap-1 font-medium text-slate-300 text-[11px]">
+            +$0 (0%) vs mes ant.
+          </span>
+          <span id="kpiFacturadoSub" class="text-[11px] text-slate-500">Docs emitidos (Neto)</span>
+        </div>
+      </div>
+
+      <!-- 3. Por Pagar (Facturado x Pagar) -->
+      <div class="panel-card rounded-2xl p-4 flex flex-col justify-between">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Por Pagar</span>
+            <div id="kpiPorPagar" class="text-xl sm:text-2xl font-extrabold text-white mt-1.5 truncate">$0</div>
+          </div>
+          <div class="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300/85 flex items-center justify-center shrink-0">
+            <i data-lucide="clock-alert" class="w-4 h-4"></i>
+          </div>
+        </div>
+        <div class="mt-3 pt-2.5 border-t border-slate-800/80 flex flex-col gap-1 text-xs">
+          <span id="kpiPorPagarDiff" class="inline-flex items-center gap-1 font-medium text-slate-300 text-[11px]">
+            +$0 (0%) vs mes ant.
+          </span>
+          <span id="kpiPorPagarSub" class="text-[11px] text-slate-500">Facturado pendiente cobro</span>
+        </div>
+      </div>
+
+      <!-- 4. Total Pagado -->
+      <div class="panel-card rounded-2xl p-4 flex flex-col justify-between">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Total Pagado</span>
+            <div id="kpiTotalPagado" class="text-xl sm:text-2xl font-extrabold text-white mt-1.5 truncate">$0</div>
+          </div>
+          <div class="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300/85 flex items-center justify-center shrink-0">
+            <i data-lucide="wallet" class="w-4 h-4"></i>
+          </div>
+        </div>
+        <div class="mt-3 pt-2.5 border-t border-slate-800/80 flex flex-col gap-1 text-xs">
+          <span id="kpiPagadoDiff" class="inline-flex items-center gap-1 font-medium text-slate-300 text-[11px]">
+            +$0 (0%) vs mes ant.
+          </span>
+          <span id="kpiPagadoSub" class="text-[11px] text-slate-500">Caja real recaudada</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- GRÁFICO COMBINADO: BARRAS (FACTURADO / X FACTURAR) + LÍNEA (CAJA REAL PAGADA HASTA MES ACTUAL) -->
+    <section class="panel-card rounded-2xl p-4 sm:p-6 space-y-4">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            Evolución &amp; Proyección Financiera · Horizonte 13 Meses (-6M / Actual / +6M)
+          </span>
+          <h2 class="text-base sm:text-lg font-bold text-white mt-0.5">
+            Facturación Real, Por Facturar y Línea de Caja Real (Pagado)
+          </h2>
+        </div>
+
+        <!-- Leyenda sutil del gráfico combinado -->
+        <div class="flex flex-wrap items-center gap-3 sm:gap-4 text-[11px] text-slate-300 bg-[#0b0e17] px-3.5 py-2 rounded-xl border border-slate-800/90">
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-xs bg-indigo-400/80 inline-block"></span>
+            Facturado Real (Neto)
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-xs bg-slate-700/85 border border-slate-600/50 inline-block"></span>
+            x Facturar / Presupuesto
+          </span>
+          <span class="inline-flex items-center gap-1.5 font-medium text-slate-200">
+            <span class="w-4 h-0.5 bg-emerald-300/85 inline-block relative">
+              <span class="w-2 h-2 rounded-full bg-emerald-300 absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"></span>
+            </span>
+            Caja Real (hasta mes actual)
+          </span>
+        </div>
+      </div>
+
+      <!-- Contenedor SVG del Gráfico Combinado Barras + Línea -->
+      <div class="w-full overflow-x-auto custom-scrollbar pt-2">
+        <div id="combinedCashflowChart" class="min-w-[820px] w-full">
+          <!-- Renderizado dinámicamente en SVG -->
+        </div>
+      </div>
+    </section>
+
+    <!-- 2 GRÁFICOS DE BARRAS HORIZONTALES (MAYOR A MENOR): 3 TONOS DEL MISMO COLOR -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <!-- Gráfico 1: Ventas x Cliente -->
+      <div class="panel-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-white">Ventas por Cliente</h2>
+            <p class="text-xs text-slate-400 mt-0.5">Mayor a menor · 3 tonos: PPTO, Facturado y Por Facturar</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5 text-[10px] text-slate-300 shrink-0">
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-xs bg-indigo-900 border border-indigo-700/60"></span>PPTO</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-xs bg-indigo-500"></span>Facturado</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-xs bg-indigo-300"></span>x Facturar</span>
+          </div>
+        </div>
+
+        <div id="chartVentasCliente" class="space-y-3.5">
+          <!-- Renderizado dinámicamente -->
+        </div>
+      </div>
+
+      <!-- Gráfico 2: Ventas x Proyecto -->
+      <div class="panel-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-white">Ventas por Proyecto</h2>
+            <p class="text-xs text-slate-400 mt-0.5">Mayor a menor · 3 tonos: PPTO, Facturado y Por Facturar</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5 text-[10px] text-slate-300 shrink-0">
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-xs bg-indigo-900 border border-indigo-700/60"></span>PPTO</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-xs bg-indigo-500"></span>Facturado</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-xs bg-indigo-300"></span>x Facturar</span>
+          </div>
+        </div>
+
+        <div id="chartVentasProyecto" class="space-y-3.5">
+          <!-- Renderizado dinámicamente -->
+        </div>
+      </div>
+    </section>
+
+    <!-- DETALLE DE MOVIMIENTOS · TESORERÍA (INCLUYE COLUMNA BANCO + ENCABEZADOS DOBLE LÍNEA) -->
+    <section class="panel-card rounded-2xl p-4 sm:p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-white">Detalle de Movimientos · Tesorería</h2>
+          <p class="text-xs text-slate-400">
+            Registro documental, banco de abono, pagos recibidos, proyecciones y respaldos vinculados a "Tesorería"
+          </p>
+        </div>
+        <span id="docsAttachedSummary" class="text-xs font-medium text-slate-300 bg-[#0b0e17] border border-slate-800 px-3 py-1 rounded-full self-start sm:self-auto">
+          0 respaldos adjuntos
+        </span>
+      </div>
+
+      <!-- Píldoras de Estado de Cobranza -->
+      <div id="statusPillsBar" class="flex flex-wrap items-center gap-2">
+        <!-- Generado dinámicamente -->
+      </div>
+
+      <!-- Tabla compacta que cabe en desktop con columna Banco y drag-scroll -->
+      <div id="treasuryTableScrollWrapper" class="overflow-x-auto custom-scrollbar drag-scroll-x border border-slate-800/90 rounded-xl">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-[#0b0e17] border-b border-slate-800 text-slate-400 uppercase text-[10px] tracking-wider leading-tight">
+              <th class="py-2.5 px-2 w-[82px]">Fecha<br/>Documento</th>
+              <th class="py-2.5 px-2 w-[68px]">N° Doc /<br/>PPTO</th>
+              <th class="py-2.5 px-2">Cliente</th>
+              <th class="py-2.5 px-2">Proyecto</th>
+              <th class="py-2.5 px-2 text-right w-[100px]">Monto Doc.<br/>(Neto)</th>
+              <th class="py-2.5 px-2 w-[82px]">Fecha<br/>Pago</th>
+              <th class="py-2.5 px-2 w-[96px]">Banco<br/>Abono</th>
+              <th class="py-2.5 px-2 text-right w-[100px]">Monto<br/>Movimiento</th>
+              <th class="py-2.5 px-2 w-[132px]">Estado<br/>Cobranza</th>
+              <th class="py-2.5 px-2 text-right w-[100px]">Acciones /<br/>Respaldo</th>
+            </tr>
+          </thead>
+          <tbody id="treasuryTableBody" class="divide-y divide-slate-800/70">
+            <!-- Filas inyectadas dinámicamente -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- =========================================================================
+       MODAL: REGISTRAR / EDITAR MOVIMIENTO DE TESORERÍA + SUBIR DOCUMENTO
+  ========================================================================== -->
+  <div id="movementModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div class="panel-card w-full max-w-2xl rounded-2xl p-5 sm:p-6 space-y-4 shadow-2xl border border-slate-700/80 my-auto">
+      <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3.5">
+        <div>
+          <span id="modalSubtitle" class="text-[10px] font-bold uppercase tracking-wider text-indigo-400">
+            Hoja de Cálculo: Tesorería
+          </span>
+          <h3 id="modalTitle" class="text-base sm:text-lg font-bold text-white mt-0.5">
+            Registrar Pago / Movimiento
+          </h3>
+        </div>
+        <button type="button" onclick="closeMovementModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="treasuryForm" onsubmit="saveTreasuryRecord(event)" class="space-y-4 text-xs">
+        <input type="hidden" id="recId" />
+
+        <!-- Fila 1: Fecha, Tipo Documento, N° Documento -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">Fecha Documento</label>
+            <input id="recFecha" type="date" required
+              class="w-full px-3 py-2 rounded-xl bg-[#0b0e17] border border-slate-700 text-white focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">Tipo Documento</label>
+            <select id="recTipoDoc" class="dark-select w-full px-3 py-2 rounded-xl bg-[#0b0e17] border border-slate-700 text-white focus:outline-none focus:border-indigo-500">
+              <option value="Factura">Factura</option>
+              <option value="Boleta Honorarios">Boleta Honorarios</option>
+              <option value="Presupuesto">Presupuesto</option>
+              <option value="Orden de Compra">Orden de Compra</option>
+              <option value="Nota de Crédito">Nota de Crédito</option>
+              <option value="">Sin documento emitido</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">N° Documento / PPTO</label>
+            <input id="recNumDoc" type="text" placeholder="Ej. 1, 204, PPTO-04"
+              class="w-full px-3 py-2 rounded-xl bg-[#0b0e17] border border-slate-700 text-white focus:outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+
+        <!-- Fila 2: Cliente, Proyecto, Glosa -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">Cliente</label>
+            <input id="recCliente" list="clientesDatalist" type="text" required placeholder="Ej. Outside Co."
+              class="w-full px-3 py-2 rounded-xl bg-[#0b0e17] border border-slate-700 text-white focus:outline-none focus:border-indigo-500" />
+            <datalist id="clientesDatalist">
+              <option value="Outside Co."></option>
+              <option value="Nuevo Pudahuel"></option>
+              <option value="CD UC"></option>
+              <option value="Club Metro / Metro MUV"></option>
+              <option value="Iplacex"></option>
+              <option value="Gimnasio Welness"></option>
+            </datalist>
+          </div>
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">Proyecto</label>
+            <input id="recProyecto" type="text" required placeholder="Ej. SAAS / Club de Lealtad"
+              class="w-full px-3 py-2 rounded-xl bg-[#0b0e17] border border-slate-700 text-white focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">Glosa</label>
+            <input id="recGlosa" type="text" required placeholder="Ej. EEPP 1 / Anticipo 30%"
+              class="w-full px-3 py-2 rounded-xl bg-[#0b0e17] border border-slate-700 text-white focus:outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+
+        <!-- Fila 3: Neto, Fecha Pago, Monto Pago -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">Monto Doc. (Neto $)</label>
+            <input id="recNeto" type="number" min="0" step="1" required placeholder="1000000"
+              class="w-full px-3 py-2 rounded-xl bg-[#0b0e17] border border-slate-700 text-white font-semibold focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">Fecha Pago (Real o Est.)</label>
+            <input id="recFechaPago" type="date"
+              class="w-full px-3 py-2 rounded-xl bg-[#0b0e17] border border-slate-700 text-white focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">Monto Movimiento ($)</label>
+            <input id="recMontoPago" type="number" min="0" step="1" placeholder="1000000"
+              class="w-full px-3 py-2 rounded-xl bg-[#0b0e17] border border-slate-700 text-emerald-300 font-semibold focus:outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+
+        <!-- Fila 4: Estado, Tipo de Pago, Banco Abono -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">Estado Cobranza</label>
+            <select id="recEstado" required class="dark-select w-full px-3 py-2 rounded-xl bg-[#0b0e17] border border-slate-700 text-white font-semibold focus:outline-none focus:border-indigo-500">
+              <option value="Presupuesto">Presupuesto</option>
+              <option value="Aprobado x Facturar">Aprobado x Facturar</option>
+              <option value="Facturado x Pagar">Facturado x Pagar</option>
+              <option value="Pagado">Pagado</option>
+              <option value="Rechazado">Rechazado</option>
+              <option value="Anulado">Anulado</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">Tipo de Pago</label>
+            <select id="recTipoPago" class="dark-select w-full px-3 py-2 rounded-xl bg-[#0b0e17] border border-slate-700 text-white focus:outline-none focus:border-indigo-500">
+              <option value="Traspaso">Traspaso</option>
+              <option value="Transferencia">Transferencia</option>
+              <option value="Cheque">Cheque</option>
+              <option value="Tarjeta / Portal">Tarjeta / Portal</option>
+              <option value="Por definir">Por definir</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">Banco Abono</label>
+            <select id="recBanco" class="dark-select w-full px-3 py-2 rounded-xl bg-[#0b0e17] border border-slate-700 text-white focus:outline-none focus:border-indigo-500">
+              <option value="Santander">Santander</option>
+              <option value="Banco de Chile">Banco de Chile</option>
+              <option value="BCI">BCI</option>
+              <option value="Itaú">Itaú</option>
+              <option value="Scotiabank">Scotiabank</option>
+              <option value="Por definir">Por definir</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Fila 5: Notas + Subir Documento de Respaldo -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">Notas de Tesorería</label>
+            <textarea id="recNotas" rows="3" placeholder="Ej. Paga Manuel / Llamar para confirmar..."
+              class="w-full px-3 py-2 rounded-xl bg-[#0b0e17] border border-slate-700 text-white focus:outline-none focus:border-indigo-500"></textarea>
+          </div>
+
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">
+              Documento de Respaldo (Factura, Boleta, PPTO, Comprobante)
+            </label>
+            <div class="border border-dashed border-slate-700 hover:border-indigo-500/60 rounded-xl p-3 bg-[#0b0e17] transition space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <label for="recFileInput"
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 font-semibold cursor-pointer transition">
+                  <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                  <span>Subir Archivo</span>
+                </label>
+                <select id="recDocCategory" class="dark-select px-2.5 py-1.5 rounded-lg bg-[#111522] border border-slate-700 text-[11px] text-slate-300">
+                  <option value="Copia de Factura">Copia de Factura</option>
+                  <option value="Copia de Boleta">Copia de Boleta</option>
+                  <option value="Copia de Presupuesto">Copia de Presupuesto</option>
+                  <option value="Comprobante Transferencia">Comprobante Transferencia</option>
+                  <option value="Orden de Compra">Orden de Compra</option>
+                </select>
+              </div>
+              <input id="recFileInput" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.docx" class="hidden" onchange="handleFileSelected(event)" />
+
+              <div id="attachedFilePreview" class="text-[11px] text-slate-400 flex items-center justify-between gap-2 pt-1">
+                <span>Ningún archivo adjunto aún (PDF, JPG, PNG).</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-800">
+          <button type="button" onclick="closeMovementModal()"
+            class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-medium cursor-pointer">
+            Cancelar
+          </button>
+          <button type="submit"
+            class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold shadow-lg shadow-indigo-600/25 cursor-pointer">
+            Guardar en Tesorería
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL: VISOR DE DOCUMENTO DE RESPALDO ADJUNTO
+  ========================================================================== -->
+  <div id="docViewerModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="panel-card w-full max-w-xl rounded-2xl p-5 space-y-4 shadow-2xl border border-slate-700">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <span id="viewerDocCategory" class="text-[10px] font-bold uppercase tracking-wider text-emerald-400"></span>
+          <h3 id="viewerDocName" class="text-sm sm:text-base font-bold text-white mt-0.5"></h3>
+        </div>
+        <button type="button" onclick="closeDocViewer()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div id="viewerContentBox" class="bg-[#0b0e17] border border-slate-800 rounded-xl p-4 min-h-[220px] flex flex-col items-center justify-center text-center">
+        <!-- Vista previa o metadatos -->
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <a id="viewerDownloadLink" href="#" download class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span>Descargar Respaldo</span>
+        </a>
+        <button type="button" onclick="closeDocViewer()" class="px-4 py-2 rounded-xl bg-slate-800 text-xs font-medium text-slate-200 hover:text-white cursor-pointer">
+          Cerrar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notificación Toast -->
+  <div id="toastNotification" class="hidden fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-[#161b2c] border border-indigo-500/40 text-xs font-medium text-white shadow-2xl">
+    <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+    <span id="toastMessage"></span>
+  </div>
+
+  <script>
+    // Estados exactos de cobranza requeridos
+    const COLLECTION_STATES = [
+      'Presupuesto',
+      'Aprobado x Facturar',
+      'Facturado x Pagar',
+      'Pagado',
+      'Rechazado',
+      'Anulado'
+    ];
+
+    const STATE_STYLES = {
+      'Presupuesto':         { badge: 'bg-slate-800/70 text-slate-300 border-slate-700/70', dot: 'bg-indigo-300/70' },
+      'Aprobado x Facturar': { badge: 'bg-slate-800/70 text-slate-200 border-slate-700/70', dot: 'bg-amber-300/75' },
+      'Facturado x Pagar':   { badge: 'bg-slate-800/70 text-slate-200 border-slate-700/70', dot: 'bg-sky-300/75' },
+      'Pagado':              { badge: 'bg-slate-800/70 text-slate-200 border-slate-700/70', dot: 'bg-emerald-400/80' },
+      'Rechazado':           { badge: 'bg-slate-800/70 text-slate-400 border-slate-700/70', dot: 'bg-rose-400/75' },
+      'Anulado':             { badge: 'bg-slate-900/70 text-slate-500 border-slate-800',    dot: 'bg-slate-500' }
+    };
+
+    // Mes de referencia actual: Diciembre 2026 ('2026-12') -> 6 meses atrás (Jun 2026) y 6 meses adelante (Jun 2027)
+    const CURRENT_MONTH_KEY = '2026-12';
+    const PREV_MONTH_KEY = '2026-11';
+
+    // Base de datos exclusiva de la hoja "Tesorería" con historial -6m a +6m para graficar
+    let treasuryRecords = [
+      {
+        id: 101,
+        fecha: '2026-07-15',
+        tipoDocumento: 'Factura',
+        numDocumento: '101',
+        glosa: 'Diagnóstico Lealtad Q3',
+        cliente: 'CD UC',
+        proyecto: 'Programa Socios Cruzados',
+        neto: 4500000,
+        fechaPago: '2026-07-28',
+        montoPago: 4500000,
+        estado: 'Pagado',
+        tipoPago: 'Transferencia',
+        bancoAbono: 'Santander',
+        notas: 'Pago al día',
+        attachment: { name: 'Factura_101_CDUC.pdf', category: 'Copia de Factura', url: '', isImage: false }
+      },
+      {
+        id: 102,
+        fecha: '2026-08-20',
+        tipoDocumento: 'Factura',
+        numDocumento: '104',
+        glosa: 'Benchmark & Diseño Estrategia',
+        cliente: 'Club Metro / Metro MUV',
+        proyecto: 'Ecosistema Metro MUV',
+        neto: 6800000,
+        fechaPago: '2026-09-05',
+        montoPago: 6800000,
+        estado: 'Pagado',
+        tipoPago: 'Traspaso',
+        bancoAbono: 'Banco de Chile',
+        notas: 'Conciliado en cartola',
+        attachment: { name: 'Factura_104_MetroMUV.pdf', category: 'Copia de Factura', url: '', isImage: false }
+      },
+      {
+        id: 103,
+        fecha: '2026-10-12',
+        tipoDocumento: 'Factura',
+        numDocumento: '109',
+        glosa: 'Anticipo Club de Lealtad',
+        cliente: 'Nuevo Pudahuel',
+        proyecto: 'Club de Lealtad Aeropuerto Pudahuel',
+        neto: 5000000,
+        fechaPago: '2026-11-18',
+        montoPago: 5000000,
+        estado: 'Pagado',
+        tipoPago: 'Transferencia',
+        bancoAbono: 'BCI',
+        notas: 'Primer hito pagado',
+        attachment: { name: 'Factura_109_Pudahuel.pdf', category: 'Copia de Factura', url: '', isImage: false }
+      },
+      {
+        id: 1,
+        fecha: '2026-11-25',
+        tipoDocumento: 'Factura',
+        numDocumento: '1',
+        glosa: 'EEPP 1',
+        cliente: 'Outside Co.',
+        proyecto: 'SAAS',
+        neto: 1000000,
+        fechaPago: '2026-11-28',
+        montoPago: 1000000,
+        estado: 'Pagado',
+        tipoPago: 'Traspaso',
+        bancoAbono: 'Santander',
+        notas: 'Paga Manuel',
+        attachment: {
+          name: 'Factura_N1_EEPP1_OutsideCo.pdf',
+          category: 'Copia de Factura',
+          url: '',
+          isImage: false
+        }
+      },
+      {
+        id: 2,
+        fecha: '2026-12-25',
+        tipoDocumento: 'Presupuesto',
+        numDocumento: 'PPTO-02',
+        glosa: 'EEPP 2',
+        cliente: 'Outside Co.',
+        proyecto: 'SAAS',
+        neto: 1000000,
+        fechaPago: '2026-12-28',
+        montoPago: 1000000,
+        estado: 'Aprobado x Facturar',
+        tipoPago: 'Traspaso',
+        bancoAbono: 'Santander',
+        notas: 'Llamar para confirmar',
+        attachment: null
+      },
+      {
+        id: 3,
+        fecha: '2026-12-10',
+        tipoDocumento: 'Factura',
+        numDocumento: '112',
+        glosa: 'Hito 2 Diseño de Programa',
+        cliente: 'Nuevo Pudahuel',
+        proyecto: 'Club de Lealtad Aeropuerto Pudahuel',
+        neto: 8500000,
+        fechaPago: '2026-12-22',
+        montoPago: 8500000,
+        estado: 'Facturado x Pagar',
+        tipoPago: 'Transferencia',
+        bancoAbono: 'Banco de Chile',
+        notas: 'OC aprobada por finanzas aeropuerto',
+        attachment: {
+          name: 'Factura_112_NuevoPudahuel.pdf',
+          category: 'Copia de Factura',
+          url: '',
+          isImage: false
+        }
+      },
+      {
+        id: 4,
+        fecha: '2027-01-15',
+        tipoDocumento: 'Presupuesto',
+        numDocumento: 'PPTO-14',
+        glosa: 'Hito 3 Implementación & Piloto',
+        cliente: 'Nuevo Pudahuel',
+        proyecto: 'Club de Lealtad Aeropuerto Pudahuel',
+        neto: 15000000,
+        fechaPago: '2027-01-30',
+        montoPago: 15000000,
+        estado: 'Aprobado x Facturar',
+        tipoPago: 'Transferencia',
+        bancoAbono: 'Banco de Chile',
+        notas: 'Facturar contra entrega de piloto',
+        attachment: null
+      },
+      {
+        id: 5,
+        fecha: '2027-02-10',
+        tipoDocumento: 'Presupuesto',
+        numDocumento: 'PPTO-18',
+        glosa: 'Estrategia de Fidelización Estudiantil',
+        cliente: 'Iplacex',
+        proyecto: 'Retención Estudiantil 2027',
+        neto: 9500000,
+        fechaPago: '2027-02-25',
+        montoPago: 9500000,
+        estado: 'Presupuesto',
+        tipoPago: 'Por definir',
+        bancoAbono: 'Santander',
+        notas: 'Propuesta enviada a comité',
+        attachment: {
+          name: 'Propuesta_Iplacex_2027.pdf',
+          category: 'Copia de Presupuesto',
+          url: '',
+          isImage: false
+        }
+      },
+      {
+        id: 6,
+        fecha: '2027-04-05',
+        tipoDocumento: 'Presupuesto',
+        numDocumento: 'PPTO-21',
+        glosa: 'Fase 2 Analítica Predictiva Abonados',
+        cliente: 'CD UC',
+        proyecto: 'Programa Socios Cruzados',
+        neto: 7200000,
+        fechaPago: '2027-04-20',
+        montoPago: 7200000,
+        estado: 'Aprobado x Facturar',
+        tipoPago: 'Transferencia',
+        bancoAbono: 'Santander',
+        notas: 'Proyección segundo trimestre 2027',
+        attachment: null
+      },
+      {
+        id: 7,
+        fecha: '2026-11-10',
+        tipoDocumento: 'Presupuesto',
+        numDocumento: 'PPTO-09',
+        glosa: 'Alcance Adicional App',
+        cliente: 'Gimnasio Welness',
+        proyecto: 'Membresías & Churn',
+        neto: 3200000,
+        fechaPago: '',
+        montoPago: 0,
+        estado: 'Rechazado',
+        tipoPago: 'Por definir',
+        bancoAbono: 'Por definir',
+        notas: 'Postergado para Q2 2027',
+        attachment: null
+      }
+    ];
+
+    const filters = {
+      cliente: 'ALL',
+      proyecto: 'ALL',
+      estado: 'ALL',
+      banco: 'ALL',
+      search: ''
+    };
+
+    let pendingAttachment = null;
+
+    function formatCLP(num) {
+      return '$' + Math.round(num || 0).toLocaleString('es-CL');
+    }
+
+    function formatShortMillions(num) {
+      if (!num || num === 0) return '$0';
+      if (Math.abs(num) >= 1000000) {
+        const m = num / 1000000;
+        return '$' + (Number.isInteger(m) ? m : m.toFixed(1)) + 'M';
+      }
+      if (Math.abs(num) >= 1000) {
+        return '$' + Math.round(num / 1000) + 'k';
+      }
+      return '$' + Math.round(num);
+    }
+
+    function formatDateDisplay(isoDate) {
+      if (!isoDate) return '—';
+      const parts = isoDate.split('-');
+      if (parts.length !== 3) return isoDate;
+      return `${parts[2]}-${parts[1]}-${parts[0]}`;
+    }
+
+    function populateSelectFilters() {
+      const clientes = [...new Set(treasuryRecords.map(r => r.cliente).filter(Boolean))];
+      const selCliente = document.getElementById('filterCliente');
+      selCliente.innerHTML = `<option value="ALL">Todos los Clientes</option>` +
+        clientes.map(c => `<option value="${c}" ${filters.cliente === c ? 'selected' : ''}>${c}</option>`).join('');
+
+      const byClient = filters.cliente === 'ALL'
+        ? treasuryRecords
+        : treasuryRecords.filter(r => r.cliente === filters.cliente);
+      const proyectos = [...new Set(byClient.map(r => r.proyecto).filter(Boolean))];
+      if (filters.proyecto !== 'ALL' && !proyectos.includes(filters.proyecto)) {
+        filters.proyecto = 'ALL';
+      }
+      const selProyecto = document.getElementById('filterProyecto');
+      selProyecto.innerHTML = `<option value="ALL">Todos los Proyectos</option>` +
+        proyectos.map(p => `<option value="${p}" ${filters.proyecto === p ? 'selected' : ''}>${p}</option>`).join('');
+
+      const selEstado = document.getElementById('filterEstado');
+      selEstado.innerHTML = `<option value="ALL">Todos los Estados</option>` +
+        COLLECTION_STATES.map(st => `<option value="${st}" ${filters.estado === st ? 'selected' : ''}>${st}</option>`).join('');
+
+      const bancos = [...new Set(treasuryRecords.map(r => r.bancoAbono).filter(Boolean))];
+      const selBanco = document.getElementById('filterBanco');
+      selBanco.innerHTML = `<option value="ALL">Todos los Bancos</option>` +
+        bancos.map(b => `<option value="${b}" ${filters.banco === b ? 'selected' : ''}>${b}</option>`).join('');
+    }
+
+    function getFilteredRecords(ignoreEstado = false) {
+      return treasuryRecords.filter(r => {
+        if (filters.cliente !== 'ALL' && r.cliente !== filters.cliente) return false;
+        if (filters.proyecto !== 'ALL' && r.proyecto !== filters.proyecto) return false;
+        if (!ignoreEstado && filters.estado !== 'ALL' && r.estado !== filters.estado) return false;
+        if (filters.banco !== 'ALL' && r.bancoAbono !== filters.banco) return false;
+        if (filters.search) {
+          const q = filters.search.toLowerCase();
+          const haystack = `${r.cliente} ${r.proyecto} ${r.glosa} ${r.numDocumento} ${r.tipoDocumento} ${r.bancoAbono} ${r.notas}`.toLowerCase();
+          if (!haystack.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function handleFilterChange(key, value) {
+      filters[key] = value;
+      if (key === 'cliente') populateSelectFilters();
+      renderDashboard();
+    }
+
+    function setQuickStateFilter(st) {
+      filters.estado = (filters.estado === st) ? 'ALL' : st;
+      document.getElementById('filterEstado').value = filters.estado;
+      renderDashboard();
+    }
+
+    function resetFilters() {
+      filters.cliente = 'ALL';
+      filters.proyecto = 'ALL';
+      filters.estado = 'ALL';
+      filters.banco = 'ALL';
+      filters.search = '';
+      document.getElementById('filterSearch').value = '';
+      populateSelectFilters();
+      renderDashboard();
+      showToast('Filtros de Tesorería restablecidos.');
+    }
+
+    function formatDiffBadge(elementId, currentVal, prevVal) {
+      const el = document.getElementById(elementId);
+      const diff = currentVal - prevVal;
+      const pct = prevVal > 0 ? Math.round((diff / prevVal) * 100) : (currentVal > 0 ? 100 : 0);
+      const sign = diff >= 0 ? '+' : '-';
+      const absDiff = formatCLP(Math.abs(diff));
+
+      el.textContent = `${sign}${absDiff} (${sign}${Math.abs(pct)}%) vs mes ant.`;
+      el.className = 'inline-flex items-center gap-1 font-medium text-slate-300 text-[11px]';
+    }
+
+    function renderKPIs(baseRecords) {
+      // Honorarios Comprometidos: proyectos aprobados y en ejecución (Aprobado x Facturar + Facturado x Pagar + Pagado)
+      const committedStates = ['Aprobado x Facturar', 'Facturado x Pagar', 'Pagado'];
+      const billedStates    = ['Facturado x Pagar', 'Pagado'];
+
+      const committedRecords = baseRecords.filter(r => committedStates.includes(r.estado));
+      const billedRecords    = baseRecords.filter(r => billedStates.includes(r.estado));
+      const payableRecords   = baseRecords.filter(r => r.estado === 'Facturado x Pagar');
+      const paidRecords      = baseRecords.filter(r => r.estado === 'Pagado');
+
+      const totalCommitted = committedRecords.reduce((acc, r) => acc + (r.neto || 0), 0);
+      const totalBilled    = billedRecords.reduce((acc, r) => acc + (r.neto || 0), 0);
+      const totalPayable   = payableRecords.reduce((acc, r) => acc + (r.neto || 0), 0);
+      const totalPaid      = paidRecords.reduce((acc, r) => acc + (r.montoPago || r.neto || 0), 0);
+
+      document.getElementById('kpiHonorariosComprometidos').textContent = formatCLP(totalCommitted);
+      document.getElementById('kpiTotalFacturado').textContent = formatCLP(totalBilled);
+      document.getElementById('kpiPorPagar').textContent = formatCLP(totalPayable);
+      document.getElementById('kpiTotalPagado').textContent = formatCLP(totalPaid);
+
+      // Cálculo de Diff en $ y % comparando acumulado hasta Mes Actual (2026-12) vs acumulado hasta Mes Anterior (2026-11)
+      const prevCommitted = committedRecords
+        .filter(r => (r.fecha || '') <= `${PREV_MONTH_KEY}-31`)
+        .reduce((acc, r) => acc + (r.neto || 0), 0);
+      const currCommitted = committedRecords
+        .filter(r => (r.fecha || '') <= `${CURRENT_MONTH_KEY}-31`)
+        .reduce((acc, r) => acc + (r.neto || 0), 0);
+
+      const prevBilled = billedRecords
+        .filter(r => (r.fecha || '') <= `${PREV_MONTH_KEY}-31`)
+        .reduce((acc, r) => acc + (r.neto || 0), 0);
+      const currBilled = billedRecords
+        .filter(r => (r.fecha || '') <= `${CURRENT_MONTH_KEY}-31`)
+        .reduce((acc, r) => acc + (r.neto || 0), 0);
+
+      const prevPayable = payableRecords
+        .filter(r => (r.fecha || '') <= `${PREV_MONTH_KEY}-31`)
+        .reduce((acc, r) => acc + (r.neto || 0), 0);
+      const currPayable = payableRecords
+        .filter(r => (r.fecha || '') <= `${CURRENT_MONTH_KEY}-31`)
+        .reduce((acc, r) => acc + (r.neto || 0), 0);
+
+      const prevPaid = paidRecords
+        .filter(r => (r.fechaPago || r.fecha || '') <= `${PREV_MONTH_KEY}-31`)
+        .reduce((acc, r) => acc + (r.montoPago || r.neto || 0), 0);
+      const currPaid = paidRecords
+        .filter(r => (r.fechaPago || r.fecha || '') <= `${CURRENT_MONTH_KEY}-31`)
+        .reduce((acc, r) => acc + (r.montoPago || r.neto || 0), 0);
+
+      formatDiffBadge('kpiHonorariosDiff', currCommitted, prevCommitted);
+      formatDiffBadge('kpiFacturadoDiff', currBilled, prevBilled);
+      formatDiffBadge('kpiPorPagarDiff', currPayable, prevPayable);
+      formatDiffBadge('kpiPagadoDiff', currPaid, prevPaid);
+
+      const uniqueApprovedProjects = new Set(committedRecords.map(r => r.proyecto)).size;
+      document.getElementById('kpiHonorariosSub').textContent = `${uniqueApprovedProjects} proyectos aprobados`;
+      document.getElementById('kpiFacturadoSub').textContent = `${billedRecords.length} documentos emitidos`;
+      document.getElementById('kpiPorPagarSub').textContent = `${payableRecords.length} factura${payableRecords.length === 1 ? '' : 's'} por cobrar`;
+      document.getElementById('kpiPagadoSub').textContent = `${paidRecords.length} pagos conciliados`;
+    }
+
+    // Genera ventana de 13 meses: 6 hacia atrás (Jun 2026) + Actual (Dic 2026) + 6 hacia adelante (Jun 2027)
+    function build13MonthWindow() {
+      const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+      const baseYear = 2026;
+      const baseMonth = 11; // 0-indexed: 11 = Diciembre
+      const windowMonths = [];
+
+      for (let offset = -6; offset <= 6; offset++) {
+        const d = new Date(baseYear, baseMonth + offset, 1);
+        const y = d.getFullYear();
+        const m = d.getMonth();
+        const key = `${y}-${String(m + 1).padStart(2, '0')}`;
+        windowMonths.push({
+          key,
+          label: `${monthNames[m]} ${String(y).slice(2)}`,
+          offset,
+          isCurrent: offset === 0,
+          isPast: offset < 0,
+          isFuture: offset > 0,
+          facturadoReal: 0,
+          porFacturar: 0,
+          cajaReal: 0
+        });
+      }
+      return windowMonths;
+    }
+
+    function renderCombinedCashflowChart(baseRecords) {
+      const container = document.getElementById('combinedCashflowChart');
+      const months = build13MonthWindow();
+      const monthMap = Object.fromEntries(months.map(m => [m.key, m]));
+
+      baseRecords.forEach(r => {
+        if (['Rechazado', 'Anulado'].includes(r.estado)) return;
+
+        // 1. Facturado Real (Neto) en mes de emisión
+        if (['Facturado x Pagar', 'Pagado'].includes(r.estado) && r.fecha) {
+          const docKey = r.fecha.slice(0, 7);
+          if (monthMap[docKey]) {
+            monthMap[docKey].facturadoReal += (r.neto || 0);
+          }
+        }
+
+        // 2. Por Facturar / Presupuesto en mes actual o futuro
+        if (['Aprobado x Facturar', 'Presupuesto'].includes(r.estado) && r.fecha) {
+          const projKey = r.fecha.slice(0, 7);
+          if (monthMap[projKey]) {
+            monthMap[projKey].porFacturar += (r.neto || 0);
+          }
+        }
+
+        // 3. Línea de Caja Real (Pagado mensual) SOLO hasta el mes actual (offset <= 0)
+        if (r.estado === 'Pagado') {
+          const payDate = r.fechaPago || r.fecha;
+          if (payDate) {
+            const payKey = payDate.slice(0, 7);
+            if (monthMap[payKey] && monthMap[payKey].offset <= 0) {
+              monthMap[payKey].cajaReal += (r.montoPago || r.neto || 0);
+            }
+          }
+        }
+      });
+
+      const maxVal = Math.max(
+        ...months.map(m => Math.max(m.facturadoReal + m.porFacturar, m.offset <= 0 ? m.cajaReal : 0)),
+        1000000
+      );
+
+      const svgW = 920;
+      const svgH = 265;
+      const padL = 52;
+      const padR = 24;
+      const padT = 26;
+      const padB = 42;
+      const chartW = svgW - padL - padR;
+      const chartH = svgH - padT - padB;
+      const stepX = chartW / months.length;
+      const barW = 28;
+
+      // Líneas horizontales guía (4 niveles)
+      let gridSvg = '';
+      for (let i = 0; i <= 4; i++) {
+        const ratio = i / 4;
+        const y = padT + chartH - ratio * chartH;
+        const valLabel = formatShortMillions(maxVal * ratio);
+        gridSvg += `
+          <line x1="${padL}" y1="${y}" x2="${svgW - padR}" y2="${y}" stroke="#1e2538" stroke-width="1" stroke-dasharray="${i === 0 ? '0' : '3 3'}" />
+          <text x="${padL - 8}" y="${y + 3.5}" text-anchor="end" fill="#64748b" font-size="10" font-family="Inter, sans-serif">${valLabel}</text>
+        `;
+      }
+
+      // Barras apiladas + coordenadas de la línea de Caja Real (solo meses <= 0)
+      let barsSvg = '';
+      const linePoints = [];
+
+      months.forEach((m, idx) => {
+        const cx = padL + stepX * idx + stepX / 2;
+        const bx = cx - barW / 2;
+        const baseY = padT + chartH;
+
+        const hReal = (m.facturadoReal / maxVal) * chartH;
+        const hPend = (m.porFacturar / maxVal) * chartH;
+        const totalBarVal = m.facturadoReal + m.porFacturar;
+
+        // Columna destacada sutil para el Mes Actual (offset === 0)
+        if (m.isCurrent) {
+          barsSvg += `
+            <rect x="${cx - stepX * 0.44}" y="${padT - 8}" width="${stepX * 0.88}" height="${chartH + 14}" rx="10"
+              fill="#94a3b8" fill-opacity="0.06" stroke="#475569" stroke-opacity="0.35" stroke-dasharray="3 3" />
+          `;
+        }
+
+        // Segmento inferior: Facturado Real (Índigo sutil)
+        if (hReal > 0) {
+          barsSvg += `
+            <rect x="${bx}" y="${baseY - hReal}" width="${barW}" height="${hReal}" rx="4" fill="#818cf8" fill-opacity="0.78">
+              <title>${m.label} · Facturado Real: ${formatCLP(m.facturadoReal)}</title>
+            </rect>
+          `;
+        }
+
+        // Segmento superior: Por Facturar / Presupuesto (Gris pizarra sutil)
+        if (hPend > 0) {
+          const yPend = baseY - hReal - hPend;
+          barsSvg += `
+            <rect x="${bx}" y="${yPend}" width="${barW}" height="${hPend}" rx="4"
+              fill="#334155" fill-opacity="0.75" stroke="#475569" stroke-width="1">
+              <title>${m.label} · Por Facturar: ${formatCLP(m.porFacturar)}</title>
+            </rect>
+          `;
+        }
+
+        // Etiqueta superior del monto total de la barra
+        if (totalBarVal > 0) {
+          const topBarY = baseY - hReal - hPend - 6;
+          barsSvg += `
+            <text x="${cx}" y="${Math.max(12, topBarY)}" text-anchor="middle" fill="#cbd5e1" font-size="9.5" font-weight="600">
+              ${formatShortMillions(totalBarVal)}
+            </text>
+          `;
+        }
+
+        // Etiqueta del eje X (Mes)
+        barsSvg += `
+          <text x="${cx}" y="${baseY + 18}" text-anchor="middle"
+            fill="${m.isCurrent ? '#f8fafc' : '#94a3b8'}"
+            font-size="10.5" font-weight="${m.isCurrent ? '700' : '500'}">
+            ${m.label}
+          </text>
+        `;
+        if (m.isCurrent) {
+          barsSvg += `
+            <text x="${cx}" y="${baseY + 31}" text-anchor="middle" fill="#94a3b8" font-size="8.5" font-weight="700">
+              ACTUAL
+            </text>
+          `;
+        }
+
+        // Punto de la línea de Caja Real SOLO hasta el mes actual (offset <= 0). A futuro no existe.
+        if (m.offset <= 0) {
+          const yLine = baseY - (m.cajaReal / maxVal) * chartH;
+          linePoints.push({ x: cx, y: yLine, val: m.cajaReal, label: m.label });
+        }
+      });
+
+      // Trazado SVG de la línea de Caja Real (deteniéndose exactamente en el mes actual)
+      const polylineD = linePoints.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+      const lineSvg = linePoints.length > 0 ? `
+        <path d="${polylineD}" fill="none" stroke="#6ee7b7" stroke-opacity="0.85" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        ${linePoints.map(p => `
+          <g>
+            <circle cx="${p.x}" cy="${p.y}" r="${p.val > 0 ? 3.8 : 2.3}" fill="#090c14" stroke="#6ee7b7" stroke-width="2">
+              <title>${p.label} · Caja Real Pagada: ${formatCLP(p.val)}</title>
+            </circle>
+          </g>
+        `).join('')}
+      ` : '';
+
+      container.innerHTML = `
+        <svg viewBox="0 0 ${svgW} ${svgH}" class="w-full h-auto block select-none">
+          ${gridSvg}
+          ${barsSvg}
+          ${lineSvg}
+        </svg>
+      `;
+    }
+
+    // Gráficos de barras horizontales ordenados de mayor a menor con 3 tonos del mismo color (Índigo):
+    // Tono 1 (oscuro): PPTO | Tono 2 (medio): Facturado | Tono 3 (claro): x Facturar
+    function renderHorizontalSalesChart(containerId, baseRecords, groupKey) {
+      const container = document.getElementById(containerId);
+      const active = baseRecords.filter(r => !['Rechazado', 'Anulado'].includes(r.estado));
+
+      const groups = {};
+      active.forEach(r => {
+        const key = r[groupKey] || 'Sin asignar';
+        if (!groups[key]) {
+          groups[key] = { name: key, ppto: 0, facturado: 0, porFacturar: 0 };
+        }
+        const amount = r.neto || 0;
+        if (r.estado === 'Presupuesto') {
+          groups[key].ppto += amount;
+        } else if (['Facturado x Pagar', 'Pagado'].includes(r.estado)) {
+          groups[key].facturado += amount;
+        } else if (r.estado === 'Aprobado x Facturar') {
+          groups[key].porFacturar += amount;
+        }
+      });
+
+      const sorted = Object.values(groups)
+        .map(g => ({ ...g, total: g.ppto + g.facturado + g.porFacturar }))
+        .sort((a, b) => b.total - a.total);
+
+      if (sorted.length === 0) {
+        container.innerHTML = `<div class="py-8 text-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-xl">Sin datos comerciales para mostrar.</div>`;
+        return;
+      }
+
+      const maxTotal = Math.max(...sorted.map(s => s.total), 1);
+
+      container.innerHTML = sorted.map(item => {
+        const barWidthPct = Math.max(10, Math.round((item.total / maxTotal) * 100));
+        const pptoPct = item.total > 0 ? Math.round((item.ppto / item.total) * 100) : 0;
+        const factPct = item.total > 0 ? Math.round((item.facturado / item.total) * 100) : 0;
+        const xFactPct = Math.max(0, 100 - pptoPct - factPct);
+
+        return `
+          <div class="space-y-1.5 bg-[#0b0e17]/60 p-2.5 rounded-xl border border-slate-800/70">
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <span class="font-bold text-slate-100 truncate" title="${item.name}">${item.name}</span>
+              <span class="text-slate-200 font-bold shrink-0 text-[11px]">${formatCLP(item.total)}</span>
+            </div>
+
+            <!-- Barra horizontal con 3 tonos de Índigo -->
+            <div class="w-full h-3 rounded-full bg-[#090c14] border border-slate-800/90 overflow-hidden">
+              <div style="width: ${barWidthPct}%" class="h-full flex rounded-full overflow-hidden transition-all duration-500">
+                ${item.ppto > 0 ? `
+                  <div style="width: ${pptoPct}%" class="h-full bg-indigo-900"></div>
+                ` : ''}
+                ${item.facturado > 0 ? `
+                  <div style="width: ${factPct}%" class="h-full bg-indigo-500"></div>
+                ` : ''}
+                ${item.porFacturar > 0 ? `
+                  <div style="width: ${xFactPct}%" class="h-full bg-indigo-300"></div>
+                ` : ''}
+              </div>
+            </div>
+
+            <!-- Valores visibles en pantalla -->
+            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] pt-0.5 text-slate-300">
+              <span class="inline-flex items-center gap-1">
+                <span class="w-1.5 h-1.5 rounded-full bg-indigo-900 border border-indigo-600/60"></span>
+                PPTO: ${formatShortMillions(item.ppto)}
+              </span>
+              <span class="inline-flex items-center gap-1">
+                <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                Facturado: ${formatShortMillions(item.facturado)}
+              </span>
+              <span class="inline-flex items-center gap-1 font-semibold text-white">
+                <span class="w-1.5 h-1.5 rounded-full bg-indigo-300"></span>
+                x Facturar: ${formatShortMillions(item.porFacturar)}
+              </span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderStatusPills(baseRecords) {
+      const bar = document.getElementById('statusPillsBar');
+      const allCount = baseRecords.length;
+
+      let html = `
+        <button type="button" onclick="setQuickStateFilter('ALL')"
+          class="px-3 py-1.5 rounded-full text-xs font-semibold transition border cursor-pointer ${
+            filters.estado === 'ALL'
+              ? 'bg-indigo-600 text-white border-indigo-500 shadow-md shadow-indigo-600/25'
+              : 'bg-[#0b0e17] text-slate-300 border-slate-800 hover:border-slate-700'
+          }">
+          Todos los estados (${allCount})
+        </button>
+      `;
+
+      html += COLLECTION_STATES.map(st => {
+        const count = baseRecords.filter(r => r.estado === st).length;
+        const active = filters.estado === st;
+        const style = STATE_STYLES[st];
+        return `
+          <button type="button" onclick="setQuickStateFilter('${st}')"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition border cursor-pointer ${
+              active
+                ? 'bg-indigo-600 text-white border-indigo-500 shadow-md shadow-indigo-600/25'
+                : 'bg-[#0b0e17] text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white'
+            }">
+            <span class="w-1.5 h-1.5 rounded-full ${style.dot}"></span>
+            <span>${st} (${count})</span>
+          </button>
+        `;
+      }).join('');
+
+      bar.innerHTML = html;
+    }
+
+    // Tabla compacta para desktop con columna Banco incluida:
+    // Fecha Documento | N° Doc / PPTO | Cliente | Proyecto | Banco Abono | Monto Doc. (Neto) |
+    // Fecha Pago | Monto Movimiento | Estado | Acciones (Registrar Pago, Editar, Doc/Subir)
+    function renderTable(records) {
+      const tbody = document.getElementById('treasuryTableBody');
+      if (records.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="10" class="py-10 text-center text-slate-400">
+              No hay registros en Tesorería que coincidan con los filtros aplicados.
+            </td>
+          </tr>`;
+        return;
+      }
+
+      tbody.innerHTML = records.map(r => {
+        const stStyle = STATE_STYLES[r.estado] || STATE_STYLES['Presupuesto'];
+        const docNumberOnly = r.numDocumento ? r.numDocumento : '—';
+        const bankLabel = r.bancoAbono || '—';
+
+        return `
+          <tr class="hover:bg-[#171d30] transition-colors">
+            <!-- Fecha Documento -->
+            <td class="py-2.5 px-2 font-mono text-[11px] text-slate-300 whitespace-nowrap">
+              ${formatDateDisplay(r.fecha)}
+            </td>
+
+            <!-- N° Documento (angosta, solo N° doc o PPTO) -->
+            <td class="py-2.5 px-2 font-mono font-semibold text-[11px] text-slate-200 whitespace-nowrap max-w-[68px] truncate" title="${r.tipoDocumento || ''} ${docNumberOnly}">
+              ${docNumberOnly}
+            </td>
+
+            <!-- Cliente -->
+            <td class="py-2.5 px-2 font-semibold text-white whitespace-nowrap max-w-[130px] truncate" title="${r.cliente}">
+              ${r.cliente}
+            </td>
+
+            <!-- Proyecto -->
+            <td class="py-2.5 px-2 text-slate-300 max-w-[165px] truncate" title="${r.proyecto}">
+              ${r.proyecto}
+            </td>
+
+            <!-- Banco Abono -->
+            <td class="py-2.5 px-2 text-slate-300 text-[11px] whitespace-nowrap max-w-[96px] truncate" title="${bankLabel}">
+              ${bankLabel}
+            </td>
+
+            <!-- Monto Documento (Neto) -->
+            <td class="py-2.5 px-2 text-right font-bold text-white whitespace-nowrap">
+              ${formatCLP(r.neto)}
+            </td>
+
+            <!-- Fecha Pago -->
+            <td class="py-2.5 px-2 font-mono text-[11px] text-slate-300 whitespace-nowrap">
+              ${formatDateDisplay(r.fechaPago)}
+            </td>
+
+            <!-- Monto Movimiento -->
+            <td class="py-2.5 px-2 text-right font-semibold text-slate-200 whitespace-nowrap">
+              ${formatCLP(r.montoPago)}
+            </td>
+
+            <!-- Estado -->
+            <td class="py-2.5 px-2 whitespace-nowrap">
+              <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium border ${stStyle.badge}">
+                <span class="w-1.5 h-1.5 rounded-full ${stStyle.dot}"></span>
+                ${r.estado}
+              </span>
+            </td>
+
+            <!-- Acciones: Registrar Pago + Editar + Ícono Doc o Subir -->
+            <td class="py-2.5 px-2 text-right whitespace-nowrap">
+              <div class="inline-flex items-center justify-end gap-1">
+                <button type="button" onclick="openMovementModal(${r.id}, 'payment')"
+                  class="w-7 h-7 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-emerald-300/85 hover:text-emerald-200 border border-slate-700/80 inline-flex items-center justify-center transition cursor-pointer"
+                  title="Registrar Pago">
+                  <i data-lucide="badge-dollar-sign" class="w-3.5 h-3.5"></i>
+                </button>
+                <button type="button" onclick="openMovementModal(${r.id}, 'edit')"
+                  class="w-7 h-7 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/80 inline-flex items-center justify-center transition cursor-pointer"
+                  title="Editar Movimiento">
+                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                </button>
+                ${r.attachment ? `
+                  <button type="button" onclick="openDocViewer(${r.id})"
+                    class="w-7 h-7 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-indigo-300/85 hover:text-indigo-200 border border-slate-700/80 inline-flex items-center justify-center transition cursor-pointer"
+                    title="Ver Documento: ${r.attachment.name}">
+                    <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                  </button>
+                ` : `
+                  <button type="button" onclick="openMovementModal(${r.id}, 'edit')"
+                    class="w-7 h-7 rounded-lg bg-slate-800/60 hover:bg-slate-700 text-slate-400 hover:text-white border border-slate-700/70 inline-flex items-center justify-center transition cursor-pointer"
+                    title="Subir Documento de Respaldo">
+                    <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                  </button>
+                `}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderDashboard() {
+      const baseRecords = getFilteredRecords(true);
+      const tableRecords = getFilteredRecords(false);
+
+      renderKPIs(baseRecords);
+      renderCombinedCashflowChart(baseRecords);
+      renderHorizontalSalesChart('chartVentasCliente', baseRecords, 'cliente');
+      renderHorizontalSalesChart('chartVentasProyecto', baseRecords, 'proyecto');
+      renderStatusPills(baseRecords);
+      renderTable(tableRecords);
+
+      const docsCount = tableRecords.filter(r => r.attachment).length;
+      document.getElementById('docsAttachedSummary').textContent =
+        `${docsCount} respaldo${docsCount === 1 ? '' : 's'} adjunto${docsCount === 1 ? '' : 's'}`;
+
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // Modal de Registro / Edición de Movimiento de Tesorería
+    function openMovementModal(id = null, mode = 'new') {
+      const modal = document.getElementById('movementModal');
+      const form = document.getElementById('treasuryForm');
+      form.reset();
+      pendingAttachment = null;
+
+      if (id !== null) {
+        const rec = treasuryRecords.find(r => r.id === id);
+        if (!rec) return;
+
+        document.getElementById('recId').value = rec.id;
+        document.getElementById('modalTitle').textContent = mode === 'payment'
+          ? `Registrar Pago · ${rec.cliente} (${rec.proyecto})`
+          : `Editar Movimiento · ${rec.cliente}`;
+        document.getElementById('recFecha').value = rec.fecha || '2026-12-01';
+        document.getElementById('recTipoDoc').value = rec.tipoDocumento || '';
+        document.getElementById('recNumDoc').value = rec.numDocumento || '';
+        document.getElementById('recCliente').value = rec.cliente || '';
+        document.getElementById('recProyecto').value = rec.proyecto || '';
+        document.getElementById('recGlosa').value = rec.glosa || '';
+        document.getElementById('recNeto').value = rec.neto || 0;
+
+        if (mode === 'payment') {
+          document.getElementById('recFechaPago').value = rec.fechaPago || '2026-12-01';
+          document.getElementById('recMontoPago').value = rec.montoPago || rec.neto || 0;
+          document.getElementById('recEstado').value = 'Pagado';
+        } else {
+          document.getElementById('recFechaPago').value = rec.fechaPago || '';
+          document.getElementById('recMontoPago').value = rec.montoPago || 0;
+          document.getElementById('recEstado').value = rec.estado || 'Presupuesto';
+        }
+
+        document.getElementById('recTipoPago').value = rec.tipoPago || 'Traspaso';
+        document.getElementById('recBanco').value = rec.bancoAbono || 'Santander';
+        document.getElementById('recNotas').value = rec.notas || '';
+
+        if (rec.attachment) {
+          pendingAttachment = { ...rec.attachment };
+          document.getElementById('recDocCategory').value = rec.attachment.category || 'Copia de Factura';
+        }
+      } else {
+        document.getElementById('recId').value = '';
+        document.getElementById('modalTitle').textContent = 'Nuevo Movimiento en Tesorería';
+        document.getElementById('recFecha').value = '2026-12-01';
+        document.getElementById('recTipoDoc').value = 'Factura';
+        document.getElementById('recEstado').value = 'Aprobado x Facturar';
+        document.getElementById('recTipoPago').value = 'Traspaso';
+        document.getElementById('recBanco').value = 'Santander';
+      }
+
+      updateAttachmentPreviewUI();
+      modal.classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function closeMovementModal() {
+      document.getElementById('movementModal').classList.add('hidden');
+    }
+
+    function handleFileSelected(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const category = document.getElementById('recDocCategory').value;
+      const objectUrl = URL.createObjectURL(file);
+      const isImage = file.type.startsWith('image/');
+
+      pendingAttachment = {
+        name: file.name,
+        category,
+        url: objectUrl,
+        isImage,
+        sizeKB: Math.max(1, Math.round(file.size / 1024))
+      };
+      updateAttachmentPreviewUI();
+    }
+
+    function removePendingAttachment() {
+      pendingAttachment = null;
+      document.getElementById('recFileInput').value = '';
+      updateAttachmentPreviewUI();
+    }
+
+    function updateAttachmentPreviewUI() {
+      const box = document.getElementById('attachedFilePreview');
+      if (!pendingAttachment) {
+        box.innerHTML = `<span class="text-slate-500">Ningún archivo adjunto aún (PDF, JPG, PNG).</span>`;
+        return;
+      }
+      box.innerHTML = `
+        <div class="flex items-center gap-1.5 text-emerald-300 font-medium truncate">
+          <i data-lucide="check-circle-2" class="w-3.5 h-3.5 shrink-0"></i>
+          <span class="truncate">${pendingAttachment.name}</span>
+        </div>
+        <button type="button" onclick="removePendingAttachment()" class="text-rose-400 hover:text-rose-300 font-semibold shrink-0 cursor-pointer">
+          Quitar
+        </button>
+      `;
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function saveTreasuryRecord(e) {
+      e.preventDefault();
+      const idVal = document.getElementById('recId').value;
+      const docCategory = document.getElementById('recDocCategory').value;
+      if (pendingAttachment) {
+        pendingAttachment.category = docCategory;
+      }
+
+      const payload = {
+        fecha: document.getElementById('recFecha').value,
+        tipoDocumento: document.getElementById('recTipoDoc').value,
+        numDocumento: document.getElementById('recNumDoc').value.trim(),
+        glosa: document.getElementById('recGlosa').value.trim(),
+        cliente: document.getElementById('recCliente').value.trim(),
+        proyecto: document.getElementById('recProyecto').value.trim(),
+        neto: Number(document.getElementById('recNeto').value) || 0,
+        fechaPago: document.getElementById('recFechaPago').value,
+        montoPago: Number(document.getElementById('recMontoPago').value) || 0,
+        estado: document.getElementById('recEstado').value,
+        tipoPago: document.getElementById('recTipoPago').value,
+        bancoAbono: document.getElementById('recBanco').value,
+        notas: document.getElementById('recNotas').value.trim(),
+        attachment: pendingAttachment
+      };
+
+      if (idVal) {
+        const idx = treasuryRecords.findIndex(r => r.id === Number(idVal));
+        if (idx !== -1) {
+          treasuryRecords[idx] = { ...treasuryRecords[idx], ...payload };
+          showToast('Registro actualizado en Tesorería.');
+        }
+      } else {
+        treasuryRecords.unshift({ id: Date.now(), ...payload });
+        showToast('Nuevo movimiento guardado en Tesorería.');
+      }
+
+      populateSelectFilters();
+      closeMovementModal();
+      renderDashboard();
+    }
+
+    function openDocViewer(id) {
+      const rec = treasuryRecords.find(r => r.id === id);
+      if (!rec || !rec.attachment) return;
+
+      document.getElementById('viewerDocCategory').textContent = `${rec.attachment.category} · ${rec.cliente} (${rec.proyecto})`;
+      document.getElementById('viewerDocName').textContent = rec.attachment.name;
+
+      const box = document.getElementById('viewerContentBox');
+      const dl = document.getElementById('viewerDownloadLink');
+
+      if (rec.attachment.url && rec.attachment.isImage) {
+        box.innerHTML = `<img src="${rec.attachment.url}" alt="${rec.attachment.name}" class="max-h-72 rounded-lg object-contain border border-slate-700" />`;
+        dl.href = rec.attachment.url;
+        dl.setAttribute('download', rec.attachment.name);
+      } else if (rec.attachment.url) {
+        box.innerHTML = `
+          <iframe src="${rec.attachment.url}" class="w-full h-72 rounded-lg border border-slate-700 bg-white"></iframe>
+        `;
+        dl.href = rec.attachment.url;
+        dl.setAttribute('download', rec.attachment.name);
+      } else {
+        box.innerHTML = `
+          <div class="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 flex items-center justify-center mb-3">
+            <i data-lucide="file-check-2" class="w-6 h-6"></i>
+          </div>
+          <p class="text-xs font-semibold text-white">${rec.attachment.name}</p>
+          <p class="text-[11px] text-slate-400 mt-1 max-w-sm">
+            Documento respaldado en la hoja "Tesorería" · ${rec.tipoDocumento || 'Documento'} N° ${rec.numDocumento || 'S/N'} · Neto ${formatCLP(rec.neto)}.
+          </p>
+        `;
+        dl.href = '#';
+        dl.onclick = (ev) => {
+          ev.preventDefault();
+          showToast(`Descargando respaldo "${rec.attachment.name}"...`);
+        };
+      }
+
+      document.getElementById('docViewerModal').classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function closeDocViewer() {
+      document.getElementById('docViewerModal').classList.add('hidden');
+    }
+
+    function syncTreasurySheet() {
+      const icon = document.getElementById('syncIcon');
+      const label = document.getElementById('syncLabel');
+      icon.classList.add('animate-spin');
+      label.textContent = 'Sincronizando...';
+
+      setTimeout(() => {
+        icon.classList.remove('animate-spin');
+        label.textContent = 'Sincronizar';
+        renderDashboard();
+        showToast('Datos sincronizados con hoja "Tesorería".');
+      }, 650);
+    }
+
+    let toastTimeout = null;
+    function showToast(msg) {
+      const el = document.getElementById('toastNotification');
+      document.getElementById('toastMessage').textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    // Desplazamiento horizontal con cursor (grab/grabbing) y gestos táctiles en la tabla
+    function initTableDragScroll() {
+      const wrapper = document.getElementById('treasuryTableScrollWrapper');
+      if (!wrapper || wrapper.dataset.dragReady) return;
+      wrapper.dataset.dragReady = 'true';
+
+      let isDown = false;
+      let hasDragged = false;
+      let startX = 0;
+      let scrollLeft = 0;
+
+      wrapper.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        isDown = true;
+        hasDragged = false;
+        startX = e.clientX;
+        scrollLeft = wrapper.scrollLeft;
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (!isDown) return;
+        const dx = e.clientX - startX;
+        if (!hasDragged && Math.abs(dx) > 5) {
+          hasDragged = true;
+          wrapper.classList.add('is-dragging');
+        }
+        if (hasDragged) {
+          wrapper.scrollLeft = scrollLeft - dx;
+        }
+      });
+
+      const stopDrag = () => {
+        if (!isDown) return;
+        isDown = false;
+        if (hasDragged) {
+          setTimeout(() => {
+            wrapper.classList.remove('is-dragging');
+            hasDragged = false;
+          }, 40);
+        } else {
+          wrapper.classList.remove('is-dragging');
+        }
+      };
+
+      window.addEventListener('pointerup', stopDrag);
+      window.addEventListener('pointercancel', stopDrag);
+    }
+
+    // Inicialización
+    populateSelectFilters();
+    renderDashboard();
+    initTableDragScroll();
+  </script>
+</body>
+</html>

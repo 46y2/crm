@@ -1,0 +1,187 @@
+export type NavViewId =
+  | 'dashboard'
+  | 'proyectos'
+  | 'clientes'
+  | 'comunicaciones'
+  | 'entregables'
+  | 'calendario'
+  | 'finanzas';
+
+export type ThemeMode = 'dark' | 'light';
+
+export type RoadmapLaneId = 'minuta' | 'benchmark' | 'tronco' | 'insumo' | 'propuesta';
+export type RoadmapChannelId = 'lead' | 'mail' | 'whatsapp' | 'reunion' | 'entregable';
+
+export interface Proyecto {
+  id: string;
+  cliente: string;
+  iniciativa: string;
+  linea: string;
+  etapa: string;
+  estado: string;
+  prioridad: string;
+  avance: number;
+  honorarios: number;
+  facturado: number;
+  pagado: number;
+  proximoPagoMonto: number;
+  fechaProximoPago: string;
+  estadoCobranza: string;
+  hitoFacturacion: string;
+  fechaInicio: string;
+  fechaEntrega: string;
+  responsable: string;
+  proximoPaso: string;
+  ultimoResumen: string;
+  driveUrl: string;
+  temperatura?: 'hot' | 'warm' | 'cold';
+}
+
+export interface Cliente {
+  id: string;
+  empresa: string;
+  industria: string;
+  tipoRelacion: string;
+  contacto: string;
+  cargo: string;
+  email: string;
+  telefono: string;
+  direccion: string;
+  mapsUrl?: string;
+  etiquetaGmail: string;
+  syncContactos: string;
+  sponsor: string;
+  responsable: string;
+  estadoCuenta: string;
+  notas: string;
+}
+
+export interface Comunicacion {
+  id: string;
+  fecha: string;
+  cliente: string;
+  proyecto: string;
+  canal: string;
+  participantes: string;
+  resumen: string;
+  acuerdos: string;
+  proximaAccion: string;
+  responsable: string;
+  fechaLimite: string;
+}
+
+export interface Entregable {
+  id: string;
+  cliente: string;
+  proyecto: string;
+  categoria: string;
+  titulo: string;
+  version: string;
+  estado: string;
+  fecha: string;
+  driveUrl: string;
+  previewUrl: string;
+  localPreviewUrl?: string;
+  responsable: string;
+  notas: string;
+}
+
+export interface Hito {
+  id: string;
+  fecha: string;
+  bloque: string;
+  cliente: string;
+  proyecto: string;
+  tipoEvento: string;
+  titulo: string;
+  participantes: string;
+  estado: string;
+  notas: string;
+  ubicacion: string;
+  mapsUrl: string;
+  syncCalendar: string;
+  lane?: RoadmapLaneId;
+  channel?: RoadmapChannelId;
+  cluster?: boolean;
+  clusterCount?: number;
+}
+
+export interface TreasuryAttachment {
+  name: string;
+  category: string;
+  url: string;
+  isImage: boolean;
+  sizeKB?: number;
+}
+
+export interface MovimientoTesoreria {
+  id: string;
+  fecha: string;
+  tipoDocumento: string;
+  numDocumento: string;
+  glosa: string;
+  cliente: string;
+  proyecto: string;
+  neto: number;
+  fechaPago: string;
+  montoPago: number;
+  estado:
+    | 'Presupuesto'
+    | 'Aprobado x Facturar'
+    | 'Facturado x Pagar'
+    | 'Pagado'
+    | 'Rechazado'
+    | 'Anulado'
+    | string;
+  tipoPago: string;
+  bancoAbono: string;
+  notas: string;
+  attachment: TreasuryAttachment | null;
+}
+
+export interface AppData {
+  proyectos: Proyecto[];
+  clientes: Cliente[];
+  comunicaciones: Comunicacion[];
+  entregables: Entregable[];
+  calendario: Hito[];
+  tesoreria: MovimientoTesoreria[];
+}
+
+export interface AuthUser {
+  email: string;
+  nombre: string;
+  rol: string;
+  fotoUrl?: string;
+  exp?: number;
+}
+
+export interface GlobalFilters {
+  cliente: string;
+  proyecto: string;
+  servicio: string;
+  estado: string;
+  responsable: string;
+  search: string;
+}
+
+export interface DriveItemFolder {
+  id: string;
+  name: string;
+}
+
+export interface DriveItemFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  url: string;
+  size: number;
+  updatedAt: string;
+}
+
+export interface ToastItem {
+  id: number;
+  message: string;
+  type: 'success' | 'warning' | 'info' | 'error';
+  onUndo?: () => void;
+}

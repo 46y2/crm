@@ -1,0 +1,600 @@
+import {
+  AppData,
+  AuthUser,
+  Cliente,
+  Comunicacion,
+  DriveItemFile,
+  DriveItemFolder,
+  Entregable,
+  GlobalFilters,
+  Hito,
+  MovimientoTesoreria,
+  Proyecto,
+  RoadmapChannelId,
+  RoadmapLaneId,
+} from '../types';
+import { OUTSIDE_INITIAL_DATA } from '../data/initialData';
+
+export const STORAGE_KEYS = {
+  THEME: 'outside_crm_theme_v2',
+  COLLAPSED: 'outside_crm_collapsed_v1',
+  SCRIPT_URL: 'outside_crm_script_url_v1',
+  CACHED_DATA: 'outside_crm_cached_data_v2',
+  AUTH_TOKEN: 'outside_crm_auth_token_v1',
+  AUTH_USER: 'outside_crm_auth_user_v1',
+  DEMO_PROFILE: 'outside_crm_demo_profile_v1',
+};
+
+export function parseNumber(val: unknown): number {
+  if (typeof val === 'number') return Number.isNaN(val) ? 0 : val;
+  if (!val) return 0;
+  const cleaned = String(val).replace(/[^\d.-]/g, '');
+  const num = parseFloat(cleaned);
+  return Number.isNaN(num) ? 0 : num;
+}
+
+export function parseCLP(val: unknown): number {
+  if (typeof val === 'number') return Number.isNaN(val) ? 0 : Math.round(val);
+  if (!val) return 0;
+  const digits = String(val).replace(/[^\d-]/g, '');
+  const num = parseInt(digits, 10);
+  return Number.isNaN(num) ? 0 : num;
+}
+
+export function formatCLP(val: unknown): string {
+  const n = parseCLP(val);
+  return '$' + n.toLocaleString('es-CL');
+}
+
+export function formatShortCLP(val: unknown): string {
+  const n = parseCLP(val);
+  if (!n) return '$0';
+  if (Math.abs(n) >= 1000000) {
+    const m = n / 1000000;
+    const formatted = Number.isInteger(m) ? String(m) : m.toFixed(1).replace('.', ',');
+    return `$${formatted}M`;
+  }
+  if (Math.abs(n) >= 1000) {
+    return `$${Math.round(n / 1000)}k`;
+  }
+  return `$${n.toLocaleString('es-CL')}`;
+}
+
+export function formatDateDisplay(isoDate: string): string {
+  if (!isoDate) return '—';
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}-${parts[1]}-${parts[0]}`;
+}
+
+export function pickField<T = unknown>(
+  obj: Record<string, unknown>,
+  keys: string[],
+  fallback: T
+): T {
+  for (const k of keys) {
+    if (obj && obj[k] !== undefined && obj[k] !== null && obj[k] !== '') {
+      return obj[k] as T;
+    }
+  }
+  return fallback;
+}
+
+export function sanitizeHttpsUrl(url: unknown): string {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === 'https:') return parsed.href;
+  } catch {
+    // ignore invalid URL
+  }
+  return '';
+}
+
+export function toDrivePreviewUrl(url: unknown): string {
+  const safe = sanitizeHttpsUrl(url);
+  if (!safe) return '';
+  const m = safe.match(/\/d\/([a-zA-Z0-9_-]+)/);
+  if (m && m[1]) return `https://drive.google.com/file/d/${m[1]}/preview`;
+  return safe;
+}
+
+export function normalizeProfilePhotoUrl(raw: unknown): string | null {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(val)) {
+    return val.length <= 45000 ? val : null;
+  }
+  if (/^https:\/\//i.test(val) && val.length <= 2048) {
+    const driveMatch =
+      val.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]{10,})/i) ||
+      val.match(/drive\.google\.com\/(?:open|uc|thumbnail)\?[^#]*\bid=([a-zA-Z0-9_-]{10,})/i);
+    if (driveMatch && driveMatch[1]) {
+      return `https://drive.google.com/thumbnail?id=${driveMatch[1]}&sz=w256`;
+    }
+    return val;
+  }
+  return null;
+}
+
+export function generateNextId(list: Array<{ id: string }>, prefix: string): string {
+  const re = new RegExp(`^${prefix}-(\\d+)$`, 'i');
+  let maxNum = 0;
+  list.forEach((item) => {
+    const match = String(item?.id || '').trim().match(re);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      if (n > maxNum) maxNum = n;
+    }
+  });
+  return `${prefix}-${String(maxNum + 1).padStart(3, '0')}`;
+}
+
+export function parseLocalDate(dateStr: string): Date | null {
+  const m = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function normalizeRespName(raw: string): string {
+  return String(raw || '').replace(/\s*\([^)]*\)\s*/g, '').trim();
+}
+
+export function extractProjectKey(raw: string): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  return s.split('·')[0].trim();
+}
+
+export function getProjectFilterKey(p: Proyecto): string {
+  return String(p?.id || p?.iniciativa || '').trim();
+}
+
+export function formatProjectOptionLabel(p: Proyecto): string {
+  const id = String(p?.id || '').trim();
+  const ini = String(p?.iniciativa || '').trim();
+  if (id && ini) {
+    const shortIni = ini.length > 34 ? ini.slice(0, 33).trimEnd() + '…' : ini;
+    return `${id} · ${shortIni}`;
+  }
+  return id || ini || 'Proyecto';
+}
+
+export function getUserInitials(nameOrEmail: string): string {
+  const parts = String(nameOrEmail || 'U').trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return String(parts[0] || 'U').slice(0, 2).toUpperCase();
+}
+
+export function inferLane(h: Partial<Hito>): RoadmapLaneId {
+  if (h.lane) return h.lane;
+  const t = `${h.tipoEvento || ''} ${h.titulo || ''}`.toLowerCase();
+  if (t.includes('minuta') || t.includes('acta') || t.includes('manifiesto') || t.includes('capacidad')) return 'minuta';
+  if (t.includes('benchmark')) return 'benchmark';
+  if (t.includes('insumo') || t.includes('modelo')) return 'insumo';
+  if (t.includes('propuesta') || t.includes('alcance') || t.includes('comité') || t.includes('workshop')) return 'propuesta';
+  return 'tronco';
+}
+
+export function inferChannel(h: Partial<Hito>): RoadmapChannelId {
+  if (h.channel) return h.channel;
+  const t = `${h.tipoEvento || ''} ${h.ubicacion || ''} ${h.titulo || ''}`.toLowerCase();
+  if (t.includes('lead') || t.includes('contacto inicial')) return 'lead';
+  if (t.includes('mail') || t.includes('correo')) return 'mail';
+  if (t.includes('whatsapp')) return 'whatsapp';
+  if (t.includes('entrega') || t.includes('benchmark') || t.includes('manifiesto') || t.includes('capacidad') || t.includes('modelo')) return 'entregable';
+  return 'reunion';
+}
+
+export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
+  const rawProy = Array.isArray(raw.proyectos) ? raw.proyectos : [];
+  const rawCli = Array.isArray(raw.clientes) ? raw.clientes : [];
+  const rawCom = Array.isArray(raw.comunicaciones) ? raw.comunicaciones : [];
+  const rawEnt = Array.isArray(raw.entregables) ? raw.entregables : [];
+  const rawCal = Array.isArray(raw.calendario) ? raw.calendario : [];
+  const rawTes = Array.isArray(raw.tesoreria) ? raw.tesoreria : [];
+
+  const proyectos: Proyecto[] = rawProy.map((item, idx) => {
+    const p = item as Record<string, unknown>;
+    const honorariosVal = parseCLP(pickField(p, ['Presupuesto / Honorarios', 'Honorarios', 'honorarios'], 0));
+    const avRaw = parseNumber(pickField(p, ['% Avance', 'Avance', 'avance'], 0));
+    const avanceNum = avRaw > 0 && avRaw <= 1 ? Math.round(avRaw * 100) : Math.round(avRaw);
+    const estadoRaw = String(pickField(p, ['Estado Solicitud', 'Estado', 'estado'], 'Lead / Descubrimiento')).trim();
+    const facturadoVal = parseCLP(pickField(p, ['Monto Facturado', 'Facturado', 'facturado'], 0));
+    const pagadoVal = parseCLP(pickField(p, ['Monto Pagado', 'Pagado', 'pagado'], 0));
+    const proxMontoVal = parseCLP(pickField(p, ['Próximo Pago Estimado', 'Proximo Pago Estimado', 'proximoPagoMonto'], 0));
+    const proxFechaRaw = String(pickField(p, ['Fecha Próximo Pago', 'Fecha Proximo Pago', 'fechaProximoPago'], '')).slice(0, 10);
+    const defaultCobranza =
+      facturadoVal > pagadoVal
+        ? 'Facturado x Pagar'
+        : honorariosVal > 0 && pagadoVal >= honorariosVal
+        ? 'Pagado'
+        : 'Por Facturar';
+
+    const estLow = estadoRaw.toLowerCase();
+    const temp: 'hot' | 'warm' | 'cold' =
+      estLow.includes('ejecu') || estLow.includes('cerr') || estLow.includes('negoci')
+        ? 'hot'
+        : estLow.includes('propuesta')
+        ? 'warm'
+        : 'cold';
+
+    return {
+      id: String(pickField(p, ['ID Proyecto', 'id'], `PRJ-${idx + 1}`)).trim(),
+      cliente: String(pickField(p, ['Cliente', 'cliente'], 'Cliente Outside')).trim(),
+      iniciativa: String(pickField(p, ['Nombre Iniciativa', 'Iniciativa', 'iniciativa'], 'Iniciativa sin título')).trim(),
+      linea: String(pickField(p, ['Línea de Servicio', 'Linea', 'linea'], '01 · Loyalty & Benefits')).trim(),
+      etapa: String(pickField(p, ['Etapa Framework Outside', 'Etapa', 'etapa'], 'Etapa 1: Conocer (Know / Diagnóstico)')).trim(),
+      estado: estadoRaw,
+      prioridad: String(pickField(p, ['Prioridad', 'prioridad'], 'Media')).trim(),
+      avance: avanceNum,
+      honorarios: honorariosVal,
+      facturado: facturadoVal,
+      pagado: pagadoVal,
+      proximoPagoMonto: proxMontoVal,
+      fechaProximoPago: proxFechaRaw || String(pickField(p, ['Fecha Entrega Comprometida', 'fechaEntrega'], '')).slice(0, 10),
+      estadoCobranza: String(pickField(p, ['Estado Cobranza', 'estadoCobranza'], defaultCobranza)).trim(),
+      hitoFacturacion: String(pickField(p, ['Hito Facturación / Glosa', 'hitoFacturacion'], '')).trim(),
+      fechaInicio: String(pickField(p, ['Fecha Inicio', 'fechaInicio'], '')).slice(0, 10),
+      fechaEntrega: String(pickField(p, ['Fecha Entrega Comprometida', 'fechaEntrega'], '')).slice(0, 10),
+      responsable: normalizeRespName(String(pickField(p, ['Responsable', 'responsable'], 'Christian Díaz'))),
+      proximoPaso: String(pickField(p, ['Próximo Paso', 'proximoPaso'], '')).trim(),
+      ultimoResumen: String(pickField(p, ['Último Resumen Correo (IA)', 'ultimoResumen'], '')).trim(),
+      driveUrl: sanitizeHttpsUrl(pickField(p, ['Carpeta Drive Proyecto', 'driveUrl'], '')),
+      temperatura: temp,
+    };
+  });
+
+  const clientes: Cliente[] = rawCli.map((item, idx) => {
+    const c = item as Record<string, unknown>;
+    return {
+      id: String(pickField(c, ['ID Cliente', 'id'], `CLI-${idx + 1}`)).trim(),
+      empresa: String(pickField(c, ['Empresa', 'empresa'], 'Empresa')).trim(),
+      industria: String(pickField(c, ['Industria', 'industria'], '')).trim(),
+      tipoRelacion: String(pickField(c, ['Tipo Relación', 'tipoRelacion'], 'Cliente Activo')).trim(),
+      contacto: String(pickField(c, ['Contacto Principal', 'contacto'], '')).trim(),
+      cargo: String(pickField(c, ['Cargo', 'cargo'], '')).trim(),
+      email: String(pickField(c, ['Email', 'email'], '')).trim(),
+      telefono: String(pickField(c, ['Teléfono', 'telefono'], '')).trim(),
+      direccion: String(pickField(c, ['Dirección Casa Matriz / Ubicación', 'direccion'], '')).trim(),
+      mapsUrl: sanitizeHttpsUrl(pickField(c, ['Enlace Google Maps', 'mapsUrl'], '')),
+      etiquetaGmail: String(pickField(c, ['Etiqueta Gmail', 'etiquetaGmail'], '')).trim(),
+      syncContactos: String(pickField(c, ['Sincronización Contactos', 'syncContactos'], 'Pendiente')).trim(),
+      sponsor: String(pickField(c, ['Sponsor Ejecutivo', 'sponsor'], '')).trim(),
+      responsable: normalizeRespName(String(pickField(c, ['Responsable Outside', 'responsable'], ''))),
+      estadoCuenta: String(pickField(c, ['Estado Cuenta', 'estadoCuenta'], 'Activa')).trim(),
+      notas: String(pickField(c, ['Notas', 'notas'], '')).trim(),
+    };
+  });
+
+  const comunicaciones: Comunicacion[] = rawCom.map((item, idx) => {
+    const m = item as Record<string, unknown>;
+    return {
+      id: String(pickField(m, ['ID Com', 'id'], `COM-${idx + 1}`)).trim(),
+      fecha: String(pickField(m, ['Fecha', 'fecha'], '')).slice(0, 10),
+      cliente: String(pickField(m, ['Cliente', 'cliente'], '')).trim(),
+      proyecto: String(pickField(m, ['Proyecto', 'proyecto'], '')).trim(),
+      canal: String(pickField(m, ['Canal', 'canal'], 'Email')).trim(),
+      participantes: String(pickField(m, ['Participantes', 'participantes'], '')).trim(),
+      resumen: String(pickField(m, ['Resumen Ejecutivo', 'resumen'], '')).trim(),
+      acuerdos: String(pickField(m, ['Acuerdos / Compromisos', 'acuerdos'], '')).trim(),
+      proximaAccion: String(pickField(m, ['Próxima Acción', 'proximaAccion'], '')).trim(),
+      responsable: normalizeRespName(String(pickField(m, ['Responsable Seguimiento', 'responsable'], ''))),
+      fechaLimite: String(pickField(m, ['Fecha Límite', 'fechaLimite'], '')).slice(0, 10),
+    };
+  });
+
+  const entregables: Entregable[] = rawEnt.map((item, idx) => {
+    const d = item as Record<string, unknown>;
+    const url = sanitizeHttpsUrl(pickField(d, ['Enlace / Ubicación Drive', 'driveUrl'], ''));
+    return {
+      id: String(pickField(d, ['ID Doc', 'id'], `DOC-${idx + 1}`)).trim(),
+      cliente: String(pickField(d, ['Cliente', 'cliente'], '')).trim(),
+      proyecto: String(pickField(d, ['Proyecto', 'proyecto'], '')).trim(),
+      categoria: String(pickField(d, ['Categoría', 'categoria'], 'Entregable Final')).trim(),
+      titulo: String(pickField(d, ['Nombre Documento', 'titulo'], 'Documento')).trim(),
+      version: String(pickField(d, ['Versión', 'version'], 'v1.0')).trim(),
+      estado: String(pickField(d, ['Estado', 'estado'], 'Borrador')).trim(),
+      fecha: String(pickField(d, ['Fecha', 'fecha'], '')).slice(0, 10),
+      driveUrl: url,
+      previewUrl: toDrivePreviewUrl(url),
+      responsable: normalizeRespName(String(pickField(d, ['Responsable', 'responsable'], ''))),
+      notas: String(pickField(d, ['Notas de Respaldo', 'notas'], '')).trim(),
+    };
+  });
+
+  const calendario: Hito[] = rawCal.map((item, idx) => {
+    const ev = item as Record<string, unknown>;
+    const base: Hito = {
+      id: String(pickField(ev, ['ID Evento Calendar', 'id'], `HIT-${idx + 1}`)).trim(),
+      fecha: String(pickField(ev, ['Fecha', 'fecha'], '')).slice(0, 10),
+      bloque: String(pickField(ev, ['Hora / Bloque', 'bloque'], '')).trim(),
+      cliente: String(pickField(ev, ['Cliente', 'cliente'], '')).trim(),
+      proyecto: String(pickField(ev, ['Proyecto', 'proyecto'], '')).trim(),
+      tipoEvento: String(pickField(ev, ['Tipo Evento', 'tipoEvento'], 'Reunión Comercial')).trim(),
+      titulo: String(pickField(ev, ['Título / Objetivo', 'titulo'], 'Hito')).trim(),
+      participantes: String(pickField(ev, ['Participantes Clave', 'participantes'], '')).trim(),
+      estado: String(pickField(ev, ['Estado', 'estado'], 'Programado')).trim(),
+      notas: String(pickField(ev, ['Link Reunión / Notas', 'notas'], '')).trim(),
+      ubicacion: String(pickField(ev, ['Ubicación / Sala', 'ubicacion'], 'Google Meet')).trim(),
+      mapsUrl: sanitizeHttpsUrl(pickField(ev, ['Ruta Google Maps', 'mapsUrl'], '')),
+      syncCalendar: String(pickField(ev, ['Estado Sync Calendar', 'syncCalendar'], 'Programado')).trim(),
+    };
+    const rawLane = String(pickField(ev, ['Carril Roadmap', 'lane'], '')).trim() as RoadmapLaneId;
+    const rawChannel = String(pickField(ev, ['Canal Roadmap', 'channel'], '')).trim() as RoadmapChannelId;
+    base.lane = rawLane || inferLane(base);
+    base.channel = rawChannel || inferChannel(base);
+    return base;
+  });
+
+  let tesoreria: MovimientoTesoreria[] = rawTes.map((item, idx) => {
+    const t = item as Record<string, unknown>;
+    const attName = String(pickField(t, ['Respaldo Nombre', 'attachmentName'], '')).trim();
+    const attCat = String(pickField(t, ['Respaldo Categoría', 'attachmentCategory'], 'Copia de Factura')).trim();
+    const attUrl = sanitizeHttpsUrl(pickField(t, ['Respaldo URL', 'attachmentUrl'], ''));
+    return {
+      id: String(pickField(t, ['ID Tesorería', 'ID', 'id'], `TES-${idx + 1}`)).trim(),
+      fecha: String(pickField(t, ['Fecha Documento', 'fecha'], '')).slice(0, 10),
+      tipoDocumento: String(pickField(t, ['Tipo Documento', 'tipoDocumento'], 'Factura')).trim(),
+      numDocumento: String(pickField(t, ['N° Documento', 'numDocumento'], '')).trim(),
+      glosa: String(pickField(t, ['Glosa', 'glosa'], '')).trim(),
+      cliente: String(pickField(t, ['Cliente', 'cliente'], '')).trim(),
+      proyecto: String(pickField(t, ['Proyecto', 'proyecto'], '')).trim(),
+      neto: parseCLP(pickField(t, ['Monto Doc. (Neto)', 'neto'], 0)),
+      fechaPago: String(pickField(t, ['Fecha Pago', 'fechaPago'], '')).slice(0, 10),
+      montoPago: parseCLP(pickField(t, ['Monto Movimiento', 'montoPago'], 0)),
+      estado: String(pickField(t, ['Estado Cobranza', 'estado'], 'Presupuesto')).trim(),
+      tipoPago: String(pickField(t, ['Tipo de Pago', 'tipoPago'], 'Transferencia')).trim(),
+      bancoAbono: String(pickField(t, ['Banco Abono', 'bancoAbono'], 'Por definir')).trim(),
+      notas: String(pickField(t, ['Notas', 'notas'], '')).trim(),
+      attachment: attName ? { name: attName, category: attCat, url: attUrl, isImage: false } : null,
+    };
+  });
+
+  // Si la planilla aún no tiene hoja Tesorería, proyectamos movimientos base desde proyectos
+  if (tesoreria.length === 0 && proyectos.length > 0) {
+    tesoreria = proyectos.map((p, idx) => ({
+      id: `TES-PRJ-${idx + 1}`,
+      fecha: p.fechaInicio || p.fechaProximoPago || '2026-12-01',
+      tipoDocumento: p.facturado > 0 ? 'Factura' : 'Presupuesto',
+      numDocumento: p.id,
+      glosa: p.hitoFacturacion || p.iniciativa,
+      cliente: p.cliente,
+      proyecto: p.iniciativa,
+      neto: p.honorarios,
+      fechaPago: p.fechaProximoPago || '',
+      montoPago: p.pagado || p.proximoPagoMonto || 0,
+      estado:
+        p.pagado >= p.honorarios && p.honorarios > 0
+          ? 'Pagado'
+          : p.facturado > p.pagado
+          ? 'Facturado x Pagar'
+          : p.estado.toLowerCase().includes('ejec')
+          ? 'Aprobado x Facturar'
+          : 'Presupuesto',
+      tipoPago: 'Transferencia',
+      bancoAbono: 'Santander',
+      notas: p.proximoPaso || '',
+      attachment: null,
+    }));
+  }
+
+  return { proyectos, clientes, comunicaciones, entregables, calendario, tesoreria };
+}
+
+export function loadSavedAuth(): { token: string; user: AuthUser | null; persistent: boolean } {
+  const tryRead = (store: Storage, persistent: boolean) => {
+    try {
+      const token = store.getItem(STORAGE_KEYS.AUTH_TOKEN) || '';
+      const rawUser = store.getItem(STORAGE_KEYS.AUTH_USER);
+      const user = rawUser ? (JSON.parse(rawUser) as AuthUser) : null;
+      if (token && user && user.email) {
+        return { token, user, persistent };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  };
+  return tryRead(localStorage, true) || tryRead(sessionStorage, false) || { token: '', user: null, persistent: true };
+}
+
+export function loadInitialData(scriptUrl: string, token: string): AppData {
+  if (!scriptUrl || token) {
+    try {
+      const cached = localStorage.getItem(STORAGE_KEYS.CACHED_DATA);
+      if (cached) {
+        const parsed = JSON.parse(cached) as Partial<AppData>;
+        if (parsed && Array.isArray(parsed.proyectos) && parsed.proyectos.length > 0) {
+          return {
+            proyectos: parsed.proyectos,
+            clientes: parsed.clientes || OUTSIDE_INITIAL_DATA.clientes,
+            comunicaciones: parsed.comunicaciones || OUTSIDE_INITIAL_DATA.comunicaciones,
+            entregables: parsed.entregables || OUTSIDE_INITIAL_DATA.entregables,
+            calendario: parsed.calendario || OUTSIDE_INITIAL_DATA.calendario,
+            tesoreria: parsed.tesoreria || OUTSIDE_INITIAL_DATA.tesoreria,
+          };
+        }
+      }
+    } catch {
+      // fallback
+    }
+  }
+  return JSON.parse(JSON.stringify(OUTSIDE_INITIAL_DATA)) as AppData;
+}
+
+export function loadDemoProfile(): AuthUser {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.DEMO_PROFILE);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<AuthUser>;
+      if (parsed && typeof parsed === 'object') {
+        return {
+          email: parsed.email || 'demo@outsidecompany.cl',
+          nombre: parsed.nombre || 'Christian Díaz',
+          rol: parsed.rol || 'Modo Demo',
+          fotoUrl: parsed.fotoUrl || '',
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    email: 'demo@outsidecompany.cl',
+    nombre: 'Christian Díaz',
+    rol: 'Modo Demo',
+    fotoUrl: '',
+  };
+}
+
+export function itemMatchesProyectoKey(item: { proyecto?: string }, proyectoKey: string, proyectos: Proyecto[]): boolean {
+  const target = String(proyectoKey || '').trim().toLowerCase();
+  if (!target) return true;
+  const itemKey = extractProjectKey(item?.proyecto || '').toLowerCase();
+  if (itemKey && itemKey === target) return true;
+  if (String(item?.proyecto || '').toLowerCase().includes(target)) return true;
+  const p = proyectos.find((x) => getProjectFilterKey(x).toLowerCase() === target);
+  if (p && String(item?.proyecto || '').toLowerCase().includes(p.iniciativa.toLowerCase())) return true;
+  return false;
+}
+
+export function matchesCommonFilters(
+  item: Record<string, unknown>,
+  filters: GlobalFilters,
+  proyectos: Proyecto[],
+  searchableText = ''
+): boolean {
+  if (filters.search && !searchableText.toLowerCase().includes(filters.search.toLowerCase())) {
+    return false;
+  }
+
+  const itemCliente = String(item.cliente || item.empresa || '').trim().toLowerCase();
+  if (filters.cliente && itemCliente !== filters.cliente.trim().toLowerCase()) {
+    return false;
+  }
+
+  const isProyecto = Object.prototype.hasOwnProperty.call(item, 'iniciativa');
+  const isCliente = Object.prototype.hasOwnProperty.call(item, 'empresa') && !isProyecto;
+  const linkedProyecto =
+    !isProyecto && !isCliente && item.proyecto
+      ? proyectos.find((p) => {
+          const pk = getProjectFilterKey(p).toLowerCase();
+          const ek = extractProjectKey(String(item.proyecto || '')).toLowerCase();
+          return pk === ek || p.iniciativa.toLowerCase() === String(item.proyecto || '').trim().toLowerCase();
+        }) || null
+      : null;
+
+  if (filters.proyecto) {
+    const projTarget = filters.proyecto.trim().toLowerCase();
+    if (isProyecto) {
+      if (getProjectFilterKey(item as unknown as Proyecto).toLowerCase() !== projTarget) return false;
+    } else if (isCliente) {
+      const selProj = proyectos.find((p) => getProjectFilterKey(p).toLowerCase() === projTarget);
+      if (!selProj || itemCliente !== selProj.cliente.trim().toLowerCase()) return false;
+    } else {
+      if (!itemMatchesProyectoKey(item as { proyecto?: string }, projTarget, proyectos)) return false;
+    }
+  }
+
+  if (filters.servicio) {
+    const servTarget = filters.servicio.trim().toLowerCase();
+    if (isProyecto) {
+      if (String(item.linea || '').trim().toLowerCase() !== servTarget) return false;
+    } else if (isCliente) {
+      const hasServ = proyectos.some(
+        (p) => p.cliente.trim().toLowerCase() === itemCliente && p.linea.trim().toLowerCase() === servTarget
+      );
+      if (!hasServ) return false;
+    } else if (linkedProyecto) {
+      if (linkedProyecto.linea.trim().toLowerCase() !== servTarget) return false;
+    }
+  }
+
+  if (filters.estado) {
+    const estTarget = filters.estado.trim().toLowerCase();
+    if (isProyecto) {
+      if (String(item.estado || '').trim().toLowerCase() !== estTarget) return false;
+    } else if (isCliente) {
+      const hasMatch = proyectos.some(
+        (p) =>
+          p.cliente.trim().toLowerCase() === itemCliente &&
+          (!filters.proyecto || getProjectFilterKey(p).toLowerCase() === filters.proyecto.trim().toLowerCase()) &&
+          p.estado.trim().toLowerCase() === estTarget
+      );
+      if (!hasMatch) return false;
+    } else {
+      const ownEst = String(item.estado || '').trim().toLowerCase();
+      const projEst = linkedProyecto ? String(linkedProyecto.estado || '').trim().toLowerCase() : '';
+      if (ownEst !== estTarget && projEst !== estTarget) return false;
+    }
+  }
+
+  if (filters.responsable) {
+    const respTarget = normalizeRespName(filters.responsable).toLowerCase();
+    if (item.responsable) {
+      if (!normalizeRespName(String(item.responsable)).toLowerCase().includes(respTarget)) return false;
+    } else {
+      const partMatch = String(item.participantes || '').toLowerCase().includes(respTarget);
+      const projRespMatch = linkedProyecto
+        ? normalizeRespName(linkedProyecto.responsable).toLowerCase().includes(respTarget)
+        : false;
+      if (!partMatch && !projRespMatch) return false;
+    }
+  }
+
+  return true;
+}
+
+export async function parseAppsScriptJsonResponse(resp: Response): Promise<Record<string, unknown>> {
+  if (!resp.ok) {
+    throw new Error(`Error HTTP ${resp.status}${resp.statusText ? ` (${resp.statusText})` : ''} al contactar Apps Script.`);
+  }
+  const text = await resp.text();
+  try {
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new Error('La respuesta de Apps Script no es JSON válido (revisa permisos o URL /exec).');
+  }
+}
+
+export async function callAppsScript(
+  scriptUrl: string,
+  action: string,
+  token: string,
+  data?: unknown
+): Promise<Record<string, unknown>> {
+  const resp = await fetch(scriptUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action, token, data }),
+  });
+  return parseAppsScriptJsonResponse(resp);
+}
+
+export async function fetchDriveListing(
+  scriptUrl: string,
+  token: string,
+  opts: { query?: string; folderId?: string; projectDriveUrl?: string; ignoreProjectFolder?: boolean }
+): Promise<{ folderId: string; folderName: string; folders: DriveItemFolder[]; files: DriveItemFile[] }> {
+  const json = await callAppsScript(scriptUrl, 'listDriveFiles', token, {
+    query: opts.query || '',
+    folderId: opts.folderId || '',
+    projectDriveUrl: opts.projectDriveUrl || '',
+    ignoreProjectFolder: Boolean(opts.ignoreProjectFolder),
+    limit: 30,
+  });
+  if (json.status === 'error') {
+    const err = new Error(String(json.message || 'No se pudo listar Google Drive.')) as Error & { code?: string };
+    err.code = String(json.code || '');
+    throw err;
+  }
+  return {
+    folderId: String(json.folderId || ''),
+    folderName: String(json.folderName || 'Mi Drive'),
+    folders: (json.folders as DriveItemFolder[]) || [],
+    files: (json.files as DriveItemFile[]) || [],
+  };
+}

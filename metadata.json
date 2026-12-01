@@ -1,0 +1,6 @@
+{
+  "name": "Outside Co. — Control de Gestión",
+  "description": "Plataforma SaaS ejecutiva de Control de Gestión, CRM, Roadmap, Entregables Drive y Tesorería para Outside Co.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

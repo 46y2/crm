@@ -1,0 +1,131 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --bg-canvas: #f3efe6;
+    --bg-surface: #faf7f0;
+    --bg-elevated: #efeae0;
+    --bg-well: #ebe5d8;
+    --border-subtle: rgba(27, 25, 23, 0.10);
+    --border-strong: rgba(27, 25, 23, 0.18);
+    --ink-primary: #1b1917;
+    --ink-secondary: #5c564c;
+    --ink-muted: #7c7569;
+    --accent-ink: #1b1917;
+    --accent-lilac: #7e6bc4;
+    --accent-lime: #7d961d;
+  }
+
+  .dark {
+    --bg-canvas: #0b0d12;
+    --bg-surface: #12151d;
+    --bg-elevated: #171b26;
+    --bg-well: #0e1118;
+    --border-subtle: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --ink-primary: #f4f5f7;
+    --ink-secondary: #a1a7b5;
+    --ink-muted: #747b8c;
+    --accent-ink: #f4f5f7;
+    --accent-lilac: #bfb2ea;
+    --accent-lime: #d8eb7e;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .font-mono,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+/* Custom subtle scrollbars for both Dark & Paper Light themes */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(120, 113, 108, 0.25);
+  border-radius: 9999px;
+}
+
+.dark .custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 113, 108, 0.42);
+}
+
+/* Drag-to-scroll horizontal canvas */
+.drag-scroll-canvas {
+  cursor: grab;
+  touch-action: pan-x pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+
+.drag-scroll-canvas.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.drag-scroll-canvas.is-dragging button {
+  pointer-events: none;
+}
+
+/* Subtle pulse ring for cluster nodes */
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.45;
+  }
+  70% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+.node-pulse {
+  animation: pulse-ring 2.4s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+}
+
+/* Smooth chart & path transitions */
+.journey-line {
+  transition: stroke-opacity 0.2s ease, stroke-width 0.2s ease;
+}
+
+.ribbon-path {
+  transition: d 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+}
+
+.donut-segment {
+  transition: stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    stroke-dasharray 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    stroke-width 0.2s ease,
+    opacity 0.2s ease;
+  cursor: pointer;
+}

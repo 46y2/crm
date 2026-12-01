@@ -1,0 +1,1398 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FileSpreadsheet,
+  Plus,
+  RefreshCw,
+  Briefcase,
+  ClockAlert,
+  Wallet,
+  BadgeDollarSign,
+  Pencil,
+  FileText,
+  Upload,
+  CheckCircle2,
+  Download,
+  FileCheck2,
+  Trash2,
+} from 'lucide-react';
+import { AppData, GlobalFilters, MovimientoTesoreria, TreasuryAttachment } from '../../types';
+import {
+  formatCLP,
+  formatDateDisplay,
+  formatShortCLP,
+  matchesCommonFilters,
+} from '../../services/api';
+import {
+  getStatusAccentTone,
+  IconActionBtn,
+  ModalShell,
+  SemanticCard,
+  StatusDotBadge,
+} from '../ui/CardPrimitives';
+
+interface FinanzasViewProps {
+  data: AppData;
+  filters: GlobalFilters;
+  isSyncing: boolean;
+  onSync: () => void;
+  onCreateMovimiento: (payload: Omit<MovimientoTesoreria, 'id'>) => Promise<void>;
+  onUpdateMovimiento: (id: string, updates: Partial<MovimientoTesoreria>) => Promise<void>;
+  onDeleteMovimiento: (id: string) => Promise<void>;
+}
+
+const COLLECTION_STATES = [
+  'Presupuesto',
+  'Aprobado x Facturar',
+  'Facturado x Pagar',
+  'Pagado',
+  'Rechazado',
+  'Anulado',
+] as const;
+
+const CURRENT_MONTH_KEY = '2026-12';
+const PREV_MONTH_KEY = '2026-11';
+
+function build13MonthWindow() {
+  const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+  const baseYear = 2026;
+  const baseMonth = 11; // Dec 2026
+  const out: Array<{
+    key: string;
+    label: string;
+    offset: number;
+    isCurrent: boolean;
+    facturadoReal: number;
+    porFacturar: number;
+    cajaReal: number;
+  }> = [];
+
+  for (let offset = -6; offset <= 6; offset++) {
+    const d = new Date(baseYear, baseMonth + offset, 1);
+    const y = d.getFullYear();
+    const m = d.getMonth();
+    out.push({
+      key: `${y}-${String(m + 1).padStart(2, '0')}`,
+      label: `${monthNames[m]} ${String(y).slice(2)}`,
+      offset,
+      isCurrent: offset === 0,
+      facturadoReal: 0,
+      porFacturar: 0,
+      cajaReal: 0,
+    });
+  }
+  return out;
+}
+
+function formatDiffText(curr: number, prev: number) {
+  const diff = curr - prev;
+  const pct = prev > 0 ? Math.round((diff / prev) * 100) : curr > 0 ? 100 : 0;
+  const sign = diff >= 0 ? '+' : '-';
+  return `${sign}${formatShortCLP(Math.abs(diff))} (${sign}${Math.abs(pct)}%) vs mes ant.`;
+}
+
+export const FinanzasView: React.FC<FinanzasViewProps> = ({
+  data,
+  filters,
+  isSyncing,
+  onSync,
+  onCreateMovimiento,
+  onUpdateMovimiento,
+  onDeleteMovimiento,
+}) => {
+  const [localEstado, setLocalEstado] = useState<string>('ALL');
+  const [localBanco, setLocalBanco] = useState<string>('ALL');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingRec, setEditingRec] = useState<MovimientoTesoreria | null>(null);
+  const [modalMode, setModalMode] = useState<'new' | 'edit' | 'payment'>('new');
+  const [viewerRec, setViewerRec] = useState<MovimientoTesoreria | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+
+  const [formState, setFormState] = useState({
+    fecha: '2026-12-01',
+    tipoDocumento: 'Factura',
+    numDocumento: '',
+    glosa: '',
+    cliente: '',
+    proyecto: '',
+    neto: 0,
+    fechaPago: '',
+    montoPago: 0,
+    estado: 'Aprobado x Facturar',
+    tipoPago: 'Transferencia',
+    bancoAbono: 'Santander',
+    notas: '',
+    docCategory: 'Copia de Factura',
+  });
+  const [pendingAttachment, setPendingAttachment] = useState<TreasuryAttachment | null>(null);
+
+  const bancos = useMemo(
+    () => Array.from(new Set(data.tesoreria.map((r) => r.bancoAbono).filter(Boolean))),
+    [data.tesoreria]
+  );
+
+  // Records matching global cascading filters + local banco filter
+  const baseRecords = useMemo(() => {
+    return data.tesoreria.filter((r) => {
+      const okCommon = matchesCommonFilters(
+        r as unknown as Record<string, unknown>,
+        { ...filters, estado: '' },
+        data.proyectos,
+        `${r.id} ${r.cliente} ${r.proyecto} ${r.glosa} ${r.numDocumento} ${r.tipoDocumento} ${r.bancoAbono} ${r.notas}`
+      );
+      if (!okCommon) return false;
+      if (localBanco !== 'ALL' && r.bancoAbono !== localBanco) return false;
+      return true;
+    });
+  }, [data.tesoreria, data.proyectos, filters, localBanco]);
+
+  const tableRecords = useMemo(() => {
+    if (localEstado === 'ALL') return baseRecords;
+    return baseRecords.filter((r) => r.estado === localEstado);
+  }, [baseRecords, localEstado]);
+
+  // 4 KPI Metrics
+  const kpis = useMemo(() => {
+    const committedStates = ['Aprobado x Facturar', 'Facturado x Pagar', 'Pagado'];
+    const billedStates = ['Facturado x Pagar', 'Pagado'];
+
+    const committed = baseRecords.filter((r) => committedStates.includes(r.estado));
+    const billed = baseRecords.filter((r) => billedStates.includes(r.estado));
+    const payable = baseRecords.filter((r) => r.estado === 'Facturado x Pagar');
+    const paid = baseRecords.filter((r) => r.estado === 'Pagado');
+
+    const sumNeto = (arr: MovimientoTesoreria[]) => arr.reduce((a, r) => a + (r.neto || 0), 0);
+    const sumPaid = (arr: MovimientoTesoreria[]) =>
+      arr.reduce((a, r) => a + (r.montoPago || r.neto || 0), 0);
+
+    const prevCommitted = sumNeto(committed.filter((r) => (r.fecha || '') <= `${PREV_MONTH_KEY}-31`));
+    const currCommitted = sumNeto(committed.filter((r) => (r.fecha || '') <= `${CURRENT_MONTH_KEY}-31`));
+    const prevBilled = sumNeto(billed.filter((r) => (r.fecha || '') <= `${PREV_MONTH_KEY}-31`));
+    const currBilled = sumNeto(billed.filter((r) => (r.fecha || '') <= `${CURRENT_MONTH_KEY}-31`));
+    const prevPayable = sumNeto(payable.filter((r) => (r.fecha || '') <= `${PREV_MONTH_KEY}-31`));
+    const currPayable = sumNeto(payable.filter((r) => (r.fecha || '') <= `${CURRENT_MONTH_KEY}-31`));
+    const prevPaid = sumPaid(paid.filter((r) => (r.fechaPago || r.fecha || '') <= `${PREV_MONTH_KEY}-31`));
+    const currPaid = sumPaid(paid.filter((r) => (r.fechaPago || r.fecha || '') <= `${CURRENT_MONTH_KEY}-31`));
+
+    return {
+      totalCommitted: sumNeto(committed),
+      totalBilled: sumNeto(billed),
+      totalPayable: sumNeto(payable),
+      totalPaid: sumPaid(paid),
+      diffCommitted: formatDiffText(currCommitted, prevCommitted),
+      diffBilled: formatDiffText(currBilled, prevBilled),
+      diffPayable: formatDiffText(currPayable, prevPayable),
+      diffPaid: formatDiffText(currPaid, prevPaid),
+      projectsCount: new Set(committed.map((r) => r.proyecto)).size,
+      billedCount: billed.length,
+      payableCount: payable.length,
+      paidCount: paid.length,
+    };
+  }, [baseRecords]);
+
+  // 13-Month Chart Data
+  const cashflow13M = useMemo(() => {
+    const months = build13MonthWindow();
+    const map = Object.fromEntries(months.map((m) => [m.key, m]));
+
+    baseRecords.forEach((r) => {
+      if (['Rechazado', 'Anulado'].includes(r.estado)) return;
+      if (['Facturado x Pagar', 'Pagado'].includes(r.estado) && r.fecha) {
+        const k = r.fecha.slice(0, 7);
+        if (map[k]) map[k].facturadoReal += r.neto || 0;
+      }
+      if (['Aprobado x Facturar', 'Presupuesto'].includes(r.estado) && r.fecha) {
+        const k = r.fecha.slice(0, 7);
+        if (map[k]) map[k].porFacturar += r.neto || 0;
+      }
+      if (r.estado === 'Pagado') {
+        const payDate = r.fechaPago || r.fecha;
+        if (payDate) {
+          const k = payDate.slice(0, 7);
+          if (map[k] && map[k].offset <= 0) {
+            map[k].cajaReal += r.montoPago || r.neto || 0;
+          }
+        }
+      }
+    });
+
+    const maxVal = Math.max(
+      ...months.map((m) => Math.max(m.facturadoReal + m.porFacturar, m.offset <= 0 ? m.cajaReal : 0)),
+      1000000
+    );
+    return { months, maxVal };
+  }, [baseRecords]);
+
+  // Horizontal 3-tone breakdown builder
+  const buildHorizontalBreakdown = (groupKey: 'cliente' | 'proyecto') => {
+    const active = baseRecords.filter((r) => !['Rechazado', 'Anulado'].includes(r.estado));
+    const groups: Record<string, { name: string; ppto: number; facturado: number; porFacturar: number }> = {};
+
+    active.forEach((r) => {
+      const k = r[groupKey] || 'Sin asignar';
+      if (!groups[k]) groups[k] = { name: k, ppto: 0, facturado: 0, porFacturar: 0 };
+      const amt = r.neto || 0;
+      if (r.estado === 'Presupuesto') groups[k].ppto += amt;
+      else if (['Facturado x Pagar', 'Pagado'].includes(r.estado)) groups[k].facturado += amt;
+      else if (r.estado === 'Aprobado x Facturar') groups[k].porFacturar += amt;
+    });
+
+    const sorted = Object.values(groups)
+      .map((g) => ({ ...g, total: g.ppto + g.facturado + g.porFacturar }))
+      .sort((a, b) => b.total - a.total);
+    const maxTotal = Math.max(...sorted.map((s) => s.total), 1);
+    return { sorted, maxTotal };
+  };
+
+  const ventasPorCliente = useMemo(() => buildHorizontalBreakdown('cliente'), [baseRecords]);
+  const ventasPorProyecto = useMemo(() => buildHorizontalBreakdown('proyecto'), [baseRecords]);
+
+  // Drag-to-scroll on table
+  useEffect(() => {
+    const el = tableScrollRef.current;
+    if (!el) return;
+    let isDown = false;
+    let hasDragged = false;
+    let startX = 0;
+    let scrollLeft = 0;
+
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      isDown = true;
+      hasDragged = false;
+      startX = e.clientX;
+      scrollLeft = el.scrollLeft;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!isDown) return;
+      const dx = e.clientX - startX;
+      if (!hasDragged && Math.abs(dx) > 5) {
+        hasDragged = true;
+        el.classList.add('is-dragging');
+      }
+      if (hasDragged) el.scrollLeft = scrollLeft - dx;
+    };
+    const onUp = () => {
+      if (!isDown) return;
+      isDown = false;
+      setTimeout(() => {
+        el.classList.remove('is-dragging');
+        hasDragged = false;
+      }, 40);
+    };
+    el.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      el.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, []);
+
+  const openMovementModal = (rec: MovimientoTesoreria | null, mode: 'new' | 'edit' | 'payment') => {
+    setEditingRec(rec);
+    setModalMode(mode);
+    if (rec) {
+      setFormState({
+        fecha: rec.fecha || '2026-12-01',
+        tipoDocumento: rec.tipoDocumento || 'Factura',
+        numDocumento: rec.numDocumento || '',
+        glosa: rec.glosa || '',
+        cliente: rec.cliente || '',
+        proyecto: rec.proyecto || '',
+        neto: rec.neto || 0,
+        fechaPago: mode === 'payment' ? rec.fechaPago || '2026-12-01' : rec.fechaPago || '',
+        montoPago: mode === 'payment' ? rec.montoPago || rec.neto || 0 : rec.montoPago || 0,
+        estado: mode === 'payment' ? 'Pagado' : rec.estado || 'Presupuesto',
+        tipoPago: rec.tipoPago || 'Transferencia',
+        bancoAbono: rec.bancoAbono || 'Santander',
+        notas: rec.notas || '',
+        docCategory: rec.attachment?.category || 'Copia de Factura',
+      });
+      setPendingAttachment(rec.attachment ? { ...rec.attachment } : null);
+    } else {
+      setFormState({
+        fecha: '2026-12-01',
+        tipoDocumento: 'Factura',
+        numDocumento: '',
+        glosa: '',
+        cliente: filters.cliente || '',
+        proyecto: filters.proyecto || '',
+        neto: 0,
+        fechaPago: '',
+        montoPago: 0,
+        estado: 'Aprobado x Facturar',
+        tipoPago: 'Transferencia',
+        bancoAbono: 'Santander',
+        notas: '',
+        docCategory: 'Copia de Factura',
+      });
+      setPendingAttachment(null);
+    }
+    setModalOpen(true);
+  };
+
+  const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const objectUrl = URL.createObjectURL(file);
+    setPendingAttachment({
+      name: file.name,
+      category: formState.docCategory,
+      url: objectUrl,
+      isImage: file.type.startsWith('image/'),
+      sizeKB: Math.max(1, Math.round(file.size / 1024)),
+    });
+  };
+
+  const handleSaveMovement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const attachment = pendingAttachment
+        ? { ...pendingAttachment, category: formState.docCategory }
+        : null;
+      const payload: Omit<MovimientoTesoreria, 'id'> = {
+        fecha: formState.fecha,
+        tipoDocumento: formState.tipoDocumento,
+        numDocumento: formState.numDocumento.trim(),
+        glosa: formState.glosa.trim(),
+        cliente: formState.cliente.trim(),
+        proyecto: formState.proyecto.trim(),
+        neto: Number(formState.neto) || 0,
+        fechaPago: formState.fechaPago,
+        montoPago: Number(formState.montoPago) || 0,
+        estado: formState.estado,
+        tipoPago: formState.tipoPago,
+        bancoAbono: formState.bancoAbono,
+        notas: formState.notas.trim(),
+        attachment,
+      };
+      if (editingRec) {
+        await onUpdateMovimiento(editingRec.id, payload);
+      } else {
+        await onCreateMovimiento(payload);
+      }
+      setModalOpen(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // SVG constants for 13M Combined Chart
+  const svgW = 920;
+  const svgH = 260;
+  const padL = 52;
+  const padR = 24;
+  const padT = 26;
+  const padB = 42;
+  const chartW = svgW - padL - padR;
+  const chartH = svgH - padT - padB;
+  const stepX = chartW / cashflow13M.months.length;
+  const barW = 28;
+  const baseY = padT + chartH;
+
+  const linePoints = cashflow13M.months
+    .map((m, idx) => {
+      if (m.offset > 0) return null;
+      const cx = padL + stepX * idx + stepX / 2;
+      const yLine = baseY - (m.cajaReal / cashflow13M.maxVal) * chartH;
+      return { x: cx, y: yLine, val: m.cajaReal, label: m.label };
+    })
+    .filter((x): x is { x: number; y: number; val: number; label: string } => x !== null);
+
+  const polylineD = linePoints.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+  const docsAttachedCount = tableRecords.filter((r) => Boolean(r.attachment)).length;
+
+  return (
+    <div className="space-y-5 pb-6">
+      {/* HEADER BAR */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-[var(--ink-primary)]">
+              Finanzas &amp; Tesorería
+            </h2>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+              <FileSpreadsheet className="w-3 h-3" />
+              Base: Hoja &quot;Tesorería&quot;
+            </span>
+          </div>
+          <p className="text-xs text-[var(--ink-secondary)] mt-1">
+            Control exclusivo de documentos, bancos, abonos, proyecciones y respaldos · Outside Co.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <select
+            value={localBanco}
+            onChange={(e) => setLocalBanco(e.target.value)}
+            aria-label="Filtrar por Banco de Abono"
+            className="px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--ink-primary)] cursor-pointer"
+          >
+            <option value="ALL">Todos los Bancos</option>
+            {bancos.map((b) => (
+              <option key={b} value={b}>
+                {b}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => openMovementModal(null, 'new')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--ink-primary)] transition cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5 text-indigo-500" />
+            <span>Nuevo Movimiento</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onSync}
+            disabled={isSyncing}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-sm transition cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+            <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 4 KPI CARDS */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <SemanticCard accent="indigo" className="p-4 flex flex-col justify-between">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-secondary)]">
+                Honorarios Comprometidos
+              </span>
+              <div className="text-xl sm:text-2xl font-extrabold text-[var(--ink-primary)] mt-1 tabular-nums truncate">
+                {formatCLP(kpis.totalCommitted)}
+              </div>
+            </div>
+            <div className="w-8 h-8 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+              <Briefcase className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] flex flex-col gap-0.5 text-[11px]">
+            <span className="font-medium text-[var(--ink-primary)] tabular-nums">{kpis.diffCommitted}</span>
+            <span className="text-[var(--ink-muted)]">{kpis.projectsCount} proyectos aprobados</span>
+          </div>
+        </SemanticCard>
+
+        <SemanticCard accent="sky" className="p-4 flex flex-col justify-between">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-secondary)]">
+                Total Facturado
+              </span>
+              <div className="text-xl sm:text-2xl font-extrabold text-[var(--ink-primary)] mt-1 tabular-nums truncate">
+                {formatCLP(kpis.totalBilled)}
+              </div>
+            </div>
+            <div className="w-8 h-8 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-600 dark:text-sky-300 flex items-center justify-center shrink-0">
+              <FileSpreadsheet className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] flex flex-col gap-0.5 text-[11px]">
+            <span className="font-medium text-[var(--ink-primary)] tabular-nums">{kpis.diffBilled}</span>
+            <span className="text-[var(--ink-muted)]">{kpis.billedCount} documentos emitidos</span>
+          </div>
+        </SemanticCard>
+
+        <SemanticCard accent="amber" className="p-4 flex flex-col justify-between">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-secondary)]">
+                Por Pagar
+              </span>
+              <div className="text-xl sm:text-2xl font-extrabold text-[var(--ink-primary)] mt-1 tabular-nums truncate">
+                {formatCLP(kpis.totalPayable)}
+              </div>
+            </div>
+            <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+              <ClockAlert className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] flex flex-col gap-0.5 text-[11px]">
+            <span className="font-medium text-[var(--ink-primary)] tabular-nums">{kpis.diffPayable}</span>
+            <span className="text-[var(--ink-muted)]">{kpis.payableCount} facturas por cobrar</span>
+          </div>
+        </SemanticCard>
+
+        <SemanticCard accent="emerald" className="p-4 flex flex-col justify-between">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-secondary)]">
+                Total Pagado
+              </span>
+              <div className="text-xl sm:text-2xl font-extrabold text-[var(--ink-primary)] mt-1 tabular-nums truncate">
+                {formatCLP(kpis.totalPaid)}
+              </div>
+            </div>
+            <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-300 flex items-center justify-center shrink-0">
+              <Wallet className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] flex flex-col gap-0.5 text-[11px]">
+            <span className="font-medium text-[var(--ink-primary)] tabular-nums">{kpis.diffPaid}</span>
+            <span className="text-[var(--ink-muted)]">{kpis.paidCount} pagos conciliados</span>
+          </div>
+        </SemanticCard>
+      </section>
+
+      {/* COMBINED 13-MONTH CASHFLOW SVG CHART */}
+      <SemanticCard accent="indigo" className="p-4 sm:p-6 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              Evolución &amp; Proyección Financiera · Horizonte 13 Meses (-6M / Actual / +6M)
+            </span>
+            <h3 className="text-base sm:text-lg font-bold text-[var(--ink-primary)] mt-0.5">
+              Facturación Real, Por Facturar y Línea de Caja Real (Pagado)
+            </h3>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-[11px] text-[var(--ink-secondary)] bg-[var(--bg-well)] px-3.5 py-2 rounded-xl border border-[var(--border-subtle)]">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-xs bg-indigo-500/85 inline-block" />
+              Facturado Real (Neto)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-xs bg-stone-400/60 dark:bg-slate-600/80 inline-block" />
+              x Facturar / Presupuesto
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-medium text-[var(--ink-primary)]">
+              <span className="w-4 h-0.5 bg-emerald-500 dark:bg-emerald-300 inline-block relative">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-300 absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" />
+              </span>
+              Caja Real (hasta mes actual)
+            </span>
+          </div>
+        </div>
+
+        <div className="w-full overflow-x-auto custom-scrollbar pt-1">
+          <div className="min-w-[820px] w-full">
+            <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full h-auto block select-none">
+              {/* Grid lines */}
+              {[0, 1, 2, 3, 4].map((i) => {
+                const ratio = i / 4;
+                const y = padT + chartH - ratio * chartH;
+                return (
+                  <g key={i}>
+                    <line
+                      x1={padL}
+                      y1={y}
+                      x2={svgW - padR}
+                      y2={y}
+                      stroke="currentColor"
+                      className="text-stone-400/20 dark:text-slate-700/60"
+                      strokeWidth={1}
+                      strokeDasharray={i === 0 ? '0' : '3 3'}
+                    />
+                    <text
+                      x={padL - 8}
+                      y={y + 3.5}
+                      textAnchor="end"
+                      fill="currentColor"
+                      className="text-[var(--ink-muted)]"
+                      fontSize="10"
+                    >
+                      {formatShortCLP(cashflow13M.maxVal * ratio)}
+                    </text>
+                  </g>
+                );
+              })}
+
+              {/* Bars */}
+              {cashflow13M.months.map((m, idx) => {
+                const cx = padL + stepX * idx + stepX / 2;
+                const bx = cx - barW / 2;
+                const hReal = (m.facturadoReal / cashflow13M.maxVal) * chartH;
+                const hPend = (m.porFacturar / cashflow13M.maxVal) * chartH;
+                const totalBarVal = m.facturadoReal + m.porFacturar;
+
+                return (
+                  <g key={m.key}>
+                    {m.isCurrent && (
+                      <rect
+                        x={cx - stepX * 0.44}
+                        y={padT - 8}
+                        width={stepX * 0.88}
+                        height={chartH + 14}
+                        rx={10}
+                        fill="currentColor"
+                        className="text-indigo-500/10 dark:text-slate-400/10"
+                        stroke="currentColor"
+                        strokeOpacity={0.35}
+                        strokeDasharray="3 3"
+                      />
+                    )}
+                    {hReal > 0 && (
+                      <rect
+                        x={bx}
+                        y={baseY - hReal}
+                        width={barW}
+                        height={hReal}
+                        rx={4}
+                        fill="#6366f1"
+                        fillOpacity={0.82}
+                      >
+                        <title>{`${m.label} · Facturado Real: ${formatCLP(m.facturadoReal)}`}</title>
+                      </rect>
+                    )}
+                    {hPend > 0 && (
+                      <rect
+                        x={bx}
+                        y={baseY - hReal - hPend}
+                        width={barW}
+                        height={hPend}
+                        rx={4}
+                        fill="currentColor"
+                        className="text-stone-400/55 dark:text-slate-600/75"
+                      >
+                        <title>{`${m.label} · Por Facturar: ${formatCLP(m.porFacturar)}`}</title>
+                      </rect>
+                    )}
+                    {totalBarVal > 0 && (
+                      <text
+                        x={cx}
+                        y={Math.max(12, baseY - hReal - hPend - 6)}
+                        textAnchor="middle"
+                        fill="currentColor"
+                        className="text-[var(--ink-primary)]"
+                        fontSize="9.5"
+                        fontWeight="700"
+                      >
+                        {formatShortCLP(totalBarVal)}
+                      </text>
+                    )}
+                    <text
+                      x={cx}
+                      y={baseY + 18}
+                      textAnchor="middle"
+                      fill="currentColor"
+                      className={m.isCurrent ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-muted)]'}
+                      fontSize="10.5"
+                      fontWeight={m.isCurrent ? '700' : '500'}
+                    >
+                      {m.label}
+                    </text>
+                    {m.isCurrent && (
+                      <text
+                        x={cx}
+                        y={baseY + 31}
+                        textAnchor="middle"
+                        fill="currentColor"
+                        className="text-indigo-600 dark:text-[#BFB2EA]"
+                        fontSize="8.5"
+                        fontWeight="800"
+                      >
+                        ACTUAL
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Cashflow Real Line (stops cleanly at current month) */}
+              {linePoints.length > 0 && (
+                <>
+                  <path
+                    d={polylineD}
+                    fill="none"
+                    stroke="#10b981"
+                    strokeOpacity={0.9}
+                    strokeWidth={2.2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  {linePoints.map((p) => (
+                    <circle
+                      key={p.label}
+                      cx={p.x}
+                      cy={p.y}
+                      r={p.val > 0 ? 4 : 2.5}
+                      fill="var(--bg-surface)"
+                      stroke="#10b981"
+                      strokeWidth={2}
+                    >
+                      <title>{`${p.label} · Caja Real Pagada: ${formatCLP(p.val)}`}</title>
+                    </circle>
+                  ))}
+                </>
+              )}
+            </svg>
+          </div>
+        </div>
+      </SemanticCard>
+
+      {/* 2 HORIZONTAL 3-TONE BAR CHARTS */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {[
+          { title: 'Ventas por Cliente', data: ventasPorCliente },
+          { title: 'Ventas por Proyecto', data: ventasPorProyecto },
+        ].map((chart) => (
+          <SemanticCard key={chart.title} accent="sky" className="p-4 sm:p-5 flex flex-col justify-between space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-[var(--ink-primary)]">{chart.title}</h3>
+                <p className="text-xs text-[var(--ink-secondary)] mt-0.5">
+                  Mayor a menor · 3 tonos: PPTO, Facturado y Por Facturar
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 text-[10px] text-[var(--ink-secondary)] shrink-0">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-xs bg-indigo-900 dark:bg-indigo-900 border border-indigo-700/60" />
+                  PPTO
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-xs bg-indigo-500" />
+                  Facturado
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-xs bg-indigo-300" />
+                  x Facturar
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {chart.data.sorted.length === 0 ? (
+                <div className="py-8 text-center text-xs text-[var(--ink-muted)] border border-dashed border-[var(--border-subtle)] rounded-xl">
+                  Sin datos comerciales para mostrar.
+                </div>
+              ) : (
+                chart.data.sorted.map((item) => {
+                  const barWidthPct = Math.max(10, Math.round((item.total / chart.data.maxTotal) * 100));
+                  const pptoPct = item.total > 0 ? Math.round((item.ppto / item.total) * 100) : 0;
+                  const factPct = item.total > 0 ? Math.round((item.facturado / item.total) * 100) : 0;
+                  const xFactPct = Math.max(0, 100 - pptoPct - factPct);
+
+                  return (
+                    <div
+                      key={item.name}
+                      className="space-y-1.5 bg-[var(--bg-well)] p-3 rounded-xl border border-[var(--border-subtle)]"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-[var(--ink-primary)] truncate" title={item.name}>
+                          {item.name}
+                        </span>
+                        <span className="text-[var(--ink-primary)] font-extrabold shrink-0 text-[11px] tabular-nums">
+                          {formatCLP(item.total)}
+                        </span>
+                      </div>
+
+                      <div className="w-full h-3 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden">
+                        <div style={{ width: `${barWidthPct}%` }} className="h-full flex rounded-full overflow-hidden">
+                          {item.ppto > 0 && <div style={{ width: `${pptoPct}%` }} className="h-full bg-indigo-900" />}
+                          {item.facturado > 0 && (
+                            <div style={{ width: `${factPct}%` }} className="h-full bg-indigo-500" />
+                          )}
+                          {item.porFacturar > 0 && (
+                            <div style={{ width: `${xFactPct}%` }} className="h-full bg-indigo-300" />
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] pt-0.5 text-[var(--ink-secondary)] tabular-nums">
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-900" />
+                          PPTO: {formatShortCLP(item.ppto)}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+                          Facturado: {formatShortCLP(item.facturado)}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-semibold text-[var(--ink-primary)]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-300" />
+                          x Facturar: {formatShortCLP(item.porFacturar)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </SemanticCard>
+        ))}
+      </section>
+
+      {/* DETALLE DE MOVIMIENTOS · TESORERÍA */}
+      <SemanticCard accent="emerald" className="p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base sm:text-lg font-bold text-[var(--ink-primary)]">
+              Detalle de Movimientos · Tesorería
+            </h3>
+            <p className="text-xs text-[var(--ink-secondary)]">
+              Registro documental, banco de abono, pagos recibidos, proyecciones y respaldos
+            </p>
+          </div>
+          <span className="text-xs font-medium text-[var(--ink-primary)] bg-[var(--bg-well)] border border-[var(--border-subtle)] px-3 py-1 rounded-full self-start sm:self-auto tabular-nums">
+            {docsAttachedCount} respaldo{docsAttachedCount === 1 ? '' : 's'} adjunto
+            {docsAttachedCount === 1 ? '' : 's'}
+          </span>
+        </div>
+
+        {/* Status Filter Pills */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setLocalEstado('ALL')}
+            className={`px-3 py-1.5 rounded-full text-xs font-semibold transition border cursor-pointer ${
+              localEstado === 'ALL'
+                ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            Todos los estados ({baseRecords.length})
+          </button>
+
+          {COLLECTION_STATES.map((st) => {
+            const count = baseRecords.filter((r) => r.estado === st).length;
+            const active = localEstado === st;
+            return (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setLocalEstado(active ? 'ALL' : st)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition border cursor-pointer ${
+                  active
+                    ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                    : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <span>
+                  {st} ({count})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Compact Drag-Scroll Table */}
+        <div
+          ref={tableScrollRef}
+          className="overflow-x-auto custom-scrollbar drag-scroll-canvas border border-[var(--border-subtle)] rounded-xl"
+        >
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-[var(--bg-well)] border-b border-[var(--border-subtle)] text-[var(--ink-muted)] uppercase text-[10px] tracking-wider leading-tight">
+                <th className="py-2.5 px-2.5 w-[88px]">
+                  Fecha
+                  <br />
+                  Documento
+                </th>
+                <th className="py-2.5 px-2 w-[72px]">
+                  N° Doc /
+                  <br />
+                  PPTO
+                </th>
+                <th className="py-2.5 px-2.5">Cliente</th>
+                <th className="py-2.5 px-2.5">Proyecto</th>
+                <th className="py-2.5 px-2 w-[96px]">
+                  Banco
+                  <br />
+                  Abono
+                </th>
+                <th className="py-2.5 px-2.5 text-right w-[105px]">
+                  Monto Doc.
+                  <br />
+                  (Neto)
+                </th>
+                <th className="py-2.5 px-2.5 w-[88px]">
+                  Fecha
+                  <br />
+                  Pago
+                </th>
+                <th className="py-2.5 px-2.5 text-right w-[105px]">
+                  Monto
+                  <br />
+                  Movimiento
+                </th>
+                <th className="py-2.5 px-2.5 w-[135px]">
+                  Estado
+                  <br />
+                  Cobranza
+                </th>
+                <th className="py-2.5 px-2.5 text-right w-[125px]">
+                  Acciones /
+                  <br />
+                  Respaldo
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {tableRecords.length === 0 ? (
+                <tr>
+                  <td colSpan={10} className="py-10 text-center text-[var(--ink-muted)]">
+                    No hay registros en Tesorería que coincidan con los filtros aplicados.
+                  </td>
+                </tr>
+              ) : (
+                tableRecords.map((r) => (
+                  <tr
+                    key={r.id}
+                    onClick={() => setViewerRec(r)}
+                    className="hover:bg-[var(--bg-elevated)]/70 transition cursor-pointer"
+                  >
+                    <td className="py-2.5 px-2.5 font-mono text-[11px] text-[var(--ink-secondary)] whitespace-nowrap">
+                      {formatDateDisplay(r.fecha)}
+                    </td>
+                    <td
+                      className="py-2.5 px-2 font-mono font-semibold text-[11px] text-[var(--ink-primary)] whitespace-nowrap max-w-[72px] truncate"
+                      title={`${r.tipoDocumento} ${r.numDocumento}`}
+                    >
+                      {r.numDocumento || '—'}
+                    </td>
+                    <td
+                      className="py-2.5 px-2.5 font-semibold text-[var(--ink-primary)] whitespace-nowrap max-w-[135px] truncate"
+                      title={r.cliente}
+                    >
+                      {r.cliente}
+                    </td>
+                    <td
+                      className="py-2.5 px-2.5 text-[var(--ink-secondary)] max-w-[175px] truncate"
+                      title={`${r.proyecto} · ${r.glosa}`}
+                    >
+                      {r.proyecto}
+                    </td>
+                    <td className="py-2.5 px-2 text-[var(--ink-secondary)] text-[11px] whitespace-nowrap max-w-[96px] truncate">
+                      {r.bancoAbono || '—'}
+                    </td>
+                    <td className="py-2.5 px-2.5 text-right font-bold text-[var(--ink-primary)] whitespace-nowrap tabular-nums">
+                      {formatCLP(r.neto)}
+                    </td>
+                    <td className="py-2.5 px-2.5 font-mono text-[11px] text-[var(--ink-secondary)] whitespace-nowrap">
+                      {formatDateDisplay(r.fechaPago)}
+                    </td>
+                    <td className="py-2.5 px-2.5 text-right font-semibold text-[var(--ink-primary)] whitespace-nowrap tabular-nums">
+                      {formatCLP(r.montoPago)}
+                    </td>
+                    <td className="py-2.5 px-2.5 whitespace-nowrap">
+                      <StatusDotBadge label={r.estado} tone={getStatusAccentTone(r.estado)} />
+                    </td>
+                    <td
+                      className="py-2.5 px-2.5 text-right whitespace-nowrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <IconActionBtn
+                          icon={BadgeDollarSign}
+                          tone="emerald"
+                          title="Registrar Pago"
+                          onClick={() => openMovementModal(r, 'payment')}
+                        />
+                        <IconActionBtn
+                          icon={Pencil}
+                          title="Editar Movimiento"
+                          onClick={() => openMovementModal(r, 'edit')}
+                        />
+                        {r.attachment ? (
+                          <IconActionBtn
+                            icon={FileText}
+                            tone="indigo"
+                            title={`Ver Documento: ${r.attachment.name}`}
+                            onClick={() => setViewerRec(r)}
+                          />
+                        ) : (
+                          <IconActionBtn
+                            icon={Upload}
+                            title="Subir Documento de Respaldo"
+                            onClick={() => openMovementModal(r, 'edit')}
+                          />
+                        )}
+                        <IconActionBtn
+                          icon={Trash2}
+                          tone="rose"
+                          title="Eliminar Movimiento"
+                          onClick={() => onDeleteMovimiento(r.id)}
+                        />
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </SemanticCard>
+
+      {/* MOVEMENT CREATE / EDIT / PAYMENT MODAL */}
+      <ModalShell
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={
+          modalMode === 'payment' && editingRec
+            ? `Registrar Pago · ${editingRec.cliente}`
+            : editingRec
+            ? `Editar Movimiento · ${editingRec.cliente}`
+            : 'Nuevo Movimiento en Tesorería'
+        }
+        subtitle="Hoja de Cálculo: Tesorería"
+        maxWidthClass="max-w-2xl"
+      >
+        <form onSubmit={handleSaveMovement} className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Fecha Documento</label>
+              <input
+                type="date"
+                required
+                value={formState.fecha}
+                onChange={(e) => setFormState((s) => ({ ...s, fecha: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Tipo Documento</label>
+              <select
+                value={formState.tipoDocumento}
+                onChange={(e) => setFormState((s) => ({ ...s, tipoDocumento: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              >
+                <option value="Factura">Factura</option>
+                <option value="Boleta Honorarios">Boleta Honorarios</option>
+                <option value="Presupuesto">Presupuesto</option>
+                <option value="Orden de Compra">Orden de Compra</option>
+                <option value="Nota de Crédito">Nota de Crédito</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">N° Documento / PPTO</label>
+              <input
+                type="text"
+                value={formState.numDocumento}
+                onChange={(e) => setFormState((s) => ({ ...s, numDocumento: e.target.value }))}
+                placeholder="Ej. 112, PPTO-04"
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Cliente</label>
+              <input
+                type="text"
+                required
+                list="tesClientesList"
+                value={formState.cliente}
+                onChange={(e) => setFormState((s) => ({ ...s, cliente: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              />
+              <datalist id="tesClientesList">
+                {data.clientes.map((c) => (
+                  <option key={c.id} value={c.empresa} />
+                ))}
+              </datalist>
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Proyecto</label>
+              <input
+                type="text"
+                required
+                value={formState.proyecto}
+                onChange={(e) => setFormState((s) => ({ ...s, proyecto: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Glosa</label>
+              <input
+                type="text"
+                required
+                value={formState.glosa}
+                onChange={(e) => setFormState((s) => ({ ...s, glosa: e.target.value }))}
+                placeholder="Ej. EEPP 1 / Anticipo 30%"
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Monto Doc. (Neto $)</label>
+              <input
+                type="number"
+                min={0}
+                required
+                value={formState.neto}
+                onChange={(e) => setFormState((s) => ({ ...s, neto: Number(e.target.value) }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-bold tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Fecha Pago (Real o Est.)</label>
+              <input
+                type="date"
+                value={formState.fechaPago}
+                onChange={(e) => setFormState((s) => ({ ...s, fechaPago: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Monto Movimiento ($)</label>
+              <input
+                type="number"
+                min={0}
+                value={formState.montoPago}
+                onChange={(e) => setFormState((s) => ({ ...s, montoPago: Number(e.target.value) }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-emerald-600 dark:text-emerald-300 font-bold tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Estado Cobranza</label>
+              <select
+                value={formState.estado}
+                onChange={(e) => setFormState((s) => ({ ...s, estado: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-semibold"
+              >
+                {COLLECTION_STATES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Tipo de Pago</label>
+              <select
+                value={formState.tipoPago}
+                onChange={(e) => setFormState((s) => ({ ...s, tipoPago: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              >
+                <option value="Transferencia">Transferencia</option>
+                <option value="Traspaso">Traspaso</option>
+                <option value="Cheque">Cheque</option>
+                <option value="Tarjeta / Portal">Tarjeta / Portal</option>
+                <option value="Por definir">Por definir</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Banco Abono</label>
+              <select
+                value={formState.bancoAbono}
+                onChange={(e) => setFormState((s) => ({ ...s, bancoAbono: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              >
+                <option value="Santander">Santander</option>
+                <option value="Banco de Chile">Banco de Chile</option>
+                <option value="BCI">BCI</option>
+                <option value="Itaú">Itaú</option>
+                <option value="Scotiabank">Scotiabank</option>
+                <option value="Por definir">Por definir</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Notas de Tesorería</label>
+              <textarea
+                rows={3}
+                value={formState.notas}
+                onChange={(e) => setFormState((s) => ({ ...s, notas: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">
+                Documento de Respaldo
+              </label>
+              <div className="border border-dashed border-[var(--border-strong)] rounded-xl p-3 bg-[var(--bg-well)] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600/15 hover:bg-indigo-600/25 text-indigo-700 dark:text-indigo-300 font-semibold cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Subir Archivo</span>
+                    <input
+                      type="file"
+                      accept=".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.docx"
+                      className="hidden"
+                      onChange={handleFileSelected}
+                    />
+                  </label>
+                  <select
+                    value={formState.docCategory}
+                    onChange={(e) => setFormState((s) => ({ ...s, docCategory: e.target.value }))}
+                    className="px-2 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px]"
+                  >
+                    <option value="Copia de Factura">Copia de Factura</option>
+                    <option value="Copia de Boleta">Copia de Boleta</option>
+                    <option value="Copia de Presupuesto">Copia de Presupuesto</option>
+                    <option value="Comprobante Transferencia">Comprobante Transferencia</option>
+                    <option value="Orden de Compra">Orden de Compra</option>
+                  </select>
+                </div>
+
+                {pendingAttachment ? (
+                  <div className="flex items-center justify-between gap-2 text-[11px] pt-1">
+                    <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-300 font-medium truncate">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{pendingAttachment.name}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPendingAttachment(null)}
+                      className="text-rose-500 font-semibold cursor-pointer shrink-0"
+                    >
+                      Quitar
+                    </button>
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-[var(--ink-muted)] pt-1">
+                    Ningún archivo adjunto aún (PDF, JPG, PNG).
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+            >
+              {saving ? 'Guardando...' : 'Guardar en Tesorería'}
+            </button>
+          </div>
+        </form>
+      </ModalShell>
+
+      {/* DETAIL & DOCUMENT VIEWER MODAL (WITH EDIT BUTTON) */}
+      <ModalShell
+        open={Boolean(viewerRec)}
+        onClose={() => setViewerRec(null)}
+        title={viewerRec?.attachment?.name || `${viewerRec?.tipoDocumento || 'Movimiento'} · ${viewerRec?.glosa || ''}`}
+        subtitle={
+          viewerRec
+            ? `${viewerRec.attachment?.category || viewerRec.estado} · ${viewerRec.cliente} (${viewerRec.proyecto})`
+            : ''
+        }
+        maxWidthClass="max-w-xl"
+        headerActions={
+          viewerRec && (
+            <button
+              type="button"
+              onClick={() => {
+                const target = viewerRec;
+                setViewerRec(null);
+                openMovementModal(target, 'edit');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>Editar</span>
+            </button>
+          )
+        }
+      >
+        {viewerRec && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+              <div>
+                <span className="text-[var(--ink-muted)] block">Monto Neto</span>
+                <span className="font-extrabold text-[var(--ink-primary)] tabular-nums">
+                  {formatCLP(viewerRec.neto)}
+                </span>
+              </div>
+              <div>
+                <span className="text-[var(--ink-muted)] block">Banco Abono</span>
+                <span className="font-semibold text-[var(--ink-primary)]">{viewerRec.bancoAbono}</span>
+              </div>
+              <div>
+                <span className="text-[var(--ink-muted)] block">Estado</span>
+                <div className="mt-0.5">
+                  <StatusDotBadge label={viewerRec.estado} />
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-[var(--bg-well)] border border-[var(--border-subtle)] rounded-xl p-4 min-h-[190px] flex flex-col items-center justify-center text-center">
+              {viewerRec.attachment?.url && viewerRec.attachment.isImage ? (
+                <img
+                  src={viewerRec.attachment.url}
+                  alt={viewerRec.attachment.name}
+                  className="max-h-72 rounded-lg object-contain border border-[var(--border-subtle)]"
+                />
+              ) : viewerRec.attachment?.url ? (
+                <iframe
+                  src={viewerRec.attachment.url}
+                  title={viewerRec.attachment.name}
+                  className="w-full h-72 rounded-lg border border-[var(--border-subtle)] bg-white"
+                />
+              ) : (
+                <>
+                  <div className="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-500 flex items-center justify-center mb-3">
+                    <FileCheck2 className="w-6 h-6" />
+                  </div>
+                  <p className="text-xs font-bold text-[var(--ink-primary)]">
+                    {viewerRec.attachment ? viewerRec.attachment.name : viewerRec.glosa}
+                  </p>
+                  <p className="text-[11px] text-[var(--ink-secondary)] mt-1 max-w-sm">
+                    {viewerRec.tipoDocumento || 'Documento'} N° {viewerRec.numDocumento || 'S/N'} ·{' '}
+                    {viewerRec.notas || 'Sin notas adicionales.'}
+                  </p>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
+              {viewerRec.attachment?.url ? (
+                <a
+                  href={viewerRec.attachment.url}
+                  download={viewerRec.attachment.name}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Descargar</span>
+                </a>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewerRec;
+                    setViewerRec(null);
+                    openMovementModal(target, 'edit');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Editar Movimiento</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewerRec(null)}
+                  className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] font-semibold cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </ModalShell>
+    </div>
+  );
+};

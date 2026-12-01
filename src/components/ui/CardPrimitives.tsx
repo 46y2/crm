@@ -1,0 +1,257 @@
+import React, { useEffect } from 'react';
+import { X, LucideIcon } from 'lucide-react';
+
+export type AccentTone = 'emerald' | 'amber' | 'rose' | 'indigo' | 'sky' | 'neutral';
+
+const ACCENT_BAR_COLORS: Record<AccentTone, string> = {
+  emerald: 'bg-emerald-500 dark:bg-emerald-400',
+  amber: 'bg-amber-500 dark:bg-amber-400',
+  rose: 'bg-rose-500 dark:bg-rose-400',
+  indigo: 'bg-indigo-600 dark:bg-[#BFB2EA]',
+  sky: 'bg-sky-500 dark:bg-sky-400',
+  neutral: 'bg-stone-400 dark:bg-slate-500',
+};
+
+export function getStatusAccentTone(status: string): AccentTone {
+  const s = String(status || '').toLowerCase();
+  if (
+    s.includes('pagado') ||
+    s.includes('aprob') ||
+    s.includes('realiz') ||
+    s.includes('confirm') ||
+    s.includes('cerr') ||
+    s.includes('activ') ||
+    s.includes('al día') ||
+    s.includes('al dia') ||
+    s.includes('sincron')
+  ) {
+    return 'emerald';
+  }
+  if (
+    s.includes('rechaz') ||
+    s.includes('anul') ||
+    s.includes('vencid') ||
+    s.includes('crític') ||
+    s.includes('critic') ||
+    s.includes('inactiv')
+  ) {
+    return 'rose';
+  }
+  if (
+    s.includes('por confirmar') ||
+    s.includes('por pagar') ||
+    s.includes('facturado x pagar') ||
+    s.includes('negoci') ||
+    s.includes('revis') ||
+    s.includes('pendiente') ||
+    s.includes('prospecc') ||
+    s.includes('propuesta')
+  ) {
+    return 'amber';
+  }
+  if (s.includes('ejecu') || s.includes('program') || s.includes('enviado')) {
+    return 'indigo';
+  }
+  return 'neutral';
+}
+
+interface SemanticCardProps extends React.HTMLAttributes<HTMLDivElement> {
+  accent?: AccentTone;
+  hoverable?: boolean;
+  children: React.ReactNode;
+}
+
+export const SemanticCard: React.FC<SemanticCardProps> = ({
+  accent = 'neutral',
+  hoverable = false,
+  className = '',
+  children,
+  ...rest
+}) => {
+  return (
+    <div
+      {...rest}
+      className={`relative rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-sm transition-all ${
+        hoverable
+          ? 'hover:border-[var(--border-strong)] hover:-translate-y-0.5 hover:shadow-md'
+          : ''
+      } ${className}`}
+    >
+      <div
+        aria-hidden="true"
+        className={`h-[2.5px] w-9 rounded-full ${ACCENT_BAR_COLORS[accent]} mb-3 opacity-90`}
+      />
+      {children}
+    </div>
+  );
+};
+
+interface StatusPillProps {
+  label: string;
+  tone?: AccentTone;
+  className?: string;
+}
+
+const DOT_TONES: Record<AccentTone, string> = {
+  emerald: 'bg-emerald-500 dark:bg-emerald-400',
+  amber: 'bg-amber-500 dark:bg-amber-400',
+  rose: 'bg-rose-500 dark:bg-rose-400',
+  indigo: 'bg-indigo-500 dark:bg-[#BFB2EA]',
+  sky: 'bg-sky-500 dark:bg-sky-400',
+  neutral: 'bg-stone-400 dark:bg-slate-400',
+};
+
+export const StatusDotBadge: React.FC<StatusPillProps> = ({ label, tone, className = '' }) => {
+  const resolved = tone || getStatusAccentTone(label);
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-subtle)] whitespace-nowrap ${className}`}
+    >
+      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${DOT_TONES[resolved]}`} />
+      <span>{label}</span>
+    </span>
+  );
+};
+
+interface IconActionBtnProps {
+  icon: LucideIcon;
+  title: string;
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  tone?: 'default' | 'indigo' | 'emerald' | 'amber' | 'rose' | 'sky';
+  size?: 'sm' | 'md';
+  href?: string;
+  disabled?: boolean;
+  className?: string;
+}
+
+const ACTION_TONE_CLASSES: Record<NonNullable<IconActionBtnProps['tone']>, string> = {
+  default:
+    'bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]',
+  indigo:
+    'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/20 hover:bg-indigo-500/20',
+  emerald:
+    'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20 hover:bg-emerald-500/20',
+  amber:
+    'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20 hover:bg-amber-500/20',
+  rose:
+    'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20 hover:bg-rose-500/20',
+  sky:
+    'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/20 hover:bg-sky-500/20',
+};
+
+export const IconActionBtn: React.FC<IconActionBtnProps> = ({
+  icon: Icon,
+  title,
+  onClick,
+  tone = 'default',
+  size = 'sm',
+  href,
+  disabled = false,
+  className = '',
+}) => {
+  const dims = size === 'sm' ? 'w-7 h-7 rounded-lg' : 'w-8 h-8 rounded-xl';
+  const iconDims = size === 'sm' ? 'w-3.5 h-3.5' : 'w-4 h-4';
+  const cls = `inline-flex items-center justify-center border transition active:scale-95 shrink-0 cursor-pointer disabled:opacity-40 disabled:pointer-events-none ${dims} ${ACTION_TONE_CLASSES[tone]} ${className}`;
+
+  if (href) {
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={title}
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+        className={cls}
+      >
+        <Icon className={iconDims} />
+      </a>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      aria-label={title}
+      className={cls}
+    >
+      <Icon className={iconDims} />
+    </button>
+  );
+};
+
+interface ModalShellProps {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  maxWidthClass?: string;
+  headerActions?: React.ReactNode;
+  children: React.ReactNode;
+}
+
+export const ModalShell: React.FC<ModalShellProps> = ({
+  open,
+  onClose,
+  title,
+  subtitle,
+  maxWidthClass = 'max-w-lg',
+  headerActions,
+  children,
+}) => {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className={`w-full ${maxWidthClass} rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] p-5 sm:p-6 shadow-2xl my-auto space-y-4 text-[var(--ink-primary)]`}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-3.5">
+          <div className="min-w-0">
+            {subtitle && (
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-[#BFB2EA] truncate">
+                {subtitle}
+              </span>
+            )}
+            <h3 className="text-base sm:text-lg font-bold text-[var(--ink-primary)] tracking-tight mt-0.5 truncate">
+              {title}
+            </h3>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {headerActions}
+            <button
+              type="button"
+              onClick={onClose}
+              title="Cerrar"
+              aria-label="Cerrar"
+              className="w-8 h-8 rounded-xl bg-[var(--bg-elevated)] hover:border-[var(--border-strong)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] inline-flex items-center justify-center transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+};

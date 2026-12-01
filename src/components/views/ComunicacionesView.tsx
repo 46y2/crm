@@ -1,0 +1,483 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Mail,
+  MessageCircle,
+  Video,
+  Users,
+  Phone,
+  Sparkles,
+  Plus,
+  Eye,
+  Pencil,
+  Trash2,
+} from 'lucide-react';
+import { AppData, Comunicacion, GlobalFilters } from '../../types';
+import { matchesCommonFilters } from '../../services/api';
+import { AccentTone, IconActionBtn, ModalShell, SemanticCard } from '../ui/CardPrimitives';
+
+interface ComunicacionesViewProps {
+  data: AppData;
+  filters: GlobalFilters;
+  externalEditCom?: Comunicacion | null;
+  onClearExternalEdit?: () => void;
+  onCreateComunicacion: (payload: Omit<Comunicacion, 'id'>) => Promise<void>;
+  onUpdateComunicacion: (id: string, updates: Partial<Comunicacion>) => Promise<void>;
+  onDeleteComunicacion: (id: string) => Promise<void>;
+}
+
+const CANALES = ['', 'Email', 'WhatsApp', 'Videollamada', 'Reunión Presencial', 'Teléfono', 'Workshop'];
+
+function getCanalMeta(canal: string, resumen: string) {
+  const low = canal.toLowerCase();
+  if (low.includes('whatsapp')) {
+    return { icon: MessageCircle, accent: 'emerald' as AccentTone, color: 'text-emerald-600 dark:text-emerald-400' };
+  }
+  if (low.includes('video')) {
+    return { icon: Video, accent: 'sky' as AccentTone, color: 'text-sky-600 dark:text-sky-400' };
+  }
+  if (low.includes('reuni')) {
+    return { icon: Users, accent: 'indigo' as AccentTone, color: 'text-indigo-600 dark:text-[#BFB2EA]' };
+  }
+  if (low.includes('tel')) {
+    return { icon: Phone, accent: 'amber' as AccentTone, color: 'text-amber-600 dark:text-amber-400' };
+  }
+  if (low.includes('workshop')) {
+    return { icon: Sparkles, accent: 'indigo' as AccentTone, color: 'text-violet-600 dark:text-violet-400' };
+  }
+  if (low.includes('radar')) {
+    return { icon: Mail, accent: 'amber' as AccentTone, color: 'text-amber-600 dark:text-amber-400' };
+  }
+  if (resumen.startsWith('[Enviado]')) {
+    return { icon: Mail, accent: 'emerald' as AccentTone, color: 'text-emerald-600 dark:text-emerald-400' };
+  }
+  return { icon: Mail, accent: 'sky' as AccentTone, color: 'text-sky-600 dark:text-sky-400' };
+}
+
+export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
+  data,
+  filters,
+  externalEditCom,
+  onClearExternalEdit,
+  onCreateComunicacion,
+  onUpdateComunicacion,
+  onDeleteComunicacion,
+}) => {
+  const [canalFilter, setCanalFilter] = useState('');
+  const [detailCom, setDetailCom] = useState<Comunicacion | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const [formState, setFormState] = useState({
+    fecha: new Date().toISOString().slice(0, 10),
+    canal: 'Email',
+    cliente: '',
+    proyecto: '',
+    participantes: '',
+    resumen: '',
+    acuerdos: '',
+    proximaAccion: '',
+    responsable: 'Christian Díaz',
+    fechaLimite: '',
+  });
+
+  useEffect(() => {
+    if (externalEditCom) {
+      openEdit(externalEditCom);
+      onClearExternalEdit?.();
+    }
+  }, [externalEditCom]);
+
+  const baseList = useMemo(
+    () =>
+      data.comunicaciones.filter((m) =>
+        matchesCommonFilters(
+          m as unknown as Record<string, unknown>,
+          filters,
+          data.proyectos,
+          `${m.id} ${m.cliente} ${m.proyecto} ${m.canal} ${m.resumen} ${m.acuerdos} ${m.proximaAccion}`
+        )
+      ),
+    [data.comunicaciones, data.proyectos, filters]
+  );
+
+  const filteredList = useMemo(() => {
+    if (!canalFilter) return baseList;
+    return baseList.filter((m) => m.canal.toLowerCase().includes(canalFilter.toLowerCase()));
+  }, [baseList, canalFilter]);
+
+  const openCreate = () => {
+    setEditingId(null);
+    setFormState({
+      fecha: new Date().toISOString().slice(0, 10),
+      canal: 'Email',
+      cliente: filters.cliente || '',
+      proyecto: filters.proyecto || '',
+      participantes: '',
+      resumen: '',
+      acuerdos: '',
+      proximaAccion: '',
+      responsable: 'Christian Díaz',
+      fechaLimite: '',
+    });
+    setFormOpen(true);
+  };
+
+  const openEdit = (m: Comunicacion) => {
+    setEditingId(m.id);
+    setFormState({
+      fecha: m.fecha || new Date().toISOString().slice(0, 10),
+      canal: m.canal || 'Email',
+      cliente: m.cliente || '',
+      proyecto: m.proyecto || '',
+      participantes: m.participantes || '',
+      resumen: m.resumen || '',
+      acuerdos: m.acuerdos || '',
+      proximaAccion: m.proximaAccion || '',
+      responsable: m.responsable || 'Christian Díaz',
+      fechaLimite: m.fechaLimite || '',
+    });
+    setFormOpen(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      if (editingId) {
+        await onUpdateComunicacion(editingId, formState);
+      } else {
+        await onCreateComunicacion(formState);
+      }
+      setFormOpen(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Filter Toolbar */}
+      <SemanticCard accent="indigo" className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {CANALES.map((c) => {
+              const count = c
+                ? baseList.filter((x) => x.canal.toLowerCase().includes(c.toLowerCase())).length
+                : baseList.length;
+              const active = canalFilter === c;
+              return (
+                <button
+                  key={c || 'all'}
+                  type="button"
+                  onClick={() => setCanalFilter(c)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition border cursor-pointer ${
+                    active
+                      ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)] border-transparent shadow-xs'
+                      : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {c || 'Todos los canales'} ({count})
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-[var(--ink-secondary)]">
+            Haz clic en cualquier tarjeta para ver el detalle completo o editar los acuerdos registrados.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={openCreate}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 cursor-pointer self-start sm:self-auto"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>Registrar Bitácora</span>
+        </button>
+      </SemanticCard>
+
+      {/* Communications Feed */}
+      <div className="space-y-3">
+        {filteredList.length === 0 ? (
+          <div className="rounded-2xl bg-[var(--bg-surface)] border border-dashed border-[var(--border-subtle)] p-10 text-center text-xs text-[var(--ink-muted)]">
+            No hay registros en bitácora para los filtros seleccionados.
+          </div>
+        ) : (
+          filteredList.map((m) => {
+            const meta = getCanalMeta(m.canal, m.resumen);
+            const Icon = meta.icon;
+            return (
+              <SemanticCard
+                key={m.id}
+                accent={meta.accent}
+                hoverable
+                onClick={() => setDetailCom(m)}
+                className="p-4 space-y-2.5 text-xs cursor-pointer"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 font-mono font-bold text-indigo-600 dark:text-[#BFB2EA]">
+                      <Icon className={`w-3.5 h-3.5 ${meta.color}`} />
+                      {m.id}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]">
+                      {m.canal}
+                    </span>
+                    <span className="font-bold text-[var(--ink-primary)]">{m.cliente}</span>
+                    {m.proyecto && <span className="text-[var(--ink-muted)]">· {m.proyecto}</span>}
+                  </div>
+
+                  <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                    <span className="font-mono text-[11px] text-[var(--ink-muted)]">{m.fecha}</span>
+                    <IconActionBtn icon={Eye} tone="sky" title="Ver detalle" onClick={() => setDetailCom(m)} />
+                    <IconActionBtn icon={Pencil} title="Editar registro" onClick={() => openEdit(m)} />
+                    <IconActionBtn
+                      icon={Trash2}
+                      tone="rose"
+                      title="Eliminar registro"
+                      onClick={() => onDeleteComunicacion(m.id)}
+                    />
+                  </div>
+                </div>
+
+                <p className="text-[var(--ink-primary)] leading-relaxed">{m.resumen}</p>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)] text-[11px] text-[var(--ink-secondary)]">
+                  <span>
+                    Participantes: <strong className="text-[var(--ink-primary)]">{m.participantes || '—'}</strong>
+                  </span>
+                  {m.proximaAccion && (
+                    <span>
+                      Próxima acción:{' '}
+                      <strong className="text-emerald-700 dark:text-emerald-400">{m.proximaAccion}</strong>
+                    </span>
+                  )}
+                </div>
+              </SemanticCard>
+            );
+          })
+        )}
+      </div>
+
+      {/* DETAIL MODAL (WITH EDIT BUTTON) */}
+      <ModalShell
+        open={Boolean(detailCom)}
+        onClose={() => setDetailCom(null)}
+        title={detailCom ? `${detailCom.cliente} · ${detailCom.canal}` : ''}
+        subtitle={detailCom ? `${detailCom.id} · ${detailCom.fecha}` : ''}
+        maxWidthClass="max-w-xl"
+      >
+        {detailCom && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+              <div>
+                <span className="text-[var(--ink-muted)] block">Proyecto</span>
+                <span className="font-bold text-[var(--ink-primary)]">{detailCom.proyecto || '—'}</span>
+              </div>
+              <div>
+                <span className="text-[var(--ink-muted)] block">Responsable</span>
+                <span className="font-bold text-[var(--ink-primary)]">{detailCom.responsable || '—'}</span>
+              </div>
+              <div className="col-span-2">
+                <span className="text-[var(--ink-muted)] block">Participantes</span>
+                <span className="font-medium text-[var(--ink-primary)]">{detailCom.participantes || '—'}</span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-bold uppercase text-[var(--ink-muted)]">Resumen Ejecutivo</span>
+              <p className="p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] leading-relaxed">
+                {detailCom.resumen}
+              </p>
+            </div>
+
+            {detailCom.acuerdos && (
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-bold uppercase text-[var(--ink-muted)]">Acuerdos / Compromisos</span>
+                <p className="p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] leading-relaxed">
+                  {detailCom.acuerdos}
+                </p>
+              </div>
+            )}
+
+            {detailCom.proximaAccion && (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400 block">
+                    Próxima Acción
+                  </span>
+                  <span className="font-semibold text-[var(--ink-primary)]">{detailCom.proximaAccion}</span>
+                </div>
+                {detailCom.fechaLimite && (
+                  <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                    {detailCom.fechaLimite}
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = detailCom;
+                  setDetailCom(null);
+                  openEdit(target);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Editar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDetailCom(null)}
+                className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] font-semibold cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalShell>
+
+      {/* CREATE / EDIT COMUNICACION MODAL */}
+      <ModalShell
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        title={editingId ? `Editar Bitácora · ${editingId}` : 'Registrar Nueva Comunicación'}
+        subtitle="Bitácora Multicanal Outside Co."
+        maxWidthClass="max-w-xl"
+      >
+        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Fecha</label>
+              <input
+                type="date"
+                required
+                value={formState.fecha}
+                onChange={(e) => setFormState((s) => ({ ...s, fecha: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Canal</label>
+              <select
+                value={formState.canal}
+                onChange={(e) => setFormState((s) => ({ ...s, canal: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              >
+                {CANALES.filter(Boolean).map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Cliente</label>
+              <input
+                type="text"
+                required
+                list="comClientesList"
+                value={formState.cliente}
+                onChange={(e) => setFormState((s) => ({ ...s, cliente: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              />
+              <datalist id="comClientesList">
+                {data.clientes.map((c) => (
+                  <option key={c.id} value={c.empresa} />
+                ))}
+              </datalist>
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Proyecto</label>
+              <input
+                type="text"
+                value={formState.proyecto}
+                onChange={(e) => setFormState((s) => ({ ...s, proyecto: e.target.value }))}
+                placeholder="Ej. PRJ-001"
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Participantes</label>
+              <input
+                type="text"
+                value={formState.participantes}
+                onChange={(e) => setFormState((s) => ({ ...s, participantes: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Responsable Seguimiento</label>
+              <input
+                type="text"
+                value={formState.responsable}
+                onChange={(e) => setFormState((s) => ({ ...s, responsable: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Resumen Ejecutivo</label>
+            <textarea
+              rows={3}
+              required
+              value={formState.resumen}
+              onChange={(e) => setFormState((s) => ({ ...s, resumen: e.target.value }))}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Acuerdos / Compromisos</label>
+              <input
+                type="text"
+                value={formState.acuerdos}
+                onChange={(e) => setFormState((s) => ({ ...s, acuerdos: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Próxima Acción</label>
+              <input
+                type="text"
+                value={formState.proximaAccion}
+                onChange={(e) => setFormState((s) => ({ ...s, proximaAccion: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <button
+              type="button"
+              onClick={() => setFormOpen(false)}
+              className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+            >
+              {saving ? 'Guardando...' : editingId ? 'Guardar Cambios' : 'Registrar'}
+            </button>
+          </div>
+        </form>
+      </ModalShell>
+    </div>
+  );
+};

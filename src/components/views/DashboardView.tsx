@@ -1,0 +1,1747 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Briefcase,
+  Sparkles,
+  TrendingUp,
+  List,
+  Calendar as CalendarIcon,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  ChevronDown,
+  Mail,
+  MessageCircle,
+  Phone,
+  Users,
+  Send,
+  Flag,
+  ArrowRight,
+  Check,
+  Plus,
+  Pencil,
+} from 'lucide-react';
+import { AppData, Comunicacion, GlobalFilters, Hito, Proyecto } from '../../types';
+import {
+  formatCLP,
+  formatShortCLP,
+  matchesCommonFilters,
+  normalizeRespName,
+  parseLocalDate,
+} from '../../services/api';
+import { IconActionBtn, ModalShell, SemanticCard, StatusDotBadge } from '../ui/CardPrimitives';
+
+interface DashboardViewProps {
+  data: AppData;
+  filters: GlobalFilters;
+  onEditProyecto: (proyectoId: string) => void;
+  onEditHito: (hito: Hito) => void;
+  onCreateHito: () => void;
+  onEditComunicacion: (com: Comunicacion) => void;
+  onOpenEmail: (cliente?: string, proyectoId?: string) => void;
+  onOpenWhatsApp: (cliente?: string, proyectoId?: string) => void;
+}
+
+const OUTSIDE_STAGES = [
+  { num: 1, short: 'Know', full: 'Conocer' },
+  { num: 2, short: 'Design', full: 'Diseñar' },
+  { num: 3, short: 'Activate', full: 'Activar' },
+  { num: 4, short: 'Operate', full: 'Operar' },
+  { num: 5, short: 'Measure', full: 'Medir' },
+];
+
+const DONUT_COLORS = ['#bfb2ea', '#9bb528', '#60a5fa', '#f59e0b', '#34d399', '#64748b'];
+
+function getStageNum(etapa: string): number {
+  const s = String(etapa || '').toLowerCase();
+  if (s.includes('5') || s.includes('medir') || s.includes('measure')) return 5;
+  if (s.includes('4') || s.includes('operat')) return 4;
+  if (s.includes('3') || s.includes('activ')) return 3;
+  if (s.includes('2') || s.includes('diseñ') || s.includes('design')) return 2;
+  return 1;
+}
+
+function getPipelineBucket(p: Proyecto): 'lead' | 'open_deal' | 'won' {
+  const s = String(p.estado || '').toLowerCase();
+  if (s.includes('cerr') || s.includes('ganad')) return 'won';
+  if (s.includes('lead') || s.includes('descubr')) return 'lead';
+  return 'open_deal';
+}
+
+function getTemperature(p: Proyecto): 'hot' | 'warm' | 'cold' {
+  if (p.temperatura) return p.temperatura;
+  const s = String(p.estado || '').toLowerCase();
+  if (s.includes('ejecu') || s.includes('cerr') || s.includes('negoci')) return 'hot';
+  if (s.includes('propuesta') || s.includes('revis')) return 'warm';
+  return 'cold';
+}
+
+function buildRibbonPath(
+  yaTop: number,
+  yaBot: number,
+  ybTop: number,
+  ybBot: number,
+  ycTop: number,
+  ycBot: number
+): string {
+  const x0 = 0;
+  const x1 = 270;
+  const x2 = 540;
+  const x3 = 800;
+  const c1 = (x0 + x1) / 2;
+  const c2 = (x1 + x2) / 2;
+  return `
+    M ${x0} ${yaTop}
+    C ${c1} ${yaTop}, ${c1} ${ybTop}, ${x1} ${ybTop}
+    C ${c2} ${ybTop}, ${c2} ${ycTop}, ${x2} ${ycTop}
+    L ${x3} ${ycTop}
+    L ${x3} ${ycBot}
+    L ${x2} ${ycBot}
+    C ${c2} ${ycBot}, ${c2} ${ybBot}, ${x1} ${ybBot}
+    C ${c1} ${ybBot}, ${c1} ${yaBot}, ${x0} ${yaBot}
+    Z
+  `;
+}
+
+export const DashboardView: React.FC<DashboardViewProps> = ({
+  data,
+  filters,
+  onEditProyecto,
+  onEditHito,
+  onCreateHito,
+  onEditComunicacion,
+  onOpenEmail,
+  onOpenWhatsApp,
+}) => {
+  const [followUpView, setFollowUpView] = useState<'list' | 'calendar'>('list');
+  const [followUpHorizon, setFollowUpHorizon] = useState<7 | 15>(15);
+  const [calYear, setCalYear] = useState(2026);
+  const [calMonth, setCalMonth] = useState(11); // Dec 2026 (0-indexed)
+  const [selectedCalDate, setSelectedCalDate] = useState('2026-12-04');
+
+  const [salesDimension, setSalesDimension] = useState<'servicio' | 'etapa' | 'responsable'>('servicio');
+  const [selectedDonutIdx, setSelectedDonutIdx] = useState<number | null>(null);
+  const [activeSectionIdx, setActiveSectionIdx] = useState(0);
+
+  const [detailFollowUp, setDetailFollowUp] = useState<{
+    id: string;
+    cliente: string;
+    proyecto: string;
+    date: string;
+    dayLabel?: string;
+    motivo: string;
+    channel: 'mail' | 'whatsapp' | 'telefono' | 'reunion';
+    sourceType: 'hito' | 'comunicacion';
+    rawHito?: Hito;
+    rawCom?: Comunicacion;
+  } | null>(null);
+
+  const [detailActivity, setDetailActivity] = useState<Comunicacion | null>(null);
+
+  const filteredProyectos = useMemo(
+    () =>
+      data.proyectos.filter((p) =>
+        matchesCommonFilters(
+          p as unknown as Record<string, unknown>,
+          filters,
+          data.proyectos,
+          `${p.id} ${p.cliente} ${p.iniciativa} ${p.linea} ${p.responsable} ${p.proximoPaso}`
+        )
+      ),
+    [data.proyectos, filters]
+  );
+
+  const filteredComs = useMemo(
+    () =>
+      data.comunicaciones.filter((m) =>
+        matchesCommonFilters(
+          m as unknown as Record<string, unknown>,
+          filters,
+          data.proyectos,
+          `${m.id} ${m.cliente} ${m.proyecto} ${m.canal} ${m.resumen} ${m.proximaAccion}`
+        )
+      ),
+    [data.comunicaciones, data.proyectos, filters]
+  );
+
+  const filteredHitos = useMemo(
+    () =>
+      data.calendario.filter((h) =>
+        matchesCommonFilters(
+          h as unknown as Record<string, unknown>,
+          filters,
+          data.proyectos,
+          `${h.id} ${h.cliente} ${h.proyecto} ${h.titulo} ${h.tipoEvento} ${h.notas}`
+        )
+      ),
+    [data.calendario, data.proyectos, filters]
+  );
+
+  // 1. KPIs + Pipeline Calculations
+  const pipelineMetrics = useMemo(() => {
+    const openDeals = filteredProyectos.filter((p) => getPipelineBucket(p) === 'open_deal');
+    const leads = filteredProyectos.filter((p) => getPipelineBucket(p) === 'lead');
+    const wonDeals = filteredProyectos.filter((p) => getPipelineBucket(p) === 'won');
+
+    const openVal = openDeals.reduce((a, b) => a + b.honorarios, 0);
+    const leadVal = leads.reduce((a, b) => a + b.honorarios, 0);
+    const wonVal = wonDeals.reduce((a, b) => a + b.honorarios, 0);
+
+    const stage1Total = leadVal + openVal + wonVal;
+    const stage2Total = openVal + wonVal;
+    const stage3Total = wonVal;
+
+    const hotVal = filteredProyectos
+      .filter((p) => getTemperature(p) === 'hot')
+      .reduce((a, b) => a + b.honorarios, 0);
+    const warmVal = filteredProyectos
+      .filter((p) => getTemperature(p) === 'warm')
+      .reduce((a, b) => a + b.honorarios, 0);
+    const coldVal = filteredProyectos
+      .filter((p) => getTemperature(p) === 'cold')
+      .reduce((a, b) => a + b.honorarios, 0);
+
+    const safeTotal = Math.max(stage1Total, 1);
+    const pctHot = Math.round((hotVal / safeTotal) * 100);
+    const pctWarm = Math.round((warmVal / safeTotal) * 100);
+    const pctCold = Math.max(0, 100 - pctHot - pctWarm);
+
+    const maxH = 186;
+    const startY = 17;
+    const totalH1 = stage1Total > 0 ? maxH : 36;
+
+    const h1Hot = Math.max(stage1Total > 0 ? (pctHot / 100) * totalH1 : 12, hotVal > 0 ? 34 : 12);
+    const h1Warm = Math.max(stage1Total > 0 ? (pctWarm / 100) * totalH1 : 12, warmVal > 0 ? 34 : 12);
+    const h1Cold = Math.max(stage1Total > 0 ? (pctCold / 100) * totalH1 : 12, coldVal > 0 ? 34 : 12);
+
+    const ratio2 = stage1Total > 0 ? Math.max(0.36, stage2Total / stage1Total) : 0.36;
+    const h2Hot = Math.max(28, h1Hot * Math.min(1, ratio2 * 1.15));
+    const h2Warm = Math.max(24, h1Warm * Math.min(1, ratio2 * 0.95));
+    const h2Cold = Math.max(8, h1Cold * 0.3);
+
+    const ratio3 = stage1Total > 0 ? Math.max(0.18, stage3Total / stage1Total) : 0.18;
+    const h3Hot = Math.max(22, totalH1 * ratio3 * 0.82);
+    const h3Warm = Math.max(8, totalH1 * ratio3 * 0.18);
+    const h3Cold = 2;
+
+    const y0HotTop = startY;
+    const y0HotBot = y0HotTop + h1Hot;
+    const y0WarmTop = y0HotBot;
+    const y0WarmBot = y0WarmTop + h1Warm;
+    const y0ColdTop = y0WarmBot;
+    const y0ColdBot = y0ColdTop + h1Cold;
+
+    const sumH2 = h2Hot + h2Warm + h2Cold;
+    const y1HotTop = 110 - sumH2 / 2;
+    const y1HotBot = y1HotTop + h2Hot;
+    const y1WarmTop = y1HotBot;
+    const y1WarmBot = y1WarmTop + h2Warm;
+    const y1ColdTop = y1WarmBot;
+    const y1ColdBot = y1ColdTop + h2Cold;
+
+    const sumH3 = h3Hot + h3Warm + h3Cold;
+    const y2HotTop = 110 - sumH3 / 2;
+    const y2HotBot = y2HotTop + h3Hot;
+    const y2WarmTop = y2HotBot;
+    const y2WarmBot = y2WarmTop + h3Warm;
+    const y2ColdTop = y2WarmBot;
+    const y2ColdBot = y2ColdTop + h3Cold;
+
+    const s2HotPct =
+      stage2Total > 0
+        ? Math.round(
+            ((openDeals.filter((d) => getTemperature(d) === 'hot').reduce((a, b) => a + b.honorarios, 0) + wonVal) /
+              stage2Total) *
+              100
+          )
+        : 0;
+    const s2WarmPct = Math.max(0, 100 - s2HotPct);
+
+    const toPctTop = (mid: number) => `${Math.min(88, Math.max(10, (mid / 220) * 100))}%`;
+
+    return {
+      openDeals,
+      leads,
+      wonDeals,
+      openVal,
+      leadVal,
+      wonVal,
+      avgOpen: openDeals.length ? openVal / openDeals.length : 0,
+      convEst: filteredProyectos.length
+        ? Math.round(((openDeals.length + wonDeals.length) / filteredProyectos.length) * 100)
+        : 0,
+      stage1Total,
+      stage2Total,
+      stage3Total,
+      conv1to2: stage1Total > 0 ? Math.round((stage2Total / stage1Total) * 100) : 0,
+      conv2to3: stage2Total > 0 ? Math.round((stage3Total / stage2Total) * 100) : 0,
+      hotVal,
+      warmVal,
+      coldVal,
+      pctHot,
+      pctWarm,
+      pctCold,
+      s2HotPct,
+      s2WarmPct,
+      pathHot: buildRibbonPath(y0HotTop, y0HotBot, y1HotTop, y1HotBot, y2HotTop, y2HotBot),
+      pathWarm: buildRibbonPath(y0WarmTop, y0WarmBot, y1WarmTop, y1WarmBot, y2WarmTop, y2WarmBot),
+      pathCold: buildRibbonPath(y0ColdTop, y0ColdBot, y1ColdTop, y1ColdBot, y2ColdTop, y2ColdBot),
+      topB1Hot: toPctTop((y0HotTop + y0HotBot) / 2),
+      topB1Warm: toPctTop((y0WarmTop + y0WarmBot) / 2),
+      topB1Cold: toPctTop((y0ColdTop + y0ColdBot) / 2),
+      topB2Hot: toPctTop((y1HotTop + y1HotBot) / 2),
+      topB2Warm: toPctTop((y1WarmTop + y1WarmBot) / 2),
+      topB3Win: toPctTop((y2HotTop + y2ColdBot) / 2),
+    };
+  }, [filteredProyectos]);
+
+  // 2. Follow Ups from Hitos + Comunicaciones Próxima Acción
+  const followUpItems = useMemo(() => {
+    const refDate = new Date(2026, 11, 1); // Reference baseline 2026-12-01
+    const list: Array<{
+      id: string;
+      cliente: string;
+      proyecto: string;
+      date: string;
+      dayLabel: string;
+      daysOut: number;
+      urgent: boolean;
+      motivo: string;
+      channel: 'mail' | 'whatsapp' | 'telefono' | 'reunion';
+      sourceType: 'hito' | 'comunicacion';
+      rawHito?: Hito;
+      rawCom?: Comunicacion;
+    }> = [];
+
+    filteredHitos
+      .filter((h) => !['realizado', 'rechazado'].includes(h.estado.toLowerCase()))
+      .forEach((h) => {
+        const d = parseLocalDate(h.fecha);
+        const diff = d ? Math.round((d.getTime() - refDate.getTime()) / 86400000) : 3;
+        const ch = h.channel === 'mail' ? 'mail' : h.channel === 'whatsapp' ? 'whatsapp' : 'reunion';
+        list.push({
+          id: h.id,
+          cliente: h.cliente,
+          proyecto: h.proyecto,
+          date: h.fecha,
+          dayLabel: `${h.fecha} · ${h.bloque || '10:00'}`,
+          daysOut: Math.max(0, diff),
+          urgent: diff <= 4,
+          motivo: h.titulo,
+          channel: ch,
+          sourceType: 'hito',
+          rawHito: h,
+        });
+      });
+
+    filteredComs
+      .filter((c) => c.proximaAccion && c.fechaLimite)
+      .forEach((c) => {
+        const d = parseLocalDate(c.fechaLimite);
+        const diff = d ? Math.round((d.getTime() - refDate.getTime()) / 86400000) : 5;
+        const low = c.canal.toLowerCase();
+        const ch = low.includes('whatsapp')
+          ? 'whatsapp'
+          : low.includes('tel')
+          ? 'telefono'
+          : low.includes('reuni') || low.includes('workshop')
+          ? 'reunion'
+          : 'mail';
+        list.push({
+          id: `FU-${c.id}`,
+          cliente: c.cliente,
+          proyecto: c.proyecto,
+          date: c.fechaLimite,
+          dayLabel: `${c.fechaLimite} · Compromiso`,
+          daysOut: Math.max(0, diff),
+          urgent: diff <= 3,
+          motivo: c.proximaAccion,
+          channel: ch,
+          sourceType: 'comunicacion',
+          rawCom: c,
+        });
+      });
+
+    return list
+      .filter((item) => item.daysOut <= followUpHorizon)
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }, [filteredHitos, filteredComs, followUpHorizon]);
+
+  // 3. Activity Feed
+  const activityStats = useMemo(() => {
+    const sorted = [...filteredComs].sort((a, b) => b.fecha.localeCompare(a.fecha));
+    let reunions = 0;
+    let emails = 0;
+    let comms = 0;
+    sorted.forEach((c) => {
+      const low = c.canal.toLowerCase();
+      if (low.includes('reuni') || low.includes('workshop') || low.includes('video')) reunions++;
+      else if (low.includes('mail')) emails++;
+      else comms++;
+    });
+    return { items: sorted, reunions, emails, comms };
+  }, [filteredComs]);
+
+  // 4. Sales Donut Breakdown
+  const salesBreakdown = useMemo(() => {
+    const totalAll = filteredProyectos.reduce((a, b) => a + b.honorarios, 0);
+    const groups: Record<string, { label: string; amount: number; count: number }> = {};
+
+    filteredProyectos.forEach((p) => {
+      let key = p.linea || 'Sin servicio';
+      if (salesDimension === 'etapa') key = p.etapa || 'Sin etapa';
+      if (salesDimension === 'responsable') key = normalizeRespName(p.responsable) || 'Sin asignar';
+      if (!groups[key]) groups[key] = { label: key, amount: 0, count: 0 };
+      groups[key].amount += p.honorarios;
+      groups[key].count += 1;
+    });
+
+    const sorted = Object.values(groups).sort((a, b) => b.amount - a.amount);
+    let accPct = 0;
+    const rows = sorted.map((item, idx) => {
+      const pct =
+        idx === sorted.length - 1
+          ? Math.max(0, 100 - accPct)
+          : totalAll > 0
+          ? Math.round((item.amount / totalAll) * 100)
+          : 0;
+      if (idx < sorted.length - 1) accPct += pct;
+      return {
+        ...item,
+        pct,
+        color: DONUT_COLORS[idx % DONUT_COLORS.length],
+      };
+    });
+
+    return { totalAll, rows };
+  }, [filteredProyectos, salesDimension]);
+
+  // 5. Engagement & Contact Health
+  const engagementStats = useMemo(() => {
+    const refDate = new Date(2026, 11, 1);
+    const computeChannel = (matcher: (c: Comunicacion) => boolean) => {
+      const matched = filteredComs.filter(matcher);
+      let minDays = 7;
+      if (matched.length > 0) {
+        const diffs = matched.map((m) => {
+          const d = parseLocalDate(m.fecha);
+          return d ? Math.max(0, Math.round((refDate.getTime() - d.getTime()) / 86400000)) : 3;
+        });
+        minDays = Math.min(...diffs);
+      }
+      return { count: matched.length, daysSince: minDays };
+    };
+
+    const mail = computeChannel((c) => c.canal.toLowerCase().includes('mail'));
+    const whatsapp = computeChannel((c) => c.canal.toLowerCase().includes('whatsapp'));
+    const telefono = computeChannel(
+      (c) => c.canal.toLowerCase().includes('tel') || c.canal.toLowerCase().includes('reuni')
+    );
+
+    const total = mail.count + whatsapp.count + telefono.count;
+    const maxCount = Math.max(mail.count, whatsapp.count, telefono.count, 1);
+    const maxDays = Math.max(mail.daysSince, whatsapp.daysSince, telefono.daysSince);
+    const minDays = Math.min(mail.daysSince, whatsapp.daysSince, telefono.daysSince);
+
+    const channels = [
+      { key: 'mail', name: 'Mail', icon: Mail, stats: mail, barCls: 'bg-indigo-500 dark:bg-[#BFB2EA]' },
+      { key: 'whatsapp', name: 'WhatsApp', icon: MessageCircle, stats: whatsapp, barCls: 'bg-emerald-500 dark:bg-emerald-400' },
+      { key: 'telefono', name: 'Tel / Reunión', icon: Phone, stats: telefono, barCls: 'bg-sky-500 dark:bg-sky-400' },
+    ];
+    const topCh = channels.reduce((prev, curr) => (curr.stats.count > prev.stats.count ? curr : prev), channels[0]);
+
+    return { channels, total, maxCount, maxDays, minDays, topCh };
+  }, [filteredComs]);
+
+  // 6. Framework Progress
+  const frameworkProgress = useMemo(() => {
+    if (filteredProyectos.length === 0) {
+      return {
+        avgPercent: 0,
+        activeStageNum: 1,
+        focusProyecto: null as Proyecto | null,
+        fillWidth: 16,
+      };
+    }
+    const avgStage =
+      filteredProyectos.reduce((acc, p) => acc + getStageNum(p.etapa), 0) / filteredProyectos.length;
+    const activeStageNum = Math.min(5, Math.max(1, Math.round(avgStage)));
+    const avgPercent = Math.round(
+      filteredProyectos.reduce((acc, p) => acc + p.avance, 0) / filteredProyectos.length
+    );
+    const focusProyecto = [...filteredProyectos].sort((a, b) => b.honorarios - a.honorarios)[0] || null;
+    const fillWidth =
+      activeStageNum === 1 ? 16 : activeStageNum === 5 ? 98 : ((activeStageNum - 0.5) / 4.5) * 100;
+    return {
+      avgPercent,
+      activeStageNum,
+      focusProyecto,
+      fillWidth: Math.min(98, Math.max(16, fillWidth)),
+    };
+  }, [filteredProyectos]);
+
+  // Section Navigator Scroll Sync
+  const sectionIds = [
+    'dash-sec-pipeline',
+    'dash-sec-followup',
+    'dash-sec-activity',
+    'dash-sec-sales',
+    'dash-sec-engagement',
+    'dash-sec-progress',
+  ];
+
+  useEffect(() => {
+    const onScroll = () => {
+      const viewMid = window.innerHeight * 0.35;
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      sectionIds.forEach((id, idx) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const dist = Math.abs(rect.top - viewMid);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = idx;
+        }
+      });
+      setActiveSectionIdx(bestIdx);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const navigateSection = (delta: number) => {
+    const nextIdx = Math.max(0, Math.min(sectionIds.length - 1, activeSectionIdx + delta));
+    setActiveSectionIdx(nextIdx);
+    const el = document.getElementById(sectionIds[nextIdx]);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  // Calendar grid helper
+  const monthNames = [
+    'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+    'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+  ];
+  const firstDayOfMonth = new Date(calYear, calMonth, 1);
+  let startWeekday = firstDayOfMonth.getDay() - 1;
+  if (startWeekday < 0) startWeekday = 6;
+  const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+  const followUpDateSet = new Set(followUpItems.map((f) => f.date));
+  const selectedDayEvents = followUpItems.filter((f) => f.date === selectedCalDate);
+
+  const changeCalMonth = (delta: number) => {
+    let m = calMonth + delta;
+    let y = calYear;
+    if (m > 11) {
+      m = 0;
+      y++;
+    } else if (m < 0) {
+      m = 11;
+      y--;
+    }
+    setCalMonth(m);
+    setCalYear(y);
+  };
+
+  const selectedDonutRow =
+    selectedDonutIdx !== null && salesBreakdown.rows[selectedDonutIdx]
+      ? salesBreakdown.rows[selectedDonutIdx]
+      : null;
+
+  const radius = 56;
+  const circumference = 2 * Math.PI * radius;
+  let cumulativeFraction = 0;
+
+  return (
+    <div className="space-y-5 sm:space-y-6 pb-12">
+      {/* SECTION 1 & 2: TOP GRID (KPIs + PIPELINE | FOLLOW UP) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-stretch">
+        {/* LEFT 8/12: 3 KPIs + PIPELINE SANKEY */}
+        <section id="dash-sec-pipeline" className="lg:col-span-8 flex flex-col gap-4 scroll-mt-28">
+          <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+            {/* KPI 1: Open Deals */}
+            <SemanticCard accent="indigo" className="p-3 sm:p-4 flex flex-col justify-between">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="block text-[9px] sm:text-xs font-bold uppercase tracking-wider text-[var(--ink-secondary)] truncate">
+                    Open Deals
+                  </span>
+                  <div className="mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-[var(--ink-primary)] tabular-nums truncate">
+                    {formatShortCLP(pipelineMetrics.openVal)}
+                  </div>
+                </div>
+                <div className="hidden sm:flex w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-[#BFB2EA] items-center justify-center shrink-0">
+                  <Briefcase className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="mt-2.5 pt-2 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[9px] sm:text-xs">
+                <span className="font-bold text-indigo-700 dark:text-[#E4F497] tabular-nums">
+                  {pipelineMetrics.openDeals.length} deal{pipelineMetrics.openDeals.length === 1 ? '' : 's'}
+                </span>
+                <span className="text-[var(--ink-muted)] font-medium truncate tabular-nums">
+                  Prom. {formatShortCLP(pipelineMetrics.avgOpen)}
+                </span>
+              </div>
+            </SemanticCard>
+
+            {/* KPI 2: Leads Activos */}
+            <SemanticCard accent="sky" className="p-3 sm:p-4 flex flex-col justify-between">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="block text-[9px] sm:text-xs font-bold uppercase tracking-wider text-[var(--ink-secondary)] truncate">
+                    Leads Activos
+                  </span>
+                  <div className="mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-[var(--ink-primary)] tabular-nums truncate">
+                    {formatShortCLP(pipelineMetrics.leadVal)}
+                  </div>
+                </div>
+                <div className="hidden sm:flex w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-600 dark:text-sky-400 items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="mt-2.5 pt-2 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[9px] sm:text-xs">
+                <span className="font-bold text-sky-700 dark:text-sky-300 tabular-nums">
+                  {pipelineMetrics.leads.length} lead{pipelineMetrics.leads.length === 1 ? '' : 's'}
+                </span>
+                <span className="text-[var(--ink-muted)] font-medium truncate tabular-nums">
+                  Avance {pipelineMetrics.convEst}%
+                </span>
+              </div>
+            </SemanticCard>
+
+            {/* KPI 3: Revenue */}
+            <SemanticCard accent="emerald" className="p-3 sm:p-4 flex flex-col justify-between">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="block text-[9px] sm:text-xs font-bold uppercase tracking-wider text-[var(--ink-secondary)] truncate">
+                    Revenue Cerrado
+                  </span>
+                  <div className="mt-1 text-base sm:text-2xl font-extrabold tracking-tight text-[var(--ink-primary)] tabular-nums truncate">
+                    {formatShortCLP(pipelineMetrics.wonVal)}
+                  </div>
+                </div>
+                <div className="hidden sm:flex w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 items-center justify-center shrink-0">
+                  <TrendingUp className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="mt-2.5 pt-2 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[9px] sm:text-xs">
+                <span className="font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  {pipelineMetrics.conv2to3}% conv.
+                </span>
+                <span className="text-[var(--ink-muted)] font-medium truncate tabular-nums">
+                  {pipelineMetrics.wonDeals.length} cerrado{pipelineMetrics.wonDeals.length === 1 ? '' : 's'}
+                </span>
+              </div>
+            </SemanticCard>
+          </div>
+
+          {/* Pipeline Visual Orgánico */}
+          <div className="rounded-2xl bg-[#201C2D] dark:bg-[#141724] text-[#FAF9F5] p-4 sm:p-6 border border-[#201C2D]/15 dark:border-white/10 shadow-sm flex-1 flex flex-col justify-between relative overflow-hidden">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm sm:text-base font-bold text-white tracking-tight">
+                    Pipeline Comercial & Conversión
+                  </h2>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-[#E4F497]">
+                    Flujo Activo
+                  </span>
+                </div>
+                <p className="text-[11px] sm:text-xs text-white/65 mt-0.5">
+                  Conversión de valor ($) desde Leads hasta Cierre Ganado
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-[10px] sm:text-xs">
+                <span className="inline-flex items-center gap-1.5 text-white/85">
+                  <span className="w-2 h-2 rounded-full bg-[#E4F497]" /> Hot
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-white/85">
+                  <span className="w-2 h-2 rounded-full bg-[#BFB2EA]" /> Warm
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-white/85">
+                  <span className="w-2 h-2 rounded-full bg-[#645B84]" /> Exploración
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 mt-4 mb-2.5">
+              <div className="bg-white/[0.06] rounded-xl p-2.5 sm:p-3 border border-white/10 min-w-0">
+                <div className="text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider text-white/60 truncate">
+                  1. Leads Calificados
+                </div>
+                <div className="text-sm sm:text-lg font-extrabold text-white mt-0.5 truncate tabular-nums">
+                  {formatShortCLP(pipelineMetrics.stage1Total)}
+                </div>
+                <div className="text-[9px] sm:text-[11px] text-[#E4F497] font-medium mt-0.5 truncate">
+                  {filteredProyectos.length} oport.
+                </div>
+              </div>
+
+              <div className="bg-white/[0.06] rounded-xl p-2.5 sm:p-3 border border-white/10 min-w-0">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider text-white/60 truncate">
+                    2. Propuesta
+                  </span>
+                  <span className="text-[9px] sm:text-[10px] font-bold text-[#E4F497] bg-[#E4F497]/15 px-1.5 py-0.5 rounded tabular-nums">
+                    {pipelineMetrics.conv1to2}%
+                  </span>
+                </div>
+                <div className="text-sm sm:text-lg font-extrabold text-white mt-0.5 truncate tabular-nums">
+                  {formatShortCLP(pipelineMetrics.stage2Total)}
+                </div>
+                <div className="text-[9px] sm:text-[11px] text-[#BFB2EA] font-medium mt-0.5 truncate">
+                  Negociación & Ejecución
+                </div>
+              </div>
+
+              <div className="bg-white/[0.06] rounded-xl p-2.5 sm:p-3 border border-white/10 min-w-0">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider text-white/60 truncate">
+                    3. Cierre
+                  </span>
+                  <span className="text-[9px] sm:text-[10px] font-bold text-[#E4F497] bg-[#E4F497]/15 px-1.5 py-0.5 rounded tabular-nums">
+                    {pipelineMetrics.conv2to3}%
+                  </span>
+                </div>
+                <div className="text-sm sm:text-lg font-extrabold text-[#E4F497] mt-0.5 truncate tabular-nums">
+                  {formatShortCLP(pipelineMetrics.stage3Total)}
+                </div>
+                <div className="text-[9px] sm:text-[11px] text-white/75 font-medium mt-0.5 truncate">
+                  Ganado
+                </div>
+              </div>
+            </div>
+
+            <div className="relative w-full h-[180px] sm:h-[215px] mt-1 rounded-xl bg-white/[0.03] border border-white/10 overflow-hidden select-none">
+              <svg viewBox="0 0 800 220" preserveAspectRatio="none" className="w-full h-full block">
+                <defs>
+                  <linearGradient id="dashGradHot" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#E4F497" stopOpacity="0.92" />
+                    <stop offset="50%" stopColor="#D4EC6E" stopOpacity="0.95" />
+                    <stop offset="100%" stopColor="#E4F497" stopOpacity="1" />
+                  </linearGradient>
+                  <linearGradient id="dashGradWarm" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#BFB2EA" stopOpacity="0.88" />
+                    <stop offset="50%" stopColor="#A795E2" stopOpacity="0.90" />
+                    <stop offset="100%" stopColor="#BFB2EA" stopOpacity="0.95" />
+                  </linearGradient>
+                  <linearGradient id="dashGradCold" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#645B84" stopOpacity="0.85" />
+                    <stop offset="50%" stopColor="#51486E" stopOpacity="0.85" />
+                    <stop offset="100%" stopColor="#433B5C" stopOpacity="0.90" />
+                  </linearGradient>
+                </defs>
+                <line x1="270" y1="6" x2="270" y2="214" stroke="rgba(255,255,255,0.14)" strokeDasharray="4 4" strokeWidth="1" />
+                <line x1="540" y1="6" x2="540" y2="214" stroke="rgba(255,255,255,0.14)" strokeDasharray="4 4" strokeWidth="1" />
+                <path className="ribbon-path" fill="url(#dashGradCold)" d={pipelineMetrics.pathCold} />
+                <path className="ribbon-path" fill="url(#dashGradWarm)" d={pipelineMetrics.pathWarm} />
+                <path className="ribbon-path" fill="url(#dashGradHot)" d={pipelineMetrics.pathHot} />
+              </svg>
+
+              <div className="absolute inset-0 pointer-events-none">
+                <div
+                  style={{ top: pipelineMetrics.topB1Hot, transform: 'translateY(-50%)' }}
+                  className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[#201C2D]/95 text-[#E4F497] text-[9px] sm:text-[10px] font-bold border border-[#E4F497]/40 whitespace-nowrap tabular-nums"
+                >
+                  {pipelineMetrics.pctHot}% · {formatShortCLP(pipelineMetrics.hotVal)}
+                </div>
+                <div
+                  style={{ top: pipelineMetrics.topB1Warm, transform: 'translateY(-50%)' }}
+                  className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[#201C2D]/95 text-[#BFB2EA] text-[9px] sm:text-[10px] font-bold border border-[#BFB2EA]/40 whitespace-nowrap tabular-nums"
+                >
+                  {pipelineMetrics.pctWarm}% · {formatShortCLP(pipelineMetrics.warmVal)}
+                </div>
+                <div
+                  style={{ top: pipelineMetrics.topB1Cold, transform: 'translateY(-50%)' }}
+                  className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[#201C2D]/95 text-white/90 text-[9px] sm:text-[10px] font-bold border border-white/20 whitespace-nowrap tabular-nums"
+                >
+                  {pipelineMetrics.pctCold}% · {formatShortCLP(pipelineMetrics.coldVal)}
+                </div>
+
+                <div
+                  style={{ top: pipelineMetrics.topB2Hot, transform: 'translateY(-50%)' }}
+                  className="absolute left-[36%] px-2 py-0.5 rounded-full bg-[#201C2D]/95 text-[#E4F497] text-[9px] sm:text-[10px] font-bold border border-[#E4F497]/40 whitespace-nowrap tabular-nums"
+                >
+                  {pipelineMetrics.s2HotPct}% Hot
+                </div>
+                <div
+                  style={{ top: pipelineMetrics.topB2Warm, transform: 'translateY(-50%)' }}
+                  className="absolute left-[36%] px-2 py-0.5 rounded-full bg-[#201C2D]/95 text-[#BFB2EA] text-[9px] sm:text-[10px] font-bold border border-[#BFB2EA]/40 whitespace-nowrap tabular-nums"
+                >
+                  {pipelineMetrics.s2WarmPct}% Warm
+                </div>
+
+                <div
+                  style={{ top: pipelineMetrics.topB3Win, transform: 'translateY(-50%)' }}
+                  className="absolute right-2 sm:right-3 px-2.5 py-0.5 sm:py-1 rounded-full bg-[#E4F497] text-[#201C2D] text-[9px] sm:text-[10px] font-extrabold whitespace-nowrap tabular-nums"
+                >
+                  {formatShortCLP(pipelineMetrics.stage3Total)}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* RIGHT 4/12: FOLLOW UP */}
+        <aside id="dash-sec-followup" className="lg:col-span-4 scroll-mt-28 flex">
+          <SemanticCard accent="amber" className="p-4 sm:p-5 w-full flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
+                      Follow Up
+                    </h2>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E4F497] text-[#201C2D] tabular-nums">
+                      {followUpItems.length}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
+                    Próximos compromisos y contactos clave
+                  </p>
+                </div>
+
+                <div className="inline-flex p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+                  <button
+                    type="button"
+                    onClick={() => setFollowUpView('list')}
+                    title="Vista Lista"
+                    aria-label="Vista Lista"
+                    className={`p-1.5 rounded-lg transition cursor-pointer ${
+                      followUpView === 'list'
+                        ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)]'
+                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    <List className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFollowUpView('calendar')}
+                    title="Vista Calendario"
+                    aria-label="Vista Calendario"
+                    className={`p-1.5 rounded-lg transition cursor-pointer ${
+                      followUpView === 'calendar'
+                        ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)]'
+                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    <CalendarIcon className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-3.5 flex items-center gap-1.5 bg-[var(--bg-well)] p-1 rounded-xl border border-[var(--border-subtle)]">
+                <button
+                  type="button"
+                  onClick={() => setFollowUpHorizon(7)}
+                  className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                    followUpHorizon === 7
+                      ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs border border-[var(--border-subtle)]'
+                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  Esta semana (7d)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFollowUpHorizon(15)}
+                  className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                    followUpHorizon === 15
+                      ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs border border-[var(--border-subtle)]'
+                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  Próximos 15 días
+                </button>
+              </div>
+
+              {followUpView === 'list' ? (
+                <div className="mt-3.5 space-y-2 max-h-[380px] overflow-y-auto custom-scrollbar pr-1">
+                  {followUpItems.length === 0 ? (
+                    <div className="p-5 text-center rounded-xl bg-[var(--bg-well)] border border-dashed border-[var(--border-subtle)] text-xs text-[var(--ink-secondary)]">
+                      Sin seguimientos programados en este rango.
+                    </div>
+                  ) : (
+                    followUpItems.map((item) => {
+                      const ChannelIcon =
+                        item.channel === 'whatsapp'
+                          ? MessageCircle
+                          : item.channel === 'telefono'
+                          ? Phone
+                          : item.channel === 'reunion'
+                          ? Users
+                          : Mail;
+                      const iconTone =
+                        item.channel === 'whatsapp'
+                          ? 'emerald'
+                          : item.channel === 'telefono'
+                          ? 'sky'
+                          : item.channel === 'reunion'
+                          ? 'amber'
+                          : 'indigo';
+
+                      return (
+                        <div
+                          key={item.id}
+                          onClick={() => setDetailFollowUp(item)}
+                          className="p-3 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] transition flex items-start justify-between gap-2.5 cursor-pointer"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className={`text-[10px] font-bold tabular-nums ${
+                                  item.urgent
+                                    ? 'bg-[#E4F497] text-[#201C2D] px-2 py-0.5 rounded-md'
+                                    : 'text-[var(--ink-secondary)]'
+                                }`}
+                              >
+                                {item.dayLabel}
+                              </span>
+                              {item.urgent && (
+                                <span className="text-[9px] font-bold uppercase tracking-wider text-indigo-600 dark:text-[#BFB2EA]">
+                                  Prioritario
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs font-bold text-[var(--ink-primary)] mt-1 truncate">
+                              {item.cliente}
+                            </div>
+                            <p className="text-[11px] text-[var(--ink-secondary)] leading-snug mt-0.5 line-clamp-2">
+                              {item.motivo}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <IconActionBtn
+                              icon={ChannelIcon}
+                              tone={iconTone}
+                              title={
+                                item.channel === 'whatsapp'
+                                  ? 'Enviar WhatsApp'
+                                  : item.channel === 'mail'
+                                  ? 'Enviar Correo'
+                                  : 'Ver compromiso'
+                              }
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (item.channel === 'whatsapp') onOpenWhatsApp(item.cliente, item.proyecto);
+                                else if (item.channel === 'mail') onOpenEmail(item.cliente, item.proyecto);
+                                else setDetailFollowUp(item);
+                              }}
+                            />
+                            <IconActionBtn
+                              icon={Pencil}
+                              title="Editar seguimiento"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (item.rawHito) onEditHito(item.rawHito);
+                                else if (item.rawCom) onEditComunicacion(item.rawCom);
+                              }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              ) : (
+                <div className="mt-3.5 space-y-3">
+                  <div className="bg-[var(--bg-well)] rounded-xl p-3 border border-[var(--border-subtle)]">
+                    <div className="flex items-center justify-between mb-2">
+                      <button
+                        type="button"
+                        onClick={() => changeCalMonth(-1)}
+                        className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--ink-primary)] cursor-pointer"
+                        aria-label="Mes anterior"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <span className="text-xs font-bold uppercase tracking-wider text-[var(--ink-primary)]">
+                        {monthNames[calMonth]} {calYear}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => changeCalMonth(1)}
+                        className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--ink-primary)] cursor-pointer"
+                        aria-label="Mes siguiente"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-7 text-center text-[10px] font-bold text-[var(--ink-muted)] mb-1">
+                      <span>LUN</span><span>MAR</span><span>MIÉ</span><span>JUE</span><span>VIE</span><span>SÁB</span><span>DOM</span>
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-1 text-center">
+                      {Array.from({ length: startWeekday }).map((_, i) => (
+                        <div key={`empty-${i}`} className="h-7" />
+                      ))}
+                      {Array.from({ length: daysInMonth }).map((_, idx) => {
+                        const day = idx + 1;
+                        const mm = String(calMonth + 1).padStart(2, '0');
+                        const dd = String(day).padStart(2, '0');
+                        const dateStr = `${calYear}-${mm}-${dd}`;
+                        const isSelected = selectedCalDate === dateStr;
+                        const hasEvent = followUpDateSet.has(dateStr);
+                        return (
+                          <button
+                            key={dateStr}
+                            type="button"
+                            onClick={() => setSelectedCalDate(dateStr)}
+                            className={`relative h-7 rounded-lg text-[11px] font-semibold flex flex-col items-center justify-center transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)] font-bold'
+                                : 'text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]'
+                            }`}
+                          >
+                            <span>{day}</span>
+                            {hasEvent && (
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  isSelected ? 'bg-emerald-400' : 'bg-indigo-500 dark:bg-[#BFB2EA]'
+                                }`}
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5 text-xs">
+                      <span className="font-bold text-[var(--ink-primary)]">Agenda {selectedCalDate}</span>
+                      <span className="text-[11px] text-[var(--ink-secondary)]">
+                        {selectedDayEvents.length} eventos
+                      </span>
+                    </div>
+                    <div className="space-y-1.5 max-h-[155px] overflow-y-auto custom-scrollbar">
+                      {selectedDayEvents.length === 0 ? (
+                        <div className="p-3 rounded-xl bg-[var(--bg-well)] text-[11px] text-[var(--ink-muted)] text-center border border-[var(--border-subtle)]">
+                          Sin seguimientos este día.
+                        </div>
+                      ) : (
+                        selectedDayEvents.map((ev) => (
+                          <div
+                            key={ev.id}
+                            onClick={() => setDetailFollowUp(ev)}
+                            className="p-2.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--bg-elevated)]"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-[var(--ink-primary)] truncate">
+                                {ev.cliente}
+                              </div>
+                              <div className="text-[11px] text-[var(--ink-secondary)] truncate">{ev.motivo}</div>
+                            </div>
+                            <IconActionBtn
+                              icon={Pencil}
+                              title="Editar"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (ev.rawHito) onEditHito(ev.rawHito);
+                                else if (ev.rawCom) onEditComunicacion(ev.rawCom);
+                              }}
+                            />
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
+              <span>Agenda comercial sincronizada</span>
+              <IconActionBtn icon={Plus} tone="indigo" title="Agendar nuevo hito" onClick={onCreateHito} />
+            </div>
+          </SemanticCard>
+        </aside>
+      </div>
+
+      {/* SECTION 3 & 4: MIDDLE GRID (ACTIVITY + DETALLE DE VENTAS DONUT) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+        {/* SECTION 3: ACTIVITY */}
+        <section id="dash-sec-activity" className="lg:col-span-6 scroll-mt-28 flex">
+          <SemanticCard accent="sky" className="p-4 sm:p-6 w-full flex flex-col justify-between">
+            <div>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3.5">
+                <div>
+                  <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
+                    Activity · Última Semana
+                  </h2>
+                  <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
+                    Reuniones, envíos de propuestas y comunicaciones
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-indigo-700 dark:text-[#BFB2EA]">
+                    {activityStats.reunions} Reuniones
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sky-700 dark:text-sky-300">
+                    {activityStats.emails} Emails
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-emerald-700 dark:text-emerald-300">
+                    {activityStats.comms} Comms
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-2 max-h-[340px] overflow-y-auto custom-scrollbar pr-1">
+                {activityStats.items.length === 0 ? (
+                  <div className="p-5 text-center rounded-xl bg-[var(--bg-well)] border border-dashed border-[var(--border-subtle)] text-xs text-[var(--ink-secondary)]">
+                    No hay actividad registrada para este filtro.
+                  </div>
+                ) : (
+                  activityStats.items.map((act) => {
+                    const low = act.canal.toLowerCase();
+                    const Icon = low.includes('whatsapp')
+                      ? MessageCircle
+                      : low.includes('reuni') || low.includes('workshop')
+                      ? Users
+                      : low.includes('tel')
+                      ? Phone
+                      : String(act.resumen).startsWith('[Enviado]')
+                      ? Send
+                      : Mail;
+                    const iconCls = low.includes('whatsapp')
+                      ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                      : low.includes('reuni')
+                      ? 'text-violet-600 dark:text-[#BFB2EA] bg-violet-500/10 border-violet-500/20'
+                      : 'text-sky-600 dark:text-sky-400 bg-sky-500/10 border-sky-500/20';
+
+                    return (
+                      <div
+                        key={act.id}
+                        onClick={() => setDetailActivity(act)}
+                        className="p-3 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] transition flex items-start gap-2.5 cursor-pointer"
+                      >
+                        <div className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${iconCls}`}>
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-[var(--ink-primary)] truncate">
+                              {act.cliente}
+                            </span>
+                            <span className="text-[10px] font-mono text-[var(--ink-muted)] shrink-0">
+                              {act.fecha}
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-semibold text-[var(--ink-primary)]/90 mt-0.5 line-clamp-1">
+                            {act.resumen}
+                          </div>
+                          {act.proximaAccion && (
+                            <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5 line-clamp-1">
+                              Próx: {act.proximaAccion}
+                            </p>
+                          )}
+                        </div>
+                        <IconActionBtn
+                          icon={Pencil}
+                          title="Editar registro"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEditComunicacion(act);
+                          }}
+                        />
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
+              <span>Mostrando {activityStats.items.length} interacciones recientes</span>
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                Bitácora al día
+              </span>
+            </div>
+          </SemanticCard>
+        </section>
+
+        {/* SECTION 4: DETALLE DE VENTAS (DONUT + TABLA) */}
+        <section id="dash-sec-sales" className="lg:col-span-6 scroll-mt-28 flex">
+          <SemanticCard accent="indigo" className="p-4 sm:p-6 w-full flex flex-col justify-between">
+            <div>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4">
+                <div>
+                  <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
+                    Detalle de Ventas & Pipeline
+                  </h2>
+                  <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
+                    Participación porcentual (%) y monto ($) del total
+                  </p>
+                </div>
+
+                <div className="inline-flex p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] self-start sm:self-auto">
+                  {(
+                    [
+                      ['servicio', 'Por Servicio'],
+                      ['etapa', 'Por Etapa'],
+                      ['responsable', 'Por Responsable'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        setSalesDimension(key);
+                        setSelectedDonutIdx(null);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                        salesDimension === key
+                          ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)] shadow-xs'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                {/* Donut SVG */}
+                <div className="sm:col-span-5 flex flex-col items-center justify-center bg-[var(--bg-well)] rounded-2xl p-3.5 border border-[var(--border-subtle)]">
+                  <div className="relative w-36 h-36 sm:w-40 sm:h-40 flex items-center justify-center">
+                    <svg viewBox="0 0 160 160" className="w-full h-full -rotate-90 overflow-visible">
+                      <circle
+                        cx="80"
+                        cy="80"
+                        r={radius}
+                        fill="none"
+                        stroke="currentColor"
+                        className="text-stone-300/40 dark:text-white/10"
+                        strokeWidth="20"
+                      />
+                      {salesBreakdown.rows.map((item, idx) => {
+                        const fraction = salesBreakdown.totalAll > 0 ? item.amount / salesBreakdown.totalAll : 0;
+                        const dashLength = Math.max(2, fraction * circumference - 2.5);
+                        const dashOffset = -cumulativeFraction * circumference;
+                        cumulativeFraction += fraction;
+                        const isSelected = selectedDonutIdx === idx;
+                        const isDimmed = selectedDonutIdx !== null && !isSelected;
+
+                        return (
+                          <circle
+                            key={item.label}
+                            cx="80"
+                            cy="80"
+                            r={radius}
+                            fill="none"
+                            stroke={item.color}
+                            strokeWidth={isSelected ? 24 : 20}
+                            strokeDasharray={`${dashLength} ${circumference}`}
+                            strokeDashoffset={dashOffset}
+                            opacity={isDimmed ? 0.35 : 1}
+                            className="donut-segment"
+                            onClick={() => setSelectedDonutIdx(isSelected ? null : idx)}
+                          >
+                            <title>
+                              {item.label}: {formatCLP(item.amount)} ({item.pct}%)
+                            </title>
+                          </circle>
+                        );
+                      })}
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3 pointer-events-none">
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--ink-secondary)] truncate max-w-[88px]">
+                        {selectedDonutRow ? selectedDonutRow.label : 'Total Cartera'}
+                      </span>
+                      <span className="text-sm sm:text-base font-extrabold text-[var(--ink-primary)] leading-tight mt-0.5 tabular-nums">
+                        {formatShortCLP(selectedDonutRow ? selectedDonutRow.amount : salesBreakdown.totalAll)}
+                      </span>
+                      <span className="text-[10px] font-bold text-indigo-600 dark:text-[#BFB2EA] mt-0.5 tabular-nums">
+                        {selectedDonutRow ? `${selectedDonutRow.pct}% del total` : '100%'}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="text-[10px] text-[var(--ink-muted)] mt-2 text-center">
+                    Toca un segmento o fila para destacar
+                  </span>
+                </div>
+
+                {/* Table */}
+                <div className="sm:col-span-7 bg-[var(--bg-well)] rounded-2xl border border-[var(--border-subtle)] overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                          <th className="py-2 px-3">
+                            {salesDimension === 'servicio'
+                              ? 'Servicio'
+                              : salesDimension === 'etapa'
+                              ? 'Etapa'
+                              : 'Responsable'}
+                          </th>
+                          <th className="py-2 px-2 text-center">Proy.</th>
+                          <th className="py-2 px-2 text-right">Monto</th>
+                          <th className="py-2 px-3 text-right">%</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)] text-xs">
+                        {salesBreakdown.rows.map((item, idx) => {
+                          const isSelected = selectedDonutIdx === idx;
+                          return (
+                            <tr
+                              key={item.label}
+                              onClick={() => setSelectedDonutIdx(isSelected ? null : idx)}
+                              className={`cursor-pointer transition ${
+                                isSelected
+                                  ? 'bg-[#E4F497]/30 dark:bg-[#E4F497]/15 font-bold'
+                                  : 'hover:bg-[var(--bg-elevated)]'
+                              }`}
+                            >
+                              <td className="py-2.5 px-3">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                                    style={{ backgroundColor: item.color }}
+                                  />
+                                  <span className="text-[11px] font-semibold text-[var(--ink-primary)] truncate max-w-[130px]" title={item.label}>
+                                    {item.label}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2 text-center text-[11px] text-[var(--ink-secondary)] tabular-nums">
+                                {item.count}
+                              </td>
+                              <td className="py-2.5 px-2 text-right text-[11px] font-extrabold text-[var(--ink-primary)] whitespace-nowrap tabular-nums">
+                                {formatShortCLP(item.amount)}
+                              </td>
+                              <td className="py-2.5 px-3 text-right">
+                                <span className="inline-block text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-[var(--bg-surface)] text-[var(--ink-primary)] border border-[var(--border-subtle)] tabular-nums">
+                                  {item.pct}%
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs">
+              <span className="text-[var(--ink-secondary)] text-[11px]">Total cartera filtrada (Deals + Cerrado):</span>
+              <span className="font-extrabold text-[var(--ink-primary)] tabular-nums">
+                {formatCLP(salesBreakdown.totalAll)}
+              </span>
+            </div>
+          </SemanticCard>
+        </section>
+      </div>
+
+      {/* SECTION 5 & 6: BOTTOM GRID (ENGAGEMENT + AVANCE DE PROYECTOS) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+        {/* SECTION 5: ENGAGEMENT */}
+        <section id="dash-sec-engagement" className="lg:col-span-6 scroll-mt-28 flex">
+          <SemanticCard
+            accent={engagementStats.maxDays > 6 ? 'amber' : 'emerald'}
+            className="p-4 sm:p-6 w-full flex flex-col justify-between"
+          >
+            <div>
+              <div className="flex items-start justify-between gap-2 mb-3.5">
+                <div>
+                  <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
+                    Engagement & Salud de Contacto
+                  </h2>
+                  <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
+                    Días sin contacto y frecuencia de interacciones por canal
+                  </p>
+                </div>
+                <StatusDotBadge
+                  label={engagementStats.maxDays > 6 ? 'Atención Canal' : 'Salud Óptima'}
+                  tone={engagementStats.maxDays > 6 ? 'amber' : 'emerald'}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="bg-[var(--bg-well)] rounded-xl p-3.5 border border-[var(--border-subtle)]">
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-xs font-bold text-[var(--ink-primary)]">Días sin contacto</span>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                      Recencia
+                    </span>
+                  </div>
+                  <div className="space-y-2.5">
+                    {engagementStats.channels.map((ch) => {
+                      const Icon = ch.icon;
+                      const isAlert = ch.stats.daysSince > 6;
+                      return (
+                        <div key={ch.key} className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="w-7 h-7 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--ink-primary)]">
+                              <Icon className="w-3.5 h-3.5" />
+                            </span>
+                            <span className="text-xs font-semibold text-[var(--ink-primary)]">{ch.name}</span>
+                          </div>
+                          <span
+                            className={`text-xs font-extrabold px-2.5 py-0.5 rounded-lg border tabular-nums ${
+                              isAlert
+                                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                                : 'bg-[var(--bg-surface)] text-[var(--ink-primary)] border-[var(--border-subtle)]'
+                            }`}
+                          >
+                            {ch.stats.daysSince} {ch.stats.daysSince === 1 ? 'día' : 'días'}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="bg-[var(--bg-well)] rounded-xl p-3.5 border border-[var(--border-subtle)] flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="text-xs font-bold text-[var(--ink-primary)]">Contactos realizados</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-[#BFB2EA] tabular-nums">
+                        {engagementStats.total} contactos
+                      </span>
+                    </div>
+                    <div className="space-y-2.5">
+                      {engagementStats.channels.map((ch) => {
+                        const Icon = ch.icon;
+                        const wPct = Math.max(10, Math.round((ch.stats.count / engagementStats.maxCount) * 100));
+                        return (
+                          <div key={ch.key}>
+                            <div className="flex items-center justify-between text-xs mb-1">
+                              <span className="font-semibold text-[var(--ink-primary)] flex items-center gap-1.5">
+                                <Icon className="w-3.5 h-3.5 text-[var(--ink-secondary)]" />
+                                {ch.name}
+                              </span>
+                              <span className="font-extrabold text-[var(--ink-primary)] tabular-nums">
+                                {ch.stats.count}
+                              </span>
+                            </div>
+                            <div className="w-full h-2 rounded-full bg-[var(--bg-surface)] overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-500 ${ch.barCls}`}
+                                style={{ width: `${wPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="mt-3 pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
+                    <span>Canal predominante:</span>
+                    <span className="font-bold text-[var(--ink-primary)]">
+                      {engagementStats.topCh.name} ({engagementStats.topCh.stats.count})
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
+              <span>Alerta: &gt; 6 días sin toque</span>
+              <span className="font-semibold text-[var(--ink-primary)]">
+                Último contacto hace {engagementStats.minDays}{' '}
+                {engagementStats.minDays === 1 ? 'día' : 'días'}
+              </span>
+            </div>
+          </SemanticCard>
+        </section>
+
+        {/* SECTION 6: AVANCE DE PROYECTOS & FRAMEWORK OUTSIDE CO. */}
+        <section id="dash-sec-progress" className="lg:col-span-6 scroll-mt-28 flex">
+          <SemanticCard accent="emerald" className="p-4 sm:p-6 w-full flex flex-col justify-between">
+            <div>
+              <div className="flex items-start justify-between gap-2 mb-3.5">
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
+                    Avance de Proyectos & Framework
+                  </h2>
+                  <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5 truncate">
+                    {filteredProyectos.length === 1 && frameworkProgress.focusProyecto
+                      ? `${frameworkProgress.focusProyecto.cliente} — ${frameworkProgress.focusProyecto.iniciativa}`
+                      : `Promedio ponderado de ${filteredProyectos.length} iniciativas en cartera`}
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <span className="text-xl sm:text-2xl font-extrabold text-[var(--ink-primary)] tabular-nums">
+                    {frameworkProgress.avgPercent}%
+                  </span>
+                  <span className="block text-[9px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                    Avance Global
+                  </span>
+                </div>
+              </div>
+
+              {frameworkProgress.focusProyecto && (
+                <div className="bg-[var(--bg-well)] rounded-xl p-3 border border-[var(--border-subtle)] mb-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-7 h-7 rounded-full bg-[#201C2D] text-[#E4F497] flex items-center justify-center shrink-0">
+                        <Flag className="w-3.5 h-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                          Iniciativa foco · {frameworkProgress.focusProyecto.cliente}
+                        </span>
+                        <div className="text-xs sm:text-sm font-bold text-[var(--ink-primary)] truncate">
+                          {frameworkProgress.focusProyecto.hitoFacturacion ||
+                            frameworkProgress.focusProyecto.iniciativa}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-[#BFB2EA] tabular-nums">
+                        {frameworkProgress.focusProyecto.fechaEntrega || 'Sin fecha'}
+                      </span>
+                      <IconActionBtn
+                        icon={Pencil}
+                        title="Editar proyecto foco"
+                        onClick={() => onEditProyecto(frameworkProgress.focusProyecto!.id)}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 5-stage Outside Framework Tracker */}
+              <div className="relative pt-1 pb-2">
+                <div className="relative h-10 sm:h-11 rounded-full bg-[var(--bg-well)] border border-[var(--border-subtle)] p-1.5 flex items-center justify-between overflow-hidden">
+                  <div
+                    className="absolute left-1.5 top-1.5 bottom-1.5 rounded-full bg-gradient-to-r from-[#201C2D] via-[#4C426B] to-[#9BB528] transition-all duration-500"
+                    style={{ width: `${frameworkProgress.fillWidth}%` }}
+                  />
+                  <div className="relative z-10 w-full flex items-center justify-between px-0.5">
+                    {OUTSIDE_STAGES.map((st) => {
+                      const isDone = st.num < frameworkProgress.activeStageNum;
+                      const isCurrent = st.num === frameworkProgress.activeStageNum;
+                      if (isDone) {
+                        return (
+                          <div
+                            key={st.num}
+                            title={`${st.short} (${st.full})`}
+                            className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white text-[#201C2D] flex items-center justify-center shadow-xs font-extrabold text-xs"
+                          >
+                            <Check className="w-3.5 h-3.5 stroke-[3]" />
+                          </div>
+                        );
+                      }
+                      if (isCurrent) {
+                        return (
+                          <div
+                            key={st.num}
+                            title={`Etapa actual: ${st.short}`}
+                            className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#E4F497] text-[#201C2D] ring-4 ring-[#201C2D]/20 flex items-center justify-center shadow-md font-extrabold text-xs"
+                          >
+                            {st.num}
+                          </div>
+                        );
+                      }
+                      return (
+                        <div
+                          key={st.num}
+                          title={`${st.short} (${st.full})`}
+                          className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[var(--bg-surface)] text-[var(--ink-muted)] border border-[var(--border-subtle)] flex items-center justify-center font-bold text-xs"
+                        >
+                          {st.num}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-5 gap-1 mt-2 text-center">
+                  {OUTSIDE_STAGES.map((st) => {
+                    const isCurrent = st.num === frameworkProgress.activeStageNum;
+                    const isDone = st.num < frameworkProgress.activeStageNum;
+                    return (
+                      <div key={st.num} className="flex flex-col items-center">
+                        <span
+                          className={`text-[10px] sm:text-[11px] ${
+                            isCurrent
+                              ? 'font-extrabold text-[var(--ink-primary)]'
+                              : isDone
+                              ? 'font-bold text-[var(--ink-primary)]/80'
+                              : 'font-medium text-[var(--ink-muted)]'
+                          }`}
+                        >
+                          {st.num}. {st.short}
+                        </span>
+                        <span className="text-[9px] text-[var(--ink-muted)] hidden sm:block">
+                          {st.full}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-2 text-[var(--ink-primary)] min-w-0">
+                <span className="w-5 h-5 rounded-full bg-[#E4F497] flex items-center justify-center shrink-0 text-[#201C2D]">
+                  <ArrowRight className="w-3 h-3" />
+                </span>
+                <span className="font-medium truncate">
+                  {frameworkProgress.focusProyecto?.proximoPaso || 'Sin próximo paso registrado'}
+                </span>
+              </div>
+              <span className="font-bold text-[var(--ink-secondary)] shrink-0 tabular-nums">
+                {frameworkProgress.activeStageNum} / 5 etapas
+              </span>
+            </div>
+          </SemanticCard>
+        </section>
+      </div>
+
+      {/* FLOATING SECTION NAVIGATOR (1/6) */}
+      <div
+        aria-label="Navegación rápida entre secciones"
+        className="fixed bottom-4 right-3 sm:bottom-6 sm:right-6 z-40 flex flex-col items-center gap-1.5 bg-[#201C2D]/95 backdrop-blur-md text-white p-1.5 rounded-2xl shadow-lg border border-white/15"
+      >
+        <button
+          type="button"
+          onClick={() => navigateSection(-1)}
+          disabled={activeSectionIdx <= 0}
+          className="w-9 h-9 rounded-xl bg-white/10 hover:bg-[#E4F497] hover:text-[#201C2D] disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition cursor-pointer"
+          title="Subir a la sección anterior"
+          aria-label="Sección anterior"
+        >
+          <ChevronUp className="w-4 h-4" />
+        </button>
+        <div className="px-1 py-0.5 text-center leading-none">
+          <span className="text-[10px] font-extrabold tracking-tight text-[#E4F497] tabular-nums">
+            {activeSectionIdx + 1}/{sectionIds.length}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => navigateSection(1)}
+          disabled={activeSectionIdx >= sectionIds.length - 1}
+          className="w-9 h-9 rounded-xl bg-white/10 hover:bg-[#E4F497] hover:text-[#201C2D] disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center transition cursor-pointer"
+          title="Avanzar a la siguiente sección"
+          aria-label="Siguiente sección"
+        >
+          <ChevronDown className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* FOLLOW UP DETAIL MODAL (WITH EDIT BUTTON) */}
+      <ModalShell
+        open={Boolean(detailFollowUp)}
+        onClose={() => setDetailFollowUp(null)}
+        title={detailFollowUp?.motivo || 'Detalle Seguimiento'}
+        subtitle={detailFollowUp ? `${detailFollowUp.cliente} · ${detailFollowUp.dayLabel || detailFollowUp.date}` : ''}
+      >
+        {detailFollowUp && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+              <div>
+                <span className="text-[var(--ink-muted)] block">Cliente</span>
+                <span className="font-bold text-[var(--ink-primary)]">{detailFollowUp.cliente}</span>
+              </div>
+              <div>
+                <span className="text-[var(--ink-muted)] block">Fecha Compromiso</span>
+                <span className="font-mono font-bold text-[var(--ink-primary)]">{detailFollowUp.date}</span>
+              </div>
+            </div>
+            <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
+              <div className="flex items-center gap-2">
+                <IconActionBtn
+                  icon={Mail}
+                  tone="indigo"
+                  title="Enviar Correo"
+                  onClick={() => {
+                    onOpenEmail(detailFollowUp.cliente, detailFollowUp.proyecto);
+                    setDetailFollowUp(null);
+                  }}
+                />
+                <IconActionBtn
+                  icon={MessageCircle}
+                  tone="emerald"
+                  title="Enviar WhatsApp"
+                  onClick={() => {
+                    onOpenWhatsApp(detailFollowUp.cliente, detailFollowUp.proyecto);
+                    setDetailFollowUp(null);
+                  }}
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fu = detailFollowUp;
+                    setDetailFollowUp(null);
+                    if (fu.rawHito) onEditHito(fu.rawHito);
+                    else if (fu.rawCom) onEditComunicacion(fu.rawCom);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Editar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDetailFollowUp(null)}
+                  className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] font-semibold cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </ModalShell>
+
+      {/* ACTIVITY DETAIL MODAL (WITH EDIT BUTTON) */}
+      <ModalShell
+        open={Boolean(detailActivity)}
+        onClose={() => setDetailActivity(null)}
+        title={detailActivity ? `${detailActivity.cliente} · ${detailActivity.canal}` : ''}
+        subtitle={detailActivity ? `${detailActivity.id} · ${detailActivity.fecha}` : ''}
+      >
+        {detailActivity && (
+          <div className="space-y-4 text-xs">
+            <div className="p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-2">
+              <div className="text-[11px] font-bold uppercase text-[var(--ink-muted)]">Resumen Ejecutivo</div>
+              <p className="text-[var(--ink-primary)] leading-relaxed">{detailActivity.resumen}</p>
+            </div>
+            {detailActivity.acuerdos && (
+              <div className="p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-1">
+                <div className="text-[11px] font-bold uppercase text-[var(--ink-muted)]">Acuerdos / Compromisos</div>
+                <p className="text-[var(--ink-secondary)]">{detailActivity.acuerdos}</p>
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+              <button
+                type="button"
+                onClick={() => {
+                  const act = detailActivity;
+                  setDetailActivity(null);
+                  onEditComunicacion(act);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Editar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDetailActivity(null)}
+                className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] font-semibold cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalShell>
+    </div>
+  );
+};
