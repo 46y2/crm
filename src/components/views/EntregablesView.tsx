@@ -16,8 +16,15 @@ import {
 } from 'react-bootstrap-icons';
 import { AppData, DriveItemFile, DriveItemFolder, Entregable, GlobalFilters } from '../../types';
 import {
+  buildClienteSelectOptions,
+  buildProyectoSelectOptions,
+  DEFAULT_CATALOG_FALLBACKS,
+  extractProjectKey,
   fetchDriveListing,
+  formatDateDisplay,
+  matchOptionByNormalized,
   matchesCommonFilters,
+  mergeSelectOptions,
   sanitizeHttpsUrl,
   toDrivePreviewUrl,
 } from '../../services/api';
@@ -55,15 +62,8 @@ interface EntregablesViewProps {
   onDeleteEntregable: (id: string) => Promise<void>;
 }
 
-const ESTADOS = ['', 'Aprobado', 'Enviado a Cliente', 'Revisión Interna', 'Borrador'];
-const CATEGORIAS = [
-  'Entregable Final',
-  'Benchmark Report',
-  'Propuesta Comercial',
-  'Modelo Financiero',
-  'Minuta / Acta',
-  'Insumo Cliente',
-];
+const ESTADOS = DEFAULT_CATALOG_FALLBACKS.estadosDoc;
+const CATEGORIAS = DEFAULT_CATALOG_FALLBACKS.categoriasDoc;
 
 export const EntregablesView: React.FC<EntregablesViewProps> = ({
   data,
@@ -129,6 +129,48 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     }
   }, [externalViewerDoc]);
 
+  const createCategoriaOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.categoriasDoc, CATEGORIAS),
+    [data.sheetOptions?.categoriasDoc]
+  );
+
+  const createEstadoOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.estadosDoc, ESTADOS),
+    [data.sheetOptions?.estadosDoc]
+  );
+
+  const editCategoriaOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.categoriasDoc, CATEGORIAS, editForm.categoria, true),
+    [data.sheetOptions?.categoriasDoc, editForm.categoria]
+  );
+
+  const editEstadoOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.estadosDoc, ESTADOS, editForm.estado, true),
+    [data.sheetOptions?.estadosDoc, editForm.estado]
+  );
+
+  const filterEstadoTabs = useMemo(() => ['', ...createEstadoOptions], [createEstadoOptions]);
+
+  const createClienteOptions = useMemo(
+    () => buildClienteSelectOptions(data, createForm.cliente, false),
+    [data, createForm.cliente]
+  );
+
+  const createProyectoOptions = useMemo(
+    () => buildProyectoSelectOptions(data, createForm.cliente, createForm.proyecto, false),
+    [data, createForm.cliente, createForm.proyecto]
+  );
+
+  const editClienteOptions = useMemo(
+    () => buildClienteSelectOptions(data, editForm.cliente, true),
+    [data, editForm.cliente]
+  );
+
+  const editProyectoOptions = useMemo(
+    () => buildProyectoSelectOptions(data, editForm.cliente, editForm.proyecto, true),
+    [data, editForm.cliente, editForm.proyecto]
+  );
+
   const baseList = useMemo(
     () =>
       data.entregables.filter((d) =>
@@ -149,13 +191,24 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
 
   const openCreateModal = () => {
     setFormError('');
+    const defaultEstado =
+      createEstadoOptions.find((st) => st.toLowerCase() === 'borrador') ||
+      createEstadoOptions[0] ||
+      'Borrador';
+    const matchedProy = filters.proyecto
+      ? data.proyectos.find(
+          (p) =>
+            p.id.toLowerCase() === filters.proyecto.toLowerCase() ||
+            p.iniciativa.toLowerCase() === filters.proyecto.toLowerCase()
+        )
+      : null;
     setCreateForm({
-      cliente: filters.cliente || '',
-      proyecto: filters.proyecto || '',
-      categoria: 'Entregable Final',
+      cliente: filters.cliente || matchedProy?.cliente || '',
+      proyecto: matchedProy ? matchedProy.id : filters.proyecto || '',
+      categoria: createCategoriaOptions[0] || 'Entregable Final',
       titulo: '',
       version: 'v1.0',
-      estadoDoc: 'Borrador',
+      estadoDoc: defaultEstado,
       driveUrl: '',
       notas: '',
       fileName: '',
@@ -169,12 +222,22 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
   const openEditModal = (doc: Entregable) => {
     setFormError('');
     setEditDoc(doc);
+    const catOpts = mergeSelectOptions(data.sheetOptions?.categoriasDoc, CATEGORIAS, doc.categoria, true);
+    const estOpts = mergeSelectOptions(data.sheetOptions?.estadosDoc, ESTADOS, doc.estado, true);
+    const rawProyKey = extractProjectKey(doc.proyecto || '').toLowerCase();
+    const matchedProy = rawProyKey
+      ? data.proyectos.find(
+          (p) =>
+            p.id.toLowerCase() === rawProyKey ||
+            p.iniciativa.toLowerCase() === (doc.proyecto || '').trim().toLowerCase()
+        )
+      : null;
     setEditForm({
       cliente: doc.cliente,
-      proyecto: doc.proyecto,
-      categoria: doc.categoria,
+      proyecto: matchedProy ? matchedProy.id : doc.proyecto || '',
+      categoria: matchOptionByNormalized(catOpts, doc.categoria),
       version: doc.version,
-      estado: doc.estado,
+      estado: matchOptionByNormalized(estOpts, doc.estado),
       titulo: doc.titulo,
       driveUrl: doc.driveUrl,
       notas: doc.notas,
@@ -310,7 +373,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       {/* Toolbar */}
       <SemanticCard accent="amber" className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {ESTADOS.map((st) => {
+          {filterEstadoTabs.map((st) => {
             const count = st
               ? baseList.filter((x) => x.estado.toLowerCase() === st.toLowerCase()).length
               : baseList.length;
@@ -379,7 +442,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                 className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2"
                 onClick={(e) => e.stopPropagation()}
               >
-                <span className="font-mono text-[11px] text-[var(--ink-muted)]">{d.fecha}</span>
+                <span className="font-mono text-[11px] text-[var(--ink-muted)]">{formatDateDisplay(d.fecha)}</span>
                 <div className="flex items-center gap-1">
                   <IconActionBtn icon={Pencil} title="Editar entregable" onClick={() => openEditModal(d)} />
                   {d.driveUrl && (
@@ -470,29 +533,46 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Cliente</label>
-              <input
-                type="text"
+              <select
                 required
-                list="docClientesList"
                 value={createForm.cliente}
-                onChange={(e) => setCreateForm((f) => ({ ...f, cliente: e.target.value }))}
+                onChange={(e) => {
+                  const nextCli = e.target.value;
+                  setCreateForm((f) => {
+                    const belongs = data.proyectos.some(
+                      (p) =>
+                        p.id === f.proyecto &&
+                        p.cliente.trim().toLowerCase() === nextCli.trim().toLowerCase()
+                    );
+                    return { ...f, cliente: nextCli, proyecto: belongs ? f.proyecto : '' };
+                  });
+                }}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-              />
-              <datalist id="docClientesList">
-                {data.clientes.map((c) => (
-                  <option key={c.id} value={c.empresa} />
+              >
+                <option value="" disabled>
+                  Selecciona un cliente...
+                </option>
+                {createClienteOptions.map((empresa) => (
+                  <option key={empresa} value={empresa}>
+                    {empresa}
+                  </option>
                 ))}
-              </datalist>
+              </select>
             </div>
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Proyecto</label>
-              <input
-                type="text"
+              <select
                 value={createForm.proyecto}
                 onChange={(e) => setCreateForm((f) => ({ ...f, proyecto: e.target.value }))}
-                placeholder="PRJ-001"
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-              />
+              >
+                <option value="">— Sin proyecto específico —</option>
+                {createProyectoOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -515,7 +595,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                 onChange={(e) => setCreateForm((f) => ({ ...f, categoria: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                {CATEGORIAS.map((c) => (
+                {createCategoriaOptions.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -538,7 +618,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                 onChange={(e) => setCreateForm((f) => ({ ...f, estadoDoc: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                {ESTADOS.filter(Boolean).map((st) => (
+                {createEstadoOptions.map((st) => (
                   <option key={st} value={st}>
                     {st}
                   </option>
@@ -606,22 +686,46 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Cliente</label>
-              <input
-                type="text"
+              <select
                 required
                 value={editForm.cliente}
-                onChange={(e) => setEditForm((f) => ({ ...f, cliente: e.target.value }))}
+                onChange={(e) => {
+                  const nextCli = e.target.value;
+                  setEditForm((f) => {
+                    const belongs = data.proyectos.some(
+                      (p) =>
+                        p.id === f.proyecto &&
+                        p.cliente.trim().toLowerCase() === nextCli.trim().toLowerCase()
+                    );
+                    return { ...f, cliente: nextCli, proyecto: belongs ? f.proyecto : '' };
+                  });
+                }}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-              />
+              >
+                <option value="" disabled>
+                  Selecciona un cliente...
+                </option>
+                {editClienteOptions.map((empresa) => (
+                  <option key={empresa} value={empresa}>
+                    {empresa}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Proyecto</label>
-              <input
-                type="text"
+              <select
                 value={editForm.proyecto}
                 onChange={(e) => setEditForm((f) => ({ ...f, proyecto: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-              />
+              >
+                <option value="">— Sin proyecto específico —</option>
+                {editProyectoOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -644,7 +748,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                 onChange={(e) => setEditForm((f) => ({ ...f, categoria: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                {CATEGORIAS.map((c) => (
+                {editCategoriaOptions.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -667,7 +771,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                 onChange={(e) => setEditForm((f) => ({ ...f, estado: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                {ESTADOS.filter(Boolean).map((st) => (
+                {editEstadoOptions.map((st) => (
                   <option key={st} value={st}>
                     {st}
                   </option>
@@ -761,7 +865,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                 <StatusDotBadge label={viewerDoc.estado} />
                 <span className="text-[var(--ink-secondary)]">{viewerDoc.categoria}</span>
               </div>
-              <span className="font-mono text-[var(--ink-muted)]">{viewerDoc.fecha}</span>
+              <span className="font-mono text-[var(--ink-muted)]">{formatDateDisplay(viewerDoc.fecha)}</span>
             </div>
 
             {viewerDoc.localPreviewUrl ? (
@@ -929,7 +1033,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                       <span className="font-medium truncate">{file.name}</span>
                     </span>
                     <span className="text-[10px] font-mono text-[var(--ink-muted)] shrink-0">
-                      {file.updatedAt}
+                      {formatDateDisplay(file.updatedAt)}
                     </span>
                   </button>
                 ))}

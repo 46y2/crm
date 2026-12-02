@@ -246,7 +246,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 pt-6 sm:pt-10 pb-8 overflow-y-auto"
       onMouseDown={(e) => {
         mouseDownBackdropRef.current = e.target === e.currentTarget;
       }}
@@ -259,7 +259,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`w-full ${maxWidthClass} rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] p-5 sm:p-6 shadow-2xl my-auto space-y-4 text-[var(--ink-primary)]`}
+        className={`w-full ${maxWidthClass} rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] p-5 sm:p-6 shadow-2xl space-y-4 text-[var(--ink-primary)]`}
       >
         <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-3.5">
           <div className="min-w-0">

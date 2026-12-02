@@ -56,6 +56,7 @@ interface LayoutShellProps {
   isSyncing: boolean;
   onSync: () => void;
   onOpenConfig: () => void;
+  onOpenVariables: () => void;
   onOpenLogin: () => void;
   onOpenEditProfile: () => void;
   onOpenChangePassword: () => void;
@@ -142,6 +143,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   isSyncing,
   onSync,
   onOpenConfig,
+  onOpenVariables,
   onOpenLogin,
   onOpenEditProfile,
   onOpenChangePassword,
@@ -374,6 +376,26 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               }`}
             >
               {theme === 'dark' ? 'Modo Papel Claro' : 'Modo Oscuro'}
+            </span>
+          </button>
+
+          {/* Catalog & Variables Config */}
+          <button
+            type="button"
+            onClick={() => {
+              onOpenVariables();
+              if (isMobile) setMobileMenuOpen(false);
+            }}
+            title="Configuración de Variables & Catálogo"
+            className="w-full flex items-center px-[21px] py-2 rounded-xl bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer overflow-hidden"
+          >
+            <SlidersHorizontal className="w-4 h-4 shrink-0 text-indigo-500 dark:text-[#BFB2EA]" />
+            <span
+              className={`whitespace-nowrap overflow-hidden transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                collapsed ? 'max-w-0 opacity-0 ml-0' : 'max-w-[175px] opacity-100 ml-2.5'
+              }`}
+            >
+              Variables &amp; Catálogo
             </span>
           </button>
 

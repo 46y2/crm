@@ -153,12 +153,32 @@ export interface MovimientoTesoreria {
   attachment: TreasuryAttachment | null;
 }
 
+export interface CatalogColumn {
+  colIndex: number;
+  colLetter: string;
+  header: string;
+  key?: string;
+  values: string[];
+}
+
 export interface SheetOptions {
   responsables?: string[];
   estados?: string[];
   etapas?: string[];
   prioridades?: string[];
   lineas?: string[];
+  tiposEvento?: string[];
+  canales?: string[];
+  categoriasDoc?: string[];
+  estadosDoc?: string[];
+  estadosHito?: string[];
+  estadosCobranza?: string[];
+  tiposDocumento?: string[];
+  tiposPago?: string[];
+  bancos?: string[];
+  tiposRelacion?: string[];
+  estadosCuenta?: string[];
+  ubicaciones?: string[];
 }
 
 export interface AppData {
@@ -170,6 +190,7 @@ export interface AppData {
   calendario: Hito[];
   tesoreria: MovimientoTesoreria[];
   sheetOptions?: SheetOptions;
+  catalogColumns?: CatalogColumn[];
 }
 
 export interface AuthUser {

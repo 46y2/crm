@@ -11,11 +11,14 @@ import {
   Eye,
   ArrowRepeat as Loader2,
   Trash as Trash2,
+  Sliders,
 } from 'react-bootstrap-icons';
 import { AppData, Entregable, GlobalFilters, Proyecto } from '../../types';
 import {
   buildResponsableOptions,
+  DEFAULT_CATALOG_FALLBACKS,
   formatCLP,
+  formatDateDisplay,
   formatShortCLP,
   matchOptionByNormalized,
   matchesCommonFilters,
@@ -41,31 +44,13 @@ interface ProyectosViewProps {
   onOpenEmail: (cliente?: string, proyectoId?: string) => void;
   onOpenWhatsApp: (cliente?: string, proyectoId?: string) => void;
   onViewEntregable: (doc: Entregable) => void;
+  onOpenVariables?: () => void;
 }
 
-const ETAPAS = [
-  'Etapa 1: Conocer (Know / Diagnóstico)',
-  'Etapa 2: Diseñar (Design / Solución)',
-  'Etapa 3: Activar (Activate / Implementación)',
-  'Etapa 4: Operate (Optimización)',
-  'Etapa 5: Medir (Measure / Cierre)',
-];
-
-const ESTADOS = [
-  'Lead / Descubrimiento',
-  'Propuesta Enviada',
-  'En Negociación',
-  'En Ejecución',
-  'En Revisión',
-  'Cerrado',
-];
-
-const LINEAS = [
-  '01 · Loyalty & Benefits',
-  '02 · Subscription & Retention',
-  '03 · Margin & Pricing Architecture',
-  '04 · Customer Strategy & CX',
-];
+const ETAPAS = DEFAULT_CATALOG_FALLBACKS.etapas;
+const ESTADOS = DEFAULT_CATALOG_FALLBACKS.estados;
+const LINEAS = DEFAULT_CATALOG_FALLBACKS.lineas;
+const PRIORIDADES = DEFAULT_CATALOG_FALLBACKS.prioridades;
 
 export const ProyectosView: React.FC<ProyectosViewProps> = ({
   data,
@@ -78,6 +63,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   onOpenEmail,
   onOpenWhatsApp,
   onViewEntregable,
+  onOpenVariables,
 }) => {
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
   const [createOpen, setCreateOpen] = useState(false);
@@ -111,36 +97,80 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   // Edit drawer local draft synced via key on form
   const [editDraft, setEditDraft] = useState<Partial<Proyecto>>({});
 
-  const responsableOptions = useMemo(
-    () => buildResponsableOptions(data, editDraft.responsable || newForm.responsable),
-    [data, editDraft.responsable, newForm.responsable]
+  // Listas desplegables estrictamente desde Parámetros & Catálogo (sin mezclar filas ingresadas ni duplicados)
+  const clienteOptions = useMemo(
+    () =>
+      Array.from(new Set(data.clientes.map((c) => c.empresa.trim()).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b, 'es')
+      ),
+    [data.clientes]
   );
-  const lineaOptions = useMemo(
-    () => mergeSelectOptions(data.sheetOptions?.lineas, LINEAS, editDraft.linea),
-    [data.sheetOptions?.lineas, editDraft.linea]
+
+  const createResponsableOptions = useMemo(() => buildResponsableOptions(data), [data]);
+  const createLineaOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.lineas, LINEAS),
+    [data.sheetOptions?.lineas]
   );
-  const etapaOptions = useMemo(
-    () => mergeSelectOptions(data.sheetOptions?.etapas, ETAPAS, editDraft.etapa),
+  const createEtapaOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.etapas, ETAPAS),
+    [data.sheetOptions?.etapas]
+  );
+  const createEstadoOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.estados, ESTADOS),
+    [data.sheetOptions?.estados]
+  );
+  const createPrioridadOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.prioridades, PRIORIDADES),
+    [data.sheetOptions?.prioridades]
+  );
+
+  const editResponsableOptions = useMemo(
+    () => buildResponsableOptions(data, editDraft.responsable, true),
+    [data, editDraft.responsable]
+  );
+  const editEtapaOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.etapas, ETAPAS, editDraft.etapa, true),
     [data.sheetOptions?.etapas, editDraft.etapa]
   );
-  const estadoOptions = useMemo(
-    () => mergeSelectOptions(data.sheetOptions?.estados, ESTADOS, editDraft.estado),
+  const editEstadoOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.estados, ESTADOS, editDraft.estado, true),
     [data.sheetOptions?.estados, editDraft.estado]
   );
-  const prioridadOptions = useMemo(
-    () => mergeSelectOptions(data.sheetOptions?.prioridades, ['Alta', 'Media', 'Baja'], editDraft.prioridad),
+  const editPrioridadOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.prioridades, PRIORIDADES, editDraft.prioridad, true),
     [data.sheetOptions?.prioridades, editDraft.prioridad]
   );
 
+  const openCreateModal = () => {
+    setNewForm({
+      cliente: clienteOptions[0] || '',
+      iniciativa: '',
+      linea: createLineaOptions[0] || LINEAS[0],
+      etapa: createEtapaOptions[0] || ETAPAS[0],
+      estado: createEstadoOptions[0] || ESTADOS[0],
+      prioridad: createPrioridadOptions[0] || 'Alta',
+      avance: 10,
+      honorarios: 0,
+      fechaEntrega: '2027-01-30',
+      responsable: createResponsableOptions[0] || 'Christian Díaz',
+      driveUrl: '',
+      proximoPaso: '',
+    });
+    setCreateOpen(true);
+  };
+
   React.useEffect(() => {
     if (activeProyecto) {
-      const sheetRespOpts = buildResponsableOptions(data, activeProyecto.responsable);
+      const sheetRespOpts = buildResponsableOptions(data, activeProyecto.responsable, true);
+      const sheetEtapaOpts = mergeSelectOptions(data.sheetOptions?.etapas, ETAPAS, activeProyecto.etapa, true);
+      const sheetEstadoOpts = mergeSelectOptions(data.sheetOptions?.estados, ESTADOS, activeProyecto.estado, true);
+      const sheetPrioOpts = mergeSelectOptions(data.sheetOptions?.prioridades, PRIORIDADES, activeProyecto.prioridad, true);
       setEditDraft({
         iniciativa: activeProyecto.iniciativa,
         linea: activeProyecto.linea,
-        etapa: activeProyecto.etapa,
-        estado: activeProyecto.estado,
-        prioridad: activeProyecto.prioridad,
+        etapa: matchOptionByNormalized(sheetEtapaOpts, activeProyecto.etapa),
+        estado: matchOptionByNormalized(sheetEstadoOpts, activeProyecto.estado),
+        prioridad: matchOptionByNormalized(sheetPrioOpts, activeProyecto.prioridad),
         avance: activeProyecto.avance,
         honorarios: activeProyecto.honorarios,
         fechaEntrega: activeProyecto.fechaEntrega,
@@ -196,7 +226,12 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
         pagado: 0,
         proximoPagoMonto: 0,
         fechaProximoPago: newForm.fechaEntrega,
-        estadoCobranza: 'Por Facturar',
+        estadoCobranza:
+          data.sheetOptions?.estadosCobranza?.find(
+            (s) => s.toLowerCase().includes('facturar') || s.toLowerCase().includes('presupuesto')
+          ) ||
+          data.sheetOptions?.estadosCobranza?.[0] ||
+          'Por Facturar',
         hitoFacturacion: '',
         fechaInicio: new Date().toISOString().slice(0, 10),
         fechaEntrega: newForm.fechaEntrega,
@@ -206,20 +241,6 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
         driveUrl: newForm.driveUrl.trim(),
       });
       setCreateOpen(false);
-      setNewForm({
-        cliente: '',
-        iniciativa: '',
-        linea: LINEAS[0],
-        etapa: ETAPAS[0],
-        estado: ESTADOS[0],
-        prioridad: 'Alta',
-        avance: 10,
-        honorarios: 0,
-        fechaEntrega: '2027-01-30',
-        responsable: 'Christian Díaz',
-        driveUrl: '',
-        proximoPaso: '',
-      });
     } finally {
       setSaving(false);
     }
@@ -303,9 +324,21 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
             </button>
           </div>
 
+          {onOpenVariables && (
+            <button
+              type="button"
+              onClick={onOpenVariables}
+              title="Configurar Variables & Catálogo"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--ink-primary)] transition cursor-pointer"
+            >
+              <Sliders className="w-3.5 h-3.5 text-indigo-500 dark:text-[#BFB2EA]" />
+              <span>Variables</span>
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={() => setCreateOpen(true)}
+            onClick={openCreateModal}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -488,20 +521,21 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Cliente</label>
-              <input
-                type="text"
+              <select
                 required
-                list="proyClientesList"
                 value={newForm.cliente}
                 onChange={(e) => setNewForm((f) => ({ ...f, cliente: e.target.value }))}
-                placeholder="Ej. Nuevo Pudahuel"
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-              />
-              <datalist id="proyClientesList">
-                {data.clientes.map((c) => (
-                  <option key={c.id} value={c.empresa} />
+              >
+                <option value="" disabled>
+                  Selecciona un cliente...
+                </option>
+                {clienteOptions.map((empresa) => (
+                  <option key={empresa} value={empresa}>
+                    {empresa}
+                  </option>
                 ))}
-              </datalist>
+              </select>
             </div>
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Línea de Servicio</label>
@@ -510,7 +544,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 onChange={(e) => setNewForm((f) => ({ ...f, linea: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                {lineaOptions.map((l) => (
+                {createLineaOptions.map((l) => (
                   <option key={l} value={l}>
                     {l}
                   </option>
@@ -539,7 +573,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 onChange={(e) => setNewForm((f) => ({ ...f, etapa: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                {etapaOptions.map((et) => (
+                {createEtapaOptions.map((et) => (
                   <option key={et} value={et}>
                     {et}
                   </option>
@@ -553,7 +587,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 onChange={(e) => setNewForm((f) => ({ ...f, estado: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                {estadoOptions.map((st) => (
+                {createEstadoOptions.map((st) => (
                   <option key={st} value={st}>
                     {st}
                   </option>
@@ -595,17 +629,31 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Responsable</label>
               <select
-                value={matchOptionByNormalized(responsableOptions, newForm.responsable)}
+                value={matchOptionByNormalized(createResponsableOptions, newForm.responsable)}
                 onChange={(e) => setNewForm((f) => ({ ...f, responsable: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                {responsableOptions.map((r) => (
+                {createResponsableOptions.map((r) => (
                   <option key={r} value={r}>
                     {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Prioridad</label>
+              <select
+                value={newForm.prioridad}
+                onChange={(e) => setNewForm((f) => ({ ...f, prioridad: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              >
+                {createPrioridadOptions.map((pr) => (
+                  <option key={pr} value={pr}>
+                    {pr}
                   </option>
                 ))}
               </select>
@@ -632,22 +680,39 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
-            <button
-              type="button"
-              onClick={() => setCreateOpen(false)}
-              className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
-            >
-              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
-              <span>{saving ? 'Guardando...' : 'Crear Proyecto'}</span>
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            {onOpenVariables ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateOpen(false);
+                  onOpenVariables();
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] font-semibold cursor-pointer"
+              >
+                <Sliders className="w-3.5 h-3.5 text-indigo-500 dark:text-[#BFB2EA]" />
+                <span>Editar listas</span>
+              </button>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
+              >
+                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                <span>{saving ? 'Guardando...' : 'Crear Proyecto'}</span>
+              </button>
+            </div>
           </div>
         </form>
       </ModalShell>
@@ -707,7 +772,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     onChange={(e) => setEditDraft((d) => ({ ...d, estado: e.target.value }))}
                     className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
                   >
-                    {estadoOptions.map((st) => (
+                    {editEstadoOptions.map((st) => (
                       <option key={st} value={st}>
                         {st}
                       </option>
@@ -721,7 +786,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     onChange={(e) => setEditDraft((d) => ({ ...d, etapa: e.target.value }))}
                     className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
                   >
-                    {etapaOptions.map((et) => (
+                    {editEtapaOptions.map((et) => (
                       <option key={et} value={et}>
                         {et}
                       </option>
@@ -767,11 +832,11 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 <div>
                   <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Responsable</label>
                   <select
-                    value={matchOptionByNormalized(responsableOptions, editDraft.responsable)}
+                    value={matchOptionByNormalized(editResponsableOptions, editDraft.responsable)}
                     onChange={(e) => setEditDraft((d) => ({ ...d, responsable: e.target.value }))}
                     className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
                   >
-                    {responsableOptions.map((r) => (
+                    {editResponsableOptions.map((r) => (
                       <option key={r} value={r}>
                         {r}
                       </option>
@@ -785,7 +850,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     onChange={(e) => setEditDraft((d) => ({ ...d, prioridad: e.target.value }))}
                     className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
                   >
-                    {prioridadOptions.map((pr) => (
+                    {editPrioridadOptions.map((pr) => (
                       <option key={pr} value={pr}>
                         {pr}
                       </option>
@@ -897,7 +962,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                   >
                     <div className="flex justify-between text-[10px] text-[var(--ink-muted)]">
                       <span>{c.canal}</span>
-                      <span className="font-mono">{c.fecha}</span>
+                      <span className="font-mono">{formatDateDisplay(c.fecha)}</span>
                     </div>
                     <p className="text-[var(--ink-secondary)]">{c.resumen}</p>
                   </div>

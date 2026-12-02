@@ -18,7 +18,17 @@ import {
   ArrowRepeat as Loader2,
 } from 'react-bootstrap-icons';
 import { AppData, GlobalFilters, Hito, RoadmapChannelId, RoadmapLaneId } from '../../types';
-import { inferChannel, inferLane, matchesCommonFilters } from '../../services/api';
+import {
+  buildClienteSelectOptions,
+  buildProyectoSelectOptions,
+  DEFAULT_CATALOG_FALLBACKS,
+  extractProjectKey,
+  formatDateDisplay,
+  inferChannel,
+  inferLane,
+  matchesCommonFilters,
+  mergeSelectOptions,
+} from '../../services/api';
 import {
   ConfirmDeleteModal,
   getStatusAccentTone,
@@ -97,6 +107,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
     proyecto: '',
     fecha: '2026-12-04',
     bloque: '10:00 - 11:00',
+    tipoEvento: 'Reunión Comercial',
     lane: 'tronco' as RoadmapLaneId,
     channel: 'reunion' as RoadmapChannelId,
     estado: 'Programado',
@@ -104,6 +115,51 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
     participantes: '',
     notas: '',
   });
+
+  const createTipoEventoOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.tiposEvento, DEFAULT_CATALOG_FALLBACKS.tiposEvento),
+    [data.sheetOptions?.tiposEvento]
+  );
+
+  const editTipoEventoOptions = useMemo(
+    () =>
+      mergeSelectOptions(
+        data.sheetOptions?.tiposEvento,
+        DEFAULT_CATALOG_FALLBACKS.tiposEvento,
+        formState.tipoEvento,
+        Boolean(editingHitoId)
+      ),
+    [data.sheetOptions?.tiposEvento, formState.tipoEvento, editingHitoId]
+  );
+
+  const formEstadoOptions = useMemo(
+    () =>
+      mergeSelectOptions(
+        data.sheetOptions?.estadosHito,
+        DEFAULT_CATALOG_FALLBACKS.estadosHito,
+        formState.estado,
+        Boolean(editingHitoId)
+      ),
+    [data.sheetOptions?.estadosHito, formState.estado, editingHitoId]
+  );
+
+  const ubicacionOptions = useMemo(
+    () =>
+      data.sheetOptions?.ubicaciones && data.sheetOptions.ubicaciones.length > 0
+        ? data.sheetOptions.ubicaciones
+        : DEFAULT_CATALOG_FALLBACKS.ubicaciones,
+    [data.sheetOptions?.ubicaciones]
+  );
+
+  const formClienteOptions = useMemo(
+    () => buildClienteSelectOptions(data, formState.cliente, Boolean(editingHitoId)),
+    [data, formState.cliente, editingHitoId]
+  );
+
+  const formProyectoOptions = useMemo(
+    () => buildProyectoSelectOptions(data, formState.cliente, formState.proyecto, Boolean(editingHitoId)),
+    [data, formState.cliente, formState.proyecto, editingHitoId]
+  );
 
   useEffect(() => {
     if (externalCreateTrigger && externalCreateTrigger > 0) {
@@ -145,16 +201,34 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
 
   const openAddModal = (preset?: Partial<Hito>) => {
     setEditingHitoId(null);
+    const defaultEstado =
+      mergeSelectOptions(data.sheetOptions?.estadosHito, DEFAULT_CATALOG_FALLBACKS.estadosHito).find(
+        (s) => s.toLowerCase() === 'programado'
+      ) ||
+      mergeSelectOptions(data.sheetOptions?.estadosHito, DEFAULT_CATALOG_FALLBACKS.estadosHito)[0] ||
+      'Programado';
+    const rawProyKey = extractProjectKey(preset?.proyecto || filters.proyecto || '').toLowerCase();
+    const matchedProy = rawProyKey
+      ? data.proyectos.find(
+          (p) =>
+            p.id.toLowerCase() === rawProyKey ||
+            p.iniciativa.toLowerCase() === (preset?.proyecto || filters.proyecto || '').trim().toLowerCase()
+        )
+      : null;
     setFormState({
       titulo: '',
-      cliente: preset?.cliente || filters.cliente || data.clientes[0]?.empresa || '',
-      proyecto: preset?.proyecto || filters.proyecto || '',
-      fecha: preset?.fecha || '2026-12-04',
+      cliente: preset?.cliente || filters.cliente || matchedProy?.cliente || data.clientes[0]?.empresa || '',
+      proyecto: matchedProy ? matchedProy.id : preset?.proyecto || filters.proyecto || '',
+      fecha: preset?.fecha || new Date().toISOString().slice(0, 10),
       bloque: '10:00 - 11:00',
+      tipoEvento:
+        preset?.tipoEvento ||
+        createTipoEventoOptions[0] ||
+        DEFAULT_CATALOG_FALLBACKS.tiposEvento[0],
       lane: preset?.lane || 'tronco',
       channel: preset?.channel || 'reunion',
-      estado: 'Programado',
-      ubicacion: 'Google Meet',
+      estado: defaultEstado,
+      ubicacion: ubicacionOptions[0] || 'Google Meet',
       participantes: '',
       notas: '',
     });
@@ -163,16 +237,25 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
 
   const openEditModal = (h: Hito) => {
     setEditingHitoId(h.id);
+    const rawProyKey = extractProjectKey(h.proyecto || '').toLowerCase();
+    const matchedProy = rawProyKey
+      ? data.proyectos.find(
+          (p) =>
+            p.id.toLowerCase() === rawProyKey ||
+            p.iniciativa.toLowerCase() === (h.proyecto || '').trim().toLowerCase()
+        )
+      : null;
     setFormState({
       titulo: h.titulo,
       cliente: h.cliente,
-      proyecto: h.proyecto,
+      proyecto: matchedProy ? matchedProy.id : h.proyecto || '',
       fecha: h.fecha,
       bloque: h.bloque || '10:00 - 11:00',
+      tipoEvento: h.tipoEvento || createTipoEventoOptions[0] || 'Reunión Comercial',
       lane: h.lane || inferLane(h),
       channel: h.channel || inferChannel(h),
       estado: h.estado || 'Programado',
-      ubicacion: h.ubicacion || 'Google Meet',
+      ubicacion: h.ubicacion || ubicacionOptions[0] || 'Google Meet',
       participantes: h.participantes || '',
       notas: h.notas || '',
     });
@@ -182,14 +265,13 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    const chMeta = CHANNELS[formState.channel];
     try {
       const payload: Omit<Hito, 'id'> = {
         fecha: formState.fecha,
         bloque: formState.bloque,
         cliente: formState.cliente.trim(),
         proyecto: formState.proyecto.trim(),
-        tipoEvento: chMeta.label,
+        tipoEvento: formState.tipoEvento,
         titulo: formState.titulo.trim(),
         participantes: formState.participantes.trim(),
         estado: formState.estado,
@@ -214,7 +296,10 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
   const handleCycleStatus = async (h: Hito) => {
     setCyclingStatus(true);
     try {
-      const order = ['Programado', 'Por Confirmar', 'Confirmado', 'Realizado', 'Rechazado'];
+      const order = mergeSelectOptions(
+        data.sheetOptions?.estadosHito,
+        DEFAULT_CATALOG_FALLBACKS.estadosHito
+      );
       const idx = order.findIndex((s) => s.toLowerCase() === h.estado.toLowerCase());
       const nextStatus = order[(idx + 1) % order.length];
       await onUpdateHito(h.id, { estado: nextStatus });
@@ -408,33 +493,19 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
       <SemanticCard accent="neutral" className="p-4 sm:p-5 overflow-visible">
         {subView === 'roadmap' && (
           <div className="space-y-5">
-            {/* Header & Legend */}
-            <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-4">
-              <div className="space-y-1 max-w-2xl">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-lg bg-[var(--bg-well)] text-[var(--ink-secondary)] border border-[var(--border-subtle)] text-[11px] font-medium">
-                    Mapa de Proceso &amp; Bifurcación
-                  </span>
-                  <h2 className="text-base sm:text-lg font-bold text-[var(--ink-primary)] tracking-tight">
-                    Journey &amp; Entregables Outside Co.
-                  </h2>
-                </div>
-                <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
-                  Nace en un contacto inicial, avanza por el tronco comercial y se bifurca por cada entregable o hito. Arrastra horizontalmente para navegar o pasa el cursor sobre cualquier nodo.
-                </p>
+            {/* Header */}
+            <div className="space-y-1 max-w-2xl">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-lg bg-[var(--bg-well)] text-[var(--ink-secondary)] border border-[var(--border-subtle)] text-[11px] font-medium">
+                  Mapa de Proceso &amp; Bifurcación
+                </span>
+                <h2 className="text-base sm:text-lg font-bold text-[var(--ink-primary)] tracking-tight">
+                  Journey &amp; Entregables Outside Co.
+                </h2>
               </div>
-
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] text-[var(--ink-secondary)] bg-[var(--bg-well)] px-3.5 py-2 rounded-xl border border-[var(--border-subtle)]">
-                {Object.values(CHANNELS).map((ch) => (
-                  <div key={ch.label} className="flex items-center gap-1.5">
-                    <span
-                      className="w-2 h-2 rounded-full inline-block"
-                      style={{ background: ch.iconColor }}
-                    />
-                    <span>{ch.label}</span>
-                  </div>
-                ))}
-              </div>
+              <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
+                Nace en un contacto inicial, avanza por el tronco comercial y se bifurca por cada entregable o hito. Arrastra horizontalmente para navegar o pasa el cursor sobre cualquier nodo.
+              </p>
             </div>
 
             {/* Swimlanes Canvas */}
@@ -687,7 +758,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                           className="absolute -translate-x-1/2 text-center whitespace-nowrap"
                         >
                           <span className="block text-[11px] font-mono font-medium text-[var(--ink-secondary)]">
-                            {n.fecha}
+                            {formatDateDisplay(n.fecha)}
                           </span>
                           {idx === 0 && (
                             <button
@@ -735,7 +806,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                     <div className="flex items-center gap-2 -ml-[30px]">
                       <span className="w-3 h-3 rounded-full bg-indigo-500 ring-4 ring-[var(--bg-surface)]" />
                       <span className="text-xs font-mono font-bold text-[var(--ink-primary)] bg-[var(--bg-well)] px-2.5 py-0.5 rounded-md border border-[var(--border-subtle)]">
-                        {date}
+                        {formatDateDisplay(date)}
                       </span>
                       <span className="text-[11px] text-[var(--ink-muted)]">({items.length} eventos)</span>
                     </div>
@@ -851,7 +922,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                           className="hover:bg-[var(--bg-elevated)]/60 transition cursor-pointer"
                         >
                           <td className="py-3 px-4 font-mono text-[var(--ink-secondary)] whitespace-nowrap">
-                            {ev.fecha}
+                            {formatDateDisplay(ev.fecha)}
                           </td>
                           <td className="py-3 px-4 font-semibold text-[var(--ink-primary)]">{ev.titulo}</td>
                           <td className="py-3 px-4 text-[var(--ink-secondary)] whitespace-nowrap">{ev.cliente}</td>
@@ -923,7 +994,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
               <div>
                 <span className="text-[var(--ink-muted)] block">Fecha &amp; Bloque</span>
                 <span className="font-mono font-bold text-[var(--ink-primary)] mt-0.5 block">
-                  {detailHito.fecha} {detailHito.bloque ? `· ${detailHito.bloque}` : ''}
+                  {formatDateDisplay(detailHito.fecha)} {detailHito.bloque ? `· ${detailHito.bloque}` : ''}
                 </span>
               </div>
               <div>
@@ -1014,23 +1085,53 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Cliente</label>
-              <input
-                type="text"
+              <select
                 required
-                list="hitoClientesList"
                 value={formState.cliente}
-                onChange={(e) => setFormState((s) => ({ ...s, cliente: e.target.value }))}
+                onChange={(e) => {
+                  const nextCli = e.target.value;
+                  setFormState((s) => {
+                    const belongs = data.proyectos.some(
+                      (p) =>
+                        p.id === s.proyecto &&
+                        p.cliente.trim().toLowerCase() === nextCli.trim().toLowerCase()
+                    );
+                    return { ...s, cliente: nextCli, proyecto: belongs ? s.proyecto : '' };
+                  });
+                }}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-              />
-              <datalist id="hitoClientesList">
-                {data.clientes.map((c) => (
-                  <option key={c.id} value={c.empresa} />
+              >
+                <option value="" disabled>
+                  Selecciona un cliente...
+                </option>
+                {formClienteOptions.map((empresa) => (
+                  <option key={empresa} value={empresa}>
+                    {empresa}
+                  </option>
                 ))}
-              </datalist>
+              </select>
             </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Proyecto</label>
+              <select
+                value={formState.proyecto}
+                onChange={(e) => setFormState((s) => ({ ...s, proyecto: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              >
+                <option value="">— Sin proyecto específico —</option>
+                {formProyectoOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Fecha</label>
               <input
@@ -1038,6 +1139,32 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                 required
                 value={formState.fecha}
                 onChange={(e) => setFormState((s) => ({ ...s, fecha: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">
+                Tipo de Reunión / Evento
+              </label>
+              <select
+                value={formState.tipoEvento}
+                onChange={(e) => setFormState((s) => ({ ...s, tipoEvento: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              >
+                {(editingHitoId ? editTipoEventoOptions : createTipoEventoOptions).map((te) => (
+                  <option key={te} value={te}>
+                    {te}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Hora / Bloque</label>
+              <input
+                type="text"
+                value={formState.bloque}
+                onChange={(e) => setFormState((s) => ({ ...s, bloque: e.target.value }))}
+                placeholder="10:00 - 11:00"
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               />
             </div>
@@ -1059,7 +1186,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
               </select>
             </div>
             <div>
-              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Canal / Tipo</label>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Ícono Roadmap</label>
               <select
                 value={formState.channel}
                 onChange={(e) => setFormState((s) => ({ ...s, channel: e.target.value as RoadmapChannelId }))}
@@ -1082,7 +1209,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                 onChange={(e) => setFormState((s) => ({ ...s, estado: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                {STATUS_LIST.filter((s) => s !== 'Todos').map((st) => (
+                {formEstadoOptions.map((st) => (
                   <option key={st} value={st}>
                     {st}
                   </option>
@@ -1093,10 +1220,16 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Ubicación / Sala</label>
               <input
                 type="text"
+                list="hitoUbicacionesList"
                 value={formState.ubicacion}
                 onChange={(e) => setFormState((s) => ({ ...s, ubicacion: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               />
+              <datalist id="hitoUbicacionesList">
+                {ubicacionOptions.map((u) => (
+                  <option key={u} value={u} />
+                ))}
+              </datalist>
             </div>
           </div>
 

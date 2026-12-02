@@ -19,9 +19,15 @@ import {
 } from 'react-bootstrap-icons';
 import { AppData, Comunicacion, GlobalFilters } from '../../types';
 import {
+  buildClienteSelectOptions,
+  buildProyectoSelectOptions,
   buildResponsableOptions,
+  DEFAULT_CATALOG_FALLBACKS,
+  extractProjectKey,
+  formatDateDisplay,
   matchOptionByNormalized,
   matchesCommonFilters,
+  mergeSelectOptions,
 } from '../../services/api';
 import { AccentTone, ConfirmDeleteModal, IconActionBtn, ModalShell, SemanticCard } from '../ui/CardPrimitives';
 
@@ -34,20 +40,6 @@ interface ComunicacionesViewProps {
   onUpdateComunicacion: (id: string, updates: Partial<Comunicacion>) => Promise<void>;
   onDeleteComunicacion: (id: string) => Promise<void>;
 }
-
-const CANALES = [
-  '',
-  'Web',
-  'Instagram',
-  'TikTok',
-  'Facebook',
-  'LinkedIn',
-  'WhatsApp',
-  'Teléfono',
-  'Mail',
-  'Videollamada',
-  'Reunión Presencial',
-];
 
 function canalMatchesFilter(itemCanal: string, filterCanal: string): boolean {
   if (!filterCanal) return true;
@@ -133,6 +125,34 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
     }
   }, [externalEditCom]);
 
+  const createCanalOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.canales, DEFAULT_CATALOG_FALLBACKS.canales),
+    [data.sheetOptions?.canales]
+  );
+
+  const formCanalOptions = useMemo(
+    () =>
+      mergeSelectOptions(
+        data.sheetOptions?.canales,
+        DEFAULT_CATALOG_FALLBACKS.canales,
+        formState.canal,
+        Boolean(editingId)
+      ),
+    [data.sheetOptions?.canales, formState.canal, editingId]
+  );
+
+  const filterCanalTabs = useMemo(() => ['', ...createCanalOptions], [createCanalOptions]);
+
+  const formClienteOptions = useMemo(
+    () => buildClienteSelectOptions(data, formState.cliente, Boolean(editingId)),
+    [data, formState.cliente, editingId]
+  );
+
+  const formProyectoOptions = useMemo(
+    () => buildProyectoSelectOptions(data, formState.cliente, formState.proyecto, Boolean(editingId)),
+    [data, formState.cliente, formState.proyecto, editingId]
+  );
+
   const baseList = useMemo(
     () =>
       data.comunicaciones.filter((m) =>
@@ -152,18 +172,28 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
   }, [baseList, canalFilter]);
 
   const openCreate = () => {
+    const defaultCanal =
+      createCanalOptions.find((c) => c.toLowerCase() === 'mail') || createCanalOptions[0] || 'Mail';
+    const defaultResp = buildResponsableOptions(data)[0] || 'Christian Díaz';
+    const matchedProy = filters.proyecto
+      ? data.proyectos.find(
+          (p) =>
+            p.id.toLowerCase() === filters.proyecto.toLowerCase() ||
+            p.iniciativa.toLowerCase() === filters.proyecto.toLowerCase()
+        )
+      : null;
     setEditingId(null);
     setFormState({
       fecha: new Date().toISOString().slice(0, 10),
-      canal: 'Mail',
+      canal: defaultCanal,
       sentido: 'generado',
-      cliente: filters.cliente || '',
-      proyecto: filters.proyecto || '',
+      cliente: filters.cliente || matchedProy?.cliente || '',
+      proyecto: matchedProy ? matchedProy.id : filters.proyecto || '',
       participantes: '',
       resumen: '',
       acuerdos: '',
       proximaAccion: '',
-      responsable: 'Christian Díaz',
+      responsable: defaultResp,
       fechaLimite: '',
     });
     setFormOpen(true);
@@ -172,17 +202,32 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
   const openEdit = (m: Comunicacion) => {
     setEditingId(m.id);
     const normalizedCanal = m.canal.toLowerCase() === 'email' ? 'Mail' : m.canal || 'Mail';
+    const canalOpts = mergeSelectOptions(
+      data.sheetOptions?.canales,
+      DEFAULT_CATALOG_FALLBACKS.canales,
+      normalizedCanal,
+      true
+    );
+    const respOpts = buildResponsableOptions(data, m.responsable, true);
+    const rawProyKey = extractProjectKey(m.proyecto || '').toLowerCase();
+    const matchedProy = rawProyKey
+      ? data.proyectos.find(
+          (p) =>
+            p.id.toLowerCase() === rawProyKey ||
+            p.iniciativa.toLowerCase() === (m.proyecto || '').trim().toLowerCase()
+        )
+      : null;
     setFormState({
       fecha: m.fecha || new Date().toISOString().slice(0, 10),
-      canal: normalizedCanal,
+      canal: matchOptionByNormalized(canalOpts, normalizedCanal),
       sentido: m.sentido || 'generado',
       cliente: m.cliente || '',
-      proyecto: m.proyecto || '',
+      proyecto: matchedProy ? matchedProy.id : m.proyecto || '',
       participantes: m.participantes || '',
       resumen: m.resumen || '',
       acuerdos: m.acuerdos || '',
       proximaAccion: m.proximaAccion || '',
-      responsable: m.responsable || 'Christian Díaz',
+      responsable: matchOptionByNormalized(respOpts, m.responsable || 'Christian Díaz'),
       fechaLimite: m.fechaLimite || '',
     });
     setFormOpen(true);
@@ -209,7 +254,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
       <SemanticCard accent="indigo" className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1.5">
           <div className="flex items-center gap-1.5 flex-wrap">
-            {CANALES.map((c) => {
+            {filterCanalTabs.map((c) => {
               const count = c
                 ? baseList.filter((x) => canalMatchesFilter(x.canal, c)).length
                 : baseList.length;
@@ -286,7 +331,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                    <span className="font-mono text-[11px] text-[var(--ink-muted)]">{m.fecha}</span>
+                    <span className="font-mono text-[11px] text-[var(--ink-muted)]">{formatDateDisplay(m.fecha)}</span>
                     <IconActionBtn icon={Eye} tone="sky" title="Ver detalle" onClick={() => setDetailCom(m)} />
                     <IconActionBtn icon={Pencil} title="Editar registro" onClick={() => openEdit(m)} />
                     <IconActionBtn
@@ -322,7 +367,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
         open={Boolean(detailCom)}
         onClose={() => setDetailCom(null)}
         title={detailCom ? `${detailCom.cliente} · ${detailCom.canal}` : ''}
-        subtitle={detailCom ? `${detailCom.id} · ${detailCom.fecha}` : ''}
+        subtitle={detailCom ? `${detailCom.id} · ${formatDateDisplay(detailCom.fecha)}` : ''}
         maxWidthClass="max-w-xl"
       >
         {detailCom && (
@@ -368,7 +413,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                 </div>
                 {detailCom.fechaLimite && (
                   <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300">
-                    {detailCom.fechaLimite}
+                    {formatDateDisplay(detailCom.fechaLimite)}
                   </span>
                 )}
               </div>
@@ -436,7 +481,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                 onChange={(e) => setFormState((s) => ({ ...s, canal: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                {CANALES.filter(Boolean).map((c) => (
+                {formCanalOptions.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -461,29 +506,46 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Cliente</label>
-              <input
-                type="text"
+              <select
                 required
-                list="comClientesList"
                 value={formState.cliente}
-                onChange={(e) => setFormState((s) => ({ ...s, cliente: e.target.value }))}
+                onChange={(e) => {
+                  const nextCli = e.target.value;
+                  setFormState((s) => {
+                    const belongs = data.proyectos.some(
+                      (p) =>
+                        p.id === s.proyecto &&
+                        p.cliente.trim().toLowerCase() === nextCli.trim().toLowerCase()
+                    );
+                    return { ...s, cliente: nextCli, proyecto: belongs ? s.proyecto : '' };
+                  });
+                }}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-              />
-              <datalist id="comClientesList">
-                {data.clientes.map((c) => (
-                  <option key={c.id} value={c.empresa} />
+              >
+                <option value="" disabled>
+                  Selecciona un cliente...
+                </option>
+                {formClienteOptions.map((empresa) => (
+                  <option key={empresa} value={empresa}>
+                    {empresa}
+                  </option>
                 ))}
-              </datalist>
+              </select>
             </div>
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Proyecto</label>
-              <input
-                type="text"
+              <select
                 value={formState.proyecto}
                 onChange={(e) => setFormState((s) => ({ ...s, proyecto: e.target.value }))}
-                placeholder="Ej. PRJ-001"
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-              />
+              >
+                <option value="">— Sin proyecto específico —</option>
+                {formProyectoOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -501,13 +563,13 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Responsable Seguimiento</label>
               <select
                 value={matchOptionByNormalized(
-                  buildResponsableOptions(data, formState.responsable),
+                  buildResponsableOptions(data, formState.responsable, Boolean(editingId)),
                   formState.responsable
                 )}
                 onChange={(e) => setFormState((s) => ({ ...s, responsable: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                {buildResponsableOptions(data, formState.responsable).map((r) => (
+                {buildResponsableOptions(data, formState.responsable, Boolean(editingId)).map((r) => (
                   <option key={r} value={r}>
                     {r}
                   </option>

@@ -1,5 +1,5 @@
 export const FULL_APPS_SCRIPT_CODE = `/**
- * API_WEBAPP.gs — Control de Proyectos Outside Co. (v2.1 Completo)
+ * API_WEBAPP.gs — Control de Proyectos Outside Co. (v2.2 Completo)
  * Backend bidireccional completo (POST con autenticación por token firmado HMAC-SHA256)
  * para Google Sheets (incluye Contactos, Tesorería, Sentido en Comunicaciones y Roadmap),
  * Gmail, Drive y Calendar.
@@ -99,6 +99,17 @@ const SHEET_SCHEMAS = {
     headers: [
       'Email', 'Nombre', 'Rol', 'Salt', 'Hash Clave', 'Activo', 'Último Acceso', 'Foto Perfil'
     ]
+  },
+  parametros: {
+    name: 'Parámetros & Catálogo',
+    aliases: ['Parámetros & Catálogo', 'Parametros & Catalogo', 'Parámetros', 'Parametros', 'Catálogo', 'Catalogo'],
+    idHeaders: [],
+    headers: [
+      'Línea de Servicio', 'Etapa Framework Outside', 'Estado Solicitud',
+      'Prioridad', 'Responsable Outside', 'Tipo Reunión / Evento',
+      'Canal Comunicación', 'Categoría Entregable', 'Estado Entregable',
+      'Estado Hito / Calendario', 'Estado Cobranza', 'Tipo Documento'
+    ]
   }
 };
 
@@ -162,6 +173,7 @@ function doPost(e) {
       case 'createTesoreria': message = handleCreateTesoreria_(data); break;
       case 'updateTesoreria': message = handleUpdateTesoreria_(data); break;
       case 'deleteTesoreria': message = handleDeleteById_('tesoreria', data.id, 'Movimiento Tesorería'); break;
+      case 'saveCatalogVariables': message = handleSaveCatalogVariables_(data); break;
       case 'sendEmailProyecto': message = handleSendEmailProyecto_(data, authUser); break;
       default: throw new Error('Acción no soportada: ' + action);
     }
@@ -814,7 +826,9 @@ function getOrCreateSheet_(schemaKey) {
     sheet = ss.insertSheet(schema.name);
     wasCreated = true;
   }
-  ensureSheetHeaders_(sheet, schema.headers);
+  if (schemaKey !== 'parametros' || wasCreated || sheet.getLastRow() === 0 || sheet.getLastColumn() === 0) {
+    ensureSheetHeaders_(sheet, schema.headers);
+  }
 
   // Al crear por primera vez la pestaña Contactos, migrar contactos principales desde Clientes
   if (schemaKey === 'contactos' && wasCreated) {
@@ -867,7 +881,8 @@ const HEADER_ALIAS_GROUPS = [
   ['nombre iniciativa', 'iniciativa'],
   ['línea de servicio', 'linea de servicio', 'linea'],
   ['fecha entrega comprometida', 'fecha entrega'],
-  ['carpeta drive proyecto', 'drive']
+  ['carpeta drive proyecto', 'drive'],
+  ['tipo evento', 'tipo de evento', 'tipo reunión', 'tipo reunion', 'tipo de reunión', 'tipo de reunion']
 ];
 
 function resolveHeaderIndex_(headersLow, key) {
@@ -1193,74 +1208,352 @@ function jsonResponse_(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-function extractColumnOptions_(sheet, keyCandidates, valuesMatrix, extraSeed) {
+function normalizeCatalogHeaderText_(str) {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/\\s+/g, ' ')
+    .trim();
+}
+
+const CATALOG_COLUMN_DEFS = {
+  lineas: {
+    defaultHeader: 'Línea de Servicio',
+    match: function (hNorm) { return hNorm.indexOf('linea') >= 0 || hNorm.indexOf('servicio') >= 0; }
+  },
+  etapas: {
+    defaultHeader: 'Etapa Framework Outside',
+    match: function (hNorm) { return hNorm.indexOf('etapa') >= 0 || hNorm.indexOf('framework') >= 0; }
+  },
+  prioridades: {
+    defaultHeader: 'Prioridad',
+    match: function (hNorm) { return hNorm.indexOf('prioridad') >= 0; }
+  },
+  responsables: {
+    defaultHeader: 'Responsable Outside',
+    match: function (hNorm) {
+      return hNorm.indexOf('responsable') >= 0 || hNorm.indexOf('consultor') >= 0 || hNorm.indexOf('socio') >= 0;
+    }
+  },
+  tiposEvento: {
+    defaultHeader: 'Tipo Reunión / Evento',
+    match: function (hNorm) {
+      return hNorm.indexOf('reunion') >= 0 || (hNorm.indexOf('tipo') >= 0 && hNorm.indexOf('evento') >= 0) || hNorm.indexOf('tipo hito') >= 0;
+    }
+  },
+  canales: {
+    defaultHeader: 'Canal Comunicación',
+    match: function (hNorm) { return hNorm.indexOf('canal') >= 0; }
+  },
+  categoriasDoc: {
+    defaultHeader: 'Categoría Entregable',
+    match: function (hNorm) { return hNorm.indexOf('categor') >= 0; }
+  },
+  estadosDoc: {
+    defaultHeader: 'Estado Entregable',
+    match: function (hNorm) {
+      return hNorm.indexOf('estado') >= 0 && (hNorm.indexOf('entregable') >= 0 || hNorm.indexOf('doc') >= 0);
+    }
+  },
+  estadosHito: {
+    defaultHeader: 'Estado Hito / Calendario',
+    match: function (hNorm) {
+      return hNorm.indexOf('estado') >= 0 && (hNorm.indexOf('hito') >= 0 || hNorm.indexOf('calend') >= 0 || hNorm.indexOf('evento') >= 0 || hNorm.indexOf('reunion') >= 0);
+    }
+  },
+  estadosCobranza: {
+    defaultHeader: 'Estado Cobranza',
+    match: function (hNorm) {
+      return hNorm.indexOf('cobranza') >= 0 || (hNorm.indexOf('estado') >= 0 && (hNorm.indexOf('pago') >= 0 || hNorm.indexOf('tesorer') >= 0 || hNorm.indexOf('finanz') >= 0));
+    }
+  },
+  estadosCuenta: {
+    defaultHeader: 'Estado Cuenta',
+    match: function (hNorm) { return hNorm.indexOf('estado') >= 0 && hNorm.indexOf('cuenta') >= 0; }
+  },
+  tiposRelacion: {
+    defaultHeader: 'Tipo Relación',
+    match: function (hNorm) { return hNorm.indexOf('relaci') >= 0; }
+  },
+  tiposDocumento: {
+    defaultHeader: 'Tipo Documento',
+    match: function (hNorm) { return hNorm.indexOf('tipo') >= 0 && hNorm.indexOf('doc') >= 0; }
+  },
+  tiposPago: {
+    defaultHeader: 'Tipo de Pago',
+    match: function (hNorm) { return (hNorm.indexOf('tipo') >= 0 || hNorm.indexOf('medio') >= 0 || hNorm.indexOf('forma') >= 0) && hNorm.indexOf('pago') >= 0; }
+  },
+  bancos: {
+    defaultHeader: 'Banco Abono',
+    match: function (hNorm) { return hNorm.indexOf('banco') >= 0; }
+  },
+  ubicaciones: {
+    defaultHeader: 'Ubicación / Sala',
+    match: function (hNorm) { return hNorm.indexOf('ubicaci') >= 0 || hNorm.indexOf('sala') >= 0 || hNorm.indexOf('modalidad') >= 0; }
+  },
+  estados: {
+    defaultHeader: 'Estado Solicitud',
+    match: function (hNorm) {
+      if (hNorm.indexOf('cobranza') >= 0 || hNorm.indexOf('cuenta') >= 0 || hNorm.indexOf('sync') >= 0 || hNorm.indexOf('entregable') >= 0 || hNorm.indexOf('doc') >= 0 || hNorm.indexOf('hito') >= 0 || hNorm.indexOf('calend') >= 0) return false;
+      return hNorm.indexOf('estado') >= 0;
+    }
+  }
+};
+
+const CATALOG_KEY_ORDER = [
+  'lineas', 'etapas', 'prioridades', 'responsables', 'tiposEvento',
+  'canales', 'categoriasDoc', 'estadosDoc', 'estadosHito', 'estadosCobranza',
+  'estadosCuenta', 'tiposRelacion', 'tiposDocumento', 'tiposPago', 'bancos',
+  'ubicaciones', 'estados'
+];
+
+function detectCatalogKey_(header) {
+  const hNorm = normalizeCatalogHeaderText_(header);
+  if (!hNorm) return '';
+  for (let i = 0; i < CATALOG_KEY_ORDER.length; i++) {
+    const k = CATALOG_KEY_ORDER[i];
+    if (CATALOG_COLUMN_DEFS[k].match(hNorm)) return k;
+  }
+  return '';
+}
+
+function colIndexToLetter_(idx) {
+  let n = idx + 1;
+  let out = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+function findCatalogLayout_(sheet) {
+  const values = sheet.getLastRow() >= 1 && sheet.getLastColumn() >= 1 ? sheet.getDataRange().getValues() : [];
+  let headerRow = 1;
+  if (values.length >= 2) {
+    const nonEmptyCount = function (row) {
+      return row.filter(function (cell) { return String(cell || '').trim() !== ''; }).length;
+    };
+    const keyMatchesCount = function (row) {
+      return row.filter(function (cell) { return detectCatalogKey_(cell) !== ''; }).length;
+    };
+    const r1Keys = keyMatchesCount(values[0]);
+    const r2Keys = keyMatchesCount(values[1]);
+    const r1Count = nonEmptyCount(values[0]);
+    const r2Count = nonEmptyCount(values[1]);
+    if (r2Keys > r1Keys || (r1Count <= 1 && r2Count >= 2)) {
+      headerRow = 2;
+    }
+  }
+  const headers = values.length >= headerRow
+    ? values[headerRow - 1].map(function (h) { return String(h || '').trim(); })
+    : [];
+  return { values: values, headerRow: headerRow, headers: headers };
+}
+
+function findCatalogColumnIdx_(headers, key) {
+  const def = CATALOG_COLUMN_DEFS[key];
+  if (!def) return -1;
+  for (let c = 0; c < headers.length; c++) {
+    const hNorm = normalizeCatalogHeaderText_(headers[c]);
+    if (hNorm && def.match(hNorm)) return c;
+  }
+  return -1;
+}
+
+function dedupeStrings_(arr) {
   const out = [];
   const seen = {};
-  const add = function (raw) {
+  (arr || []).forEach(function (raw) {
     const clean = String(raw || '').trim();
     if (!clean) return;
     const low = clean.toLowerCase();
     if (seen[low]) return;
     seen[low] = true;
     out.push(clean);
-  };
-  if (sheet && sheet.getLastRow() >= 2) {
-    const headersLow = valuesMatrix[0].map(function (h) { return String(h || '').trim().toLowerCase(); });
-    let colIdx = -1;
-    for (let i = 0; i < keyCandidates.length; i++) {
-      colIdx = resolveHeaderIndex_(headersLow, keyCandidates[i]);
-      if (colIdx >= 0) break;
-    }
-    if (colIdx >= 0) {
-      const dvList = getAllowedListFromValidation_(sheet.getRange(2, colIdx + 1).getDataValidation());
-      if (dvList) dvList.forEach(add);
-      for (let r = 1; r < valuesMatrix.length; r++) {
-        add(valuesMatrix[r][colIdx]);
-      }
-    }
-  }
-  if (Array.isArray(extraSeed)) extraSeed.forEach(add);
+  });
   return out;
 }
 
-function buildSheetOptions_(proyectos, clientes) {
-  const prjSheet = findSheetBySchema_('proyectos');
-  const prjValues = prjSheet && prjSheet.getLastRow() >= 1 ? prjSheet.getDataRange().getValues() : [];
-  const usuSheet = findSheetBySchema_('usuarios');
-  const userNames = [];
-  if (usuSheet && usuSheet.getLastRow() >= 2) {
-    const uVals = usuSheet.getDataRange().getValues();
-    const uHead = uVals[0].map(function (h) { return String(h || '').trim().toLowerCase(); });
-    const nameCol = uHead.indexOf('nombre');
-    if (nameCol >= 0) {
-      for (let r = 1; r < uVals.length; r++) {
-        const n = String(uVals[r][nameCol] || '').trim();
-        if (n) userNames.push(n);
-      }
+function buildCatalogColumns_() {
+  const catSheet = findSheetBySchema_('parametros');
+  if (!catSheet) return [];
+  const layout = findCatalogLayout_(catSheet);
+  const maxCols = Math.max(layout.headers.length, catSheet.getLastColumn());
+  const cols = [];
+
+  for (let c = 0; c < maxCols; c++) {
+    const rawHeader = layout.headers[c] ? String(layout.headers[c]).trim() : '';
+    const vals = [];
+    for (let r = layout.headerRow; r < layout.values.length; r++) {
+      const cell = String((layout.values[r] && layout.values[r][c]) !== undefined ? layout.values[r][c] : '').trim();
+      if (cell) vals.push(cell);
     }
+    const deduped = dedupeStrings_(vals);
+    if (!rawHeader && deduped.length === 0) continue;
+    const header = rawHeader || ('Columna ' + colIndexToLetter_(c));
+    cols.push({
+      colIndex: c,
+      colLetter: colIndexToLetter_(c),
+      header: header,
+      key: detectCatalogKey_(header) || undefined,
+      values: deduped
+    });
   }
-  const cliResp = (clientes || []).map(function (c) { return c['Responsable Outside'] || c['responsable'] || ''; });
+  return cols;
+}
+
+function handleSaveCatalogVariables_(d) {
+  const sheet = getOrCreateSheet_('parametros');
+  const writeColumnAt_ = function (colIdx, headerText, valuesList, renameHeaderIfDifferent) {
+    const layout = findCatalogLayout_(sheet);
+    if (colIdx < 0) {
+      const nextCol = Math.max(1, sheet.getLastColumn() + 1);
+      sheet.getRange(layout.headerRow, nextCol).setValue(headerText);
+      colIdx = nextCol - 1;
+    } else if (renameHeaderIfDifferent && headerText && String(layout.headers[colIdx] || '').trim() !== headerText) {
+      sheet.getRange(layout.headerRow, colIdx + 1).setValue(headerText);
+    }
+
+    const startDataRow = layout.headerRow + 1;
+    const clearRowsCount = Math.max(1, sheet.getLastRow() - layout.headerRow);
+    if (sheet.getLastRow() >= startDataRow) {
+      sheet.getRange(startDataRow, colIdx + 1, clearRowsCount, 1).clearContent();
+    }
+    const cleanedList = dedupeStrings_(valuesList || []);
+    if (cleanedList.length > 0) {
+      const rows2d = cleanedList.map(function (v) { return [v]; });
+      sheet.getRange(startDataRow, colIdx + 1, rows2d.length, 1).setValues(rows2d);
+    }
+  };
+
+  if (d && Array.isArray(d.columns)) {
+    d.columns.forEach(function (colSpec) {
+      if (!colSpec || typeof colSpec !== 'object') return;
+      const layout = findCatalogLayout_(sheet);
+      const headerText = String(colSpec.header || '').trim();
+      const hNorm = normalizeCatalogHeaderText_(headerText);
+      let colIdx = -1;
+
+      if (typeof colSpec.colIndex === 'number' && colSpec.colIndex >= 0 && colSpec.colIndex < layout.headers.length) {
+        const existingNorm = normalizeCatalogHeaderText_(layout.headers[colSpec.colIndex]);
+        if (!existingNorm || existingNorm === hNorm) {
+          colIdx = colSpec.colIndex;
+        }
+      }
+      if (colIdx < 0 && hNorm) {
+        for (let c = 0; c < layout.headers.length; c++) {
+          if (normalizeCatalogHeaderText_(layout.headers[c]) === hNorm) {
+            colIdx = c;
+            break;
+          }
+        }
+      }
+      if (colIdx < 0 && colSpec.key && CATALOG_COLUMN_DEFS[colSpec.key]) {
+        colIdx = findCatalogColumnIdx_(layout.headers, colSpec.key);
+      }
+
+      const fallbackHeader = headerText || (colSpec.key && CATALOG_COLUMN_DEFS[colSpec.key] ? CATALOG_COLUMN_DEFS[colSpec.key].defaultHeader : 'Nueva Variable');
+      writeColumnAt_(colIdx, fallbackHeader, colSpec.values || [], false);
+    });
+    return 'Variables de Parámetros & Catálogo actualizadas en Google Sheets.';
+  }
+
+  const catalog = (d && d.catalog) ? d.catalog : d;
+  if (!catalog || typeof catalog !== 'object') {
+    throw new Error('Datos de catálogo inválidos.');
+  }
+  Object.keys(catalog).forEach(function (key) {
+    if (!Array.isArray(catalog[key])) return;
+    const layout = findCatalogLayout_(sheet);
+    const colIdx = CATALOG_COLUMN_DEFS[key] ? findCatalogColumnIdx_(layout.headers, key) : -1;
+    const defaultHdr = CATALOG_COLUMN_DEFS[key] ? CATALOG_COLUMN_DEFS[key].defaultHeader : key;
+    writeColumnAt_(colIdx, defaultHdr, catalog[key], false);
+  });
+
+  return 'Variables de Parámetros & Catálogo actualizadas en Google Sheets.';
+}
+
+function extractValidationOnlyOptions_(sheet, keyCandidates, headersLow) {
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  let colIdx = -1;
+  for (let i = 0; i < keyCandidates.length; i++) {
+    colIdx = resolveHeaderIndex_(headersLow, keyCandidates[i]);
+    if (colIdx >= 0) break;
+  }
+  if (colIdx < 0) return [];
+  const dvList = getAllowedListFromValidation_(sheet.getRange(2, colIdx + 1).getDataValidation());
+  return dedupeStrings_(dvList || []);
+}
+
+function getSheetHeadersLow_(sheet) {
+  if (!sheet || sheet.getLastColumn() < 1 || sheet.getLastRow() < 1) return [];
+  return sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0]
+    .map(function (h) { return String(h || '').trim().toLowerCase(); });
+}
+
+function buildSheetOptions_(catalogCols) {
+  const cols = Array.isArray(catalogCols) ? catalogCols : buildCatalogColumns_();
+  const prjSheet = findSheetBySchema_('proyectos');
+  const calSheet = findSheetBySchema_('calendario');
+  const comSheet = findSheetBySchema_('comunicaciones');
+  const entSheet = findSheetBySchema_('entregables');
+  const cliSheet = findSheetBySchema_('clientes');
+  const tesSheet = findSheetBySchema_('tesoreria');
+
+  const prjHdr = getSheetHeadersLow_(prjSheet);
+  const calHdr = getSheetHeadersLow_(calSheet);
+  const comHdr = getSheetHeadersLow_(comSheet);
+  const entHdr = getSheetHeadersLow_(entSheet);
+  const cliHdr = getSheetHeadersLow_(cliSheet);
+  const tesHdr = getSheetHeadersLow_(tesSheet);
+
+  const readCatOrValidation = function (catKey, targetSheet, targetHdr, colCandidates) {
+    const matched = cols.filter(function (c) { return c.key === catKey; });
+    if (matched.length > 0 && matched[0].values.length > 0) {
+      return matched[0].values;
+    }
+    if (targetSheet && colCandidates && colCandidates.length > 0) {
+      return extractValidationOnlyOptions_(targetSheet, colCandidates, targetHdr);
+    }
+    return [];
+  };
+
   return {
-    responsables: extractColumnOptions_(prjSheet, ['Responsable'], prjValues, userNames.concat(cliResp)),
-    estados: extractColumnOptions_(prjSheet, ['Estado Solicitud', 'Estado'], prjValues, []),
-    etapas: extractColumnOptions_(prjSheet, ['Etapa Framework Outside', 'Etapa'], prjValues, []),
-    prioridades: extractColumnOptions_(prjSheet, ['Prioridad'], prjValues, []),
-    lineas: extractColumnOptions_(prjSheet, ['Línea de Servicio', 'Linea'], prjValues, [])
+    lineas: readCatOrValidation('lineas', prjSheet, prjHdr, ['Línea de Servicio', 'Linea']),
+    etapas: readCatOrValidation('etapas', prjSheet, prjHdr, ['Etapa Framework Outside', 'Etapa']),
+    estados: readCatOrValidation('estados', prjSheet, prjHdr, ['Estado Solicitud', 'Estado']),
+    prioridades: readCatOrValidation('prioridades', prjSheet, prjHdr, ['Prioridad']),
+    responsables: readCatOrValidation('responsables', prjSheet, prjHdr, ['Responsable', 'Responsable Outside']),
+    tiposEvento: readCatOrValidation('tiposEvento', calSheet, calHdr, ['Tipo Evento', 'Tipo de Reunión', 'Tipo Reunión']),
+    canales: readCatOrValidation('canales', comSheet, comHdr, ['Canal']),
+    categoriasDoc: readCatOrValidation('categoriasDoc', entSheet, entHdr, ['Categoría', 'Categoria']),
+    estadosDoc: readCatOrValidation('estadosDoc', entSheet, entHdr, ['Estado']),
+    estadosHito: readCatOrValidation('estadosHito', calSheet, calHdr, ['Estado']),
+    estadosCobranza: readCatOrValidation('estadosCobranza', tesSheet, tesHdr, ['Estado Cobranza']),
+    tiposDocumento: readCatOrValidation('tiposDocumento', tesSheet, tesHdr, ['Tipo Documento']),
+    tiposPago: readCatOrValidation('tiposPago', tesSheet, tesHdr, ['Tipo de Pago']),
+    bancos: readCatOrValidation('bancos', tesSheet, tesHdr, ['Banco Abono']),
+    tiposRelacion: readCatOrValidation('tiposRelacion', cliSheet, cliHdr, ['Tipo Relación']),
+    estadosCuenta: readCatOrValidation('estadosCuenta', cliSheet, cliHdr, ['Estado Cuenta']),
+    ubicaciones: readCatOrValidation('ubicaciones', calSheet, calHdr, ['Ubicación / Sala'])
   };
 }
 
 function buildFullPayload_() {
-  const proyectos = readSheetObjects_('proyectos');
-  const clientes = readSheetObjects_('clientes');
+  const catalogCols = buildCatalogColumns_();
   return {
-    proyectos: proyectos,
-    clientes: clientes,
+    proyectos: readSheetObjects_('proyectos'),
+    clientes: readSheetObjects_('clientes'),
     contactos: readSheetObjects_('contactos'),
     comunicaciones: readSheetObjects_('comunicaciones'),
     entregables: readSheetObjects_('entregables'),
     calendario: readSheetObjects_('calendario'),
     tesoreria: readSheetObjects_('tesoreria'),
-    sheetOptions: buildSheetOptions_(proyectos, clientes)
+    sheetOptions: buildSheetOptions_(catalogCols),
+    catalogColumns: catalogCols
   };
 }
 

@@ -11,11 +11,20 @@ import {
   BoxArrowUpRight as ExternalLink,
   Trash as Trash2,
   ArrowRepeat as Loader2,
+  Sliders,
+  Plus,
+  GripVertical,
+  XLg as X,
 } from 'react-bootstrap-icons';
-import { AuthUser, Cliente, Contacto, Proyecto, ThemeMode } from '../../types';
+import { AuthUser, CatalogColumn, Cliente, Contacto, Proyecto, SheetOptions, ThemeMode } from '../../types';
 import { ConfirmDeleteModal, ModalShell } from '../ui/CardPrimitives';
 import { FULL_APPS_SCRIPT_CODE } from '../../data/appsScriptCode';
-import { getUserInitials, normalizeProfilePhotoUrl } from '../../services/api';
+import {
+  DEFAULT_CATALOG_COLUMNS,
+  DEFAULT_CATALOG_FALLBACKS,
+  getUserInitials,
+  normalizeProfilePhotoUrl,
+} from '../../services/api';
 
 /* ============================================================================
    1. LOGIN MODAL WITH BOKEH PARTICLE CANVAS
@@ -385,6 +394,7 @@ interface ConfigModalProps {
   scriptUrl: string;
   onSaveUrl: (url: string, shouldSync: boolean) => Promise<void>;
   onOpenLogin: () => void;
+  onOpenVariables?: () => void;
 }
 
 export const ConfigModal: React.FC<ConfigModalProps> = ({
@@ -393,6 +403,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
   scriptUrl,
   onSaveUrl,
   onOpenLogin,
+  onOpenVariables,
 }) => {
   const [urlInput, setUrlInput] = useState(scriptUrl);
   const [copied, setCopied] = useState(false);
@@ -453,7 +464,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
             <div className="flex items-center gap-2">
               <Database className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
               <span className="font-bold text-[var(--ink-primary)]">
-                Código Apps Script v2.1 Completo (Contactos, Sentido, Tesorería, Hitos, Drive y Gmail)
+                Código Apps Script v2.2 Completo (Parámetros A–L, Contactos, Tesorería, Hitos, Drive y Gmail)
               </span>
             </div>
             <button
@@ -480,16 +491,31 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenLogin();
-            }}
-            className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-semibold hover:border-[var(--border-strong)] cursor-pointer"
-          >
-            Ir a Iniciar Sesión
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenLogin();
+              }}
+              className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-semibold hover:border-[var(--border-strong)] cursor-pointer"
+            >
+              Ir a Iniciar Sesión
+            </button>
+            {onOpenVariables && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenVariables();
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-semibold hover:border-[var(--border-strong)] text-[var(--ink-primary)] cursor-pointer"
+              >
+                <Sliders className="w-3.5 h-3.5 text-indigo-500 dark:text-[#BFB2EA]" />
+                <span>Variables & Catálogo</span>
+              </button>
+            )}
+          </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -1005,12 +1031,31 @@ export const SendEmailModal: React.FC<SendEmailModalProps> = ({
           </div>
           <div>
             <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Proyecto asociado</label>
-            <input
-              type="text"
+            <select
               value={proyecto}
               onChange={(e) => setProyecto(e.target.value)}
               className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-            />
+            >
+              <option value="">— Sin proyecto específico —</option>
+              {(cliente
+                ? proyectos.filter((p) => p.cliente.trim().toLowerCase() === cliente.trim().toLowerCase())
+                : proyectos
+              ).map((p) => {
+                const label = `${p.id} · ${p.iniciativa}`;
+                return (
+                  <option key={p.id} value={label}>
+                    {label}
+                  </option>
+                );
+              })}
+              {proyecto &&
+                !(cliente
+                  ? proyectos.filter((p) => p.cliente.trim().toLowerCase() === cliente.trim().toLowerCase())
+                  : proyectos
+                ).some((p) => `${p.id} · ${p.iniciativa}` === proyecto || p.id === proyecto) && (
+                  <option value={proyecto}>{proyecto}</option>
+                )}
+            </select>
           </div>
         </div>
 
@@ -1330,3 +1375,619 @@ export const SendWhatsAppModal: React.FC<SendWhatsAppModalProps> = ({
     </ModalShell>
   );
 };
+
+/* ============================================================================
+   7. CONFIGURACIÓN DE VARIABLES & CATÁLOGO (TODAS LAS COLUMNAS A–L+)
+============================================================================ */
+type CatalogKey = keyof Required<SheetOptions>;
+
+const CATALOG_HINTS: Record<string, string> = {
+  lineas: 'Opciones de Línea de Servicio para proyectos y filtros.',
+  etapas: 'Etapas del Framework Outside para tablero y seguimiento.',
+  estados: 'Estados comerciales/operativos del portafolio.',
+  prioridades: 'Niveles de prioridad para iniciativas.',
+  responsables: 'Nombres exactos permitidos en Proyectos, Clientes y Bitácora.',
+  tiposEvento: 'Tipos de reunión y evento en Calendario & Hitos.',
+  canales: 'Canales de comunicación registrados en Bitácora.',
+  categoriasDoc: 'Categorías documentales en Entregables & Drive.',
+  estadosDoc: 'Estados de revisión y aprobación de entregables.',
+  estadosHito: 'Estados permitidos para hitos y reuniones del roadmap.',
+  estadosCobranza: 'Estados de cobranza para Proyectos y Tesorería.',
+  tiposDocumento: 'Tipos de documento tributario / presupuesto en Tesorería.',
+  tiposPago: 'Medios o formas de pago en Tesorería.',
+  bancos: 'Bancos de abono disponibles en Tesorería.',
+  tiposRelacion: 'Tipos de relación comercial en Clientes.',
+  estadosCuenta: 'Estados de cuenta disponibles en Clientes.',
+  ubicaciones: 'Salas, modalidades o ubicaciones de reunión.',
+};
+
+interface VariablesModalProps {
+  open: boolean;
+  onClose: () => void;
+  sheetOptions?: SheetOptions;
+  catalogColumns?: CatalogColumn[];
+  isLiveConnected: boolean;
+  onOpenConfig?: () => void;
+  onSaveCatalog: (payload: { columns: CatalogColumn[]; sheetOptions: SheetOptions }) => Promise<void>;
+}
+
+interface CatalogDraftItem {
+  id: string;
+  value: string;
+}
+
+interface CatalogDraftColumn {
+  uid: string;
+  colIndex: number;
+  colLetter: string;
+  header: string;
+  key?: string;
+  items: CatalogDraftItem[];
+}
+
+function colIndexToLetterClient(idx: number): string {
+  let n = idx + 1;
+  let out = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+export const VariablesModal: React.FC<VariablesModalProps> = ({
+  open,
+  onClose,
+  sheetOptions,
+  catalogColumns,
+  isLiveConnected,
+  onOpenConfig,
+  onSaveCatalog,
+}) => {
+  const [columns, setColumns] = useState<CatalogDraftColumn[]>([]);
+  const [activeUid, setActiveUid] = useState<string>('');
+  const [newItemText, setNewItemText] = useState('');
+  const [addingColOpen, setAddingColOpen] = useState(false);
+  const [newColHeader, setNewColHeader] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+
+  const itemSeqRef = useRef(1);
+  const colSeqRef = useRef(1);
+  const listContainerRef = useRef<HTMLDivElement>(null);
+  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const columnsRef = useRef(columns);
+  columnsRef.current = columns;
+  const activeUidRef = useRef(activeUid);
+  activeUidRef.current = activeUid;
+
+  const makeDraftItems = (values: string[]): CatalogDraftItem[] =>
+    values.map((value) => ({
+      id: `var-${itemSeqRef.current++}`,
+      value,
+    }));
+
+  useEffect(() => {
+    if (!open) return;
+
+    let built: CatalogDraftColumn[] = [];
+    if (catalogColumns && catalogColumns.length > 0) {
+      built = catalogColumns.map((col, idx) => ({
+        uid: `col-${colSeqRef.current++}`,
+        colIndex: col.colIndex ?? idx,
+        colLetter: col.colLetter || colIndexToLetterClient(col.colIndex ?? idx),
+        header: col.header,
+        key: col.key,
+        items: makeDraftItems(col.values || []),
+      }));
+    } else {
+      built = DEFAULT_CATALOG_COLUMNS.map((def, idx) => {
+        const fromSheet = (sheetOptions?.[def.key] || []).map((v) => v.trim()).filter(Boolean);
+        const list = fromSheet.length > 0 ? Array.from(new Set(fromSheet)) : [...DEFAULT_CATALOG_FALLBACKS[def.key]];
+        return {
+          uid: `col-${colSeqRef.current++}`,
+          colIndex: idx,
+          colLetter: def.colLetter,
+          header: def.header,
+          key: def.key,
+          items: makeDraftItems(list),
+        };
+      });
+    }
+
+    setColumns(built);
+    setActiveUid(built[0]?.uid || '');
+    setNewItemText('');
+    setAddingColOpen(false);
+    setNewColHeader('');
+    setDraggingId(null);
+  }, [open, catalogColumns, sheetOptions]);
+
+  const activeColumn = columns.find((c) => c.uid === activeUid) || columns[0] || null;
+  const currentList = activeColumn?.items || [];
+  const activeHint =
+    (activeColumn?.key && CATALOG_HINTS[activeColumn.key]) ||
+    'Valores configurados para esta columna en Parámetros & Catálogo.';
+
+  const handleAddColumn = () => {
+    const header = newColHeader.trim();
+    if (!header) return;
+    const existing = columns.find((c) => c.header.toLowerCase() === header.toLowerCase());
+    if (existing) {
+      setActiveUid(existing.uid);
+      setNewColHeader('');
+      setAddingColOpen(false);
+      return;
+    }
+    const nextIdx = columns.reduce((max, c) => Math.max(max, c.colIndex), -1) + 1;
+    const newCol: CatalogDraftColumn = {
+      uid: `col-${colSeqRef.current++}`,
+      colIndex: nextIdx,
+      colLetter: colIndexToLetterClient(nextIdx),
+      header,
+      items: [],
+    };
+    setColumns((prev) => [...prev, newCol]);
+    setActiveUid(newCol.uid);
+    setNewColHeader('');
+    setAddingColOpen(false);
+  };
+
+  const handleAddItem = () => {
+    if (!activeColumn) return;
+    const val = newItemText.trim();
+    if (!val) return;
+    if (currentList.some((x) => x.value.toLowerCase() === val.toLowerCase())) {
+      setNewItemText('');
+      return;
+    }
+    setColumns((prev) =>
+      prev.map((col) =>
+        col.uid === activeColumn.uid
+          ? { ...col, items: [...col.items, { id: `var-${itemSeqRef.current++}`, value: val }] }
+          : col
+      )
+    );
+    setNewItemText('');
+  };
+
+  const handleUpdateItem = (itemId: string, nextVal: string) => {
+    if (!activeColumn) return;
+    setColumns((prev) =>
+      prev.map((col) =>
+        col.uid === activeColumn.uid
+          ? {
+              ...col,
+              items: col.items.map((item) => (item.id === itemId ? { ...item, value: nextVal } : item)),
+            }
+          : col
+      )
+    );
+  };
+
+  const handleMoveItem = (index: number, dir: -1 | 1) => {
+    if (!activeColumn) return;
+    const target = index + dir;
+    if (target < 0 || target >= currentList.length) return;
+    setColumns((prev) =>
+      prev.map((col) => {
+        if (col.uid !== activeColumn.uid) return col;
+        const copy = [...col.items];
+        const [moved] = copy.splice(index, 1);
+        copy.splice(target, 0, moved);
+        return { ...col, items: copy };
+      })
+    );
+  };
+
+  const handleDeleteItem = (itemId: string) => {
+    if (!activeColumn) return;
+    setColumns((prev) =>
+      prev.map((col) =>
+        col.uid === activeColumn.uid
+          ? { ...col, items: col.items.filter((item) => item.id !== itemId) }
+          : col
+      )
+    );
+  };
+
+  const handleStartDrag = (e: React.PointerEvent<HTMLButtonElement>, itemId: string) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    setDraggingId(itemId);
+
+    const prevUserSelect = document.body.style.userSelect;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'grabbing';
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const container = listContainerRef.current;
+      if (container) {
+        const containerRect = container.getBoundingClientRect();
+        if (moveEvent.clientY < containerRect.top + 24) {
+          container.scrollTop -= 8;
+        } else if (moveEvent.clientY > containerRect.bottom - 24) {
+          container.scrollTop += 8;
+        }
+      }
+
+      const targetUid = activeUidRef.current;
+      const col = columnsRef.current.find((c) => c.uid === targetUid);
+      if (!col) return;
+      const list = col.items;
+      const currentIndex = list.findIndex((x) => x.id === itemId);
+      if (currentIndex < 0) return;
+
+      let targetIndex = currentIndex;
+
+      if (currentIndex > 0) {
+        const prevItem = list[currentIndex - 1];
+        const prevEl = rowRefs.current[prevItem.id];
+        if (prevEl) {
+          const rect = prevEl.getBoundingClientRect();
+          if (moveEvent.clientY < rect.top + rect.height * 0.5) {
+            targetIndex = currentIndex - 1;
+          }
+        }
+      }
+
+      if (targetIndex === currentIndex && currentIndex < list.length - 1) {
+        const nextItem = list[currentIndex + 1];
+        const nextEl = rowRefs.current[nextItem.id];
+        if (nextEl) {
+          const rect = nextEl.getBoundingClientRect();
+          if (moveEvent.clientY > rect.top + rect.height * 0.5) {
+            targetIndex = currentIndex + 1;
+          }
+        }
+      }
+
+      if (targetIndex !== currentIndex) {
+        setColumns((prev) =>
+          prev.map((c) => {
+            if (c.uid !== targetUid) return c;
+            const copy = [...c.items];
+            const idx = copy.findIndex((x) => x.id === itemId);
+            if (idx < 0 || idx === targetIndex) return c;
+            const [moved] = copy.splice(idx, 1);
+            copy.splice(targetIndex, 0, moved);
+            return { ...c, items: copy };
+          })
+        );
+      }
+    };
+
+    const stopDrag = () => {
+      setDraggingId(null);
+      document.body.style.userSelect = prevUserSelect;
+      document.body.style.cursor = prevCursor;
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', stopDrag);
+      window.removeEventListener('pointercancel', stopDrag);
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', stopDrag);
+    window.addEventListener('pointercancel', stopDrag);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const cleanList = (arr: CatalogDraftItem[]) => {
+        const seen = new Set<string>();
+        const out: string[] = [];
+        arr.forEach((raw) => {
+          const clean = raw.value.trim();
+          if (!clean) return;
+          const low = clean.toLowerCase();
+          if (seen.has(low)) return;
+          seen.add(low);
+          out.push(clean);
+        });
+        return out;
+      };
+
+      const finalCols: CatalogColumn[] = columns.map((col) => ({
+        colIndex: col.colIndex,
+        colLetter: col.colLetter,
+        header: col.header,
+        key: col.key,
+        values: cleanList(col.items),
+      }));
+
+      const nextSheetOptions: SheetOptions = { ...(sheetOptions || {}) };
+      finalCols.forEach((col) => {
+        if (col.key) {
+          nextSheetOptions[col.key as CatalogKey] = col.values;
+        }
+      });
+
+      await onSaveCatalog({
+        columns: finalCols,
+        sheetOptions: nextSheetOptions,
+      });
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const needsScriptUpdateForCols = isLiveConnected && (!catalogColumns || catalogColumns.length === 0);
+
+  return (
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      title="Configuración de Variables & Catálogo"
+      subtitle={
+        isLiveConnected
+          ? `Sincronizado con Parámetros & Catálogo (${columns.length} columnas detectadas)`
+          : 'Modo Demo local · Define todas las listas desplegables (A–L)'
+      }
+      maxWidthClass="max-w-4xl"
+    >
+      <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+        {needsScriptUpdateForCols && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px]">
+            <span>
+              Tu Apps Script actual no reporta aún todas las columnas A–L de <span className="font-mono">Parámetros &amp; Catálogo</span>. Actualiza el código <span className="font-mono">.gs</span> (v2.2) en Configuración y publica una Nueva implementación.
+            </span>
+            {onOpenConfig && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenConfig();
+                }}
+                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 font-bold cursor-pointer shrink-0"
+              >
+                Abrir Configuración
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-[245px_1fr] gap-4 items-start">
+          {/* Column selector (A - L+) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between px-1 pb-0.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                Columnas ({columns.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setAddingColOpen((v) => !v)}
+                className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 dark:text-[#BFB2EA] hover:underline cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Nueva Columna</span>
+              </button>
+            </div>
+
+            {addingColOpen && (
+              <div className="p-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-1.5">
+                <input
+                  type="text"
+                  value={newColHeader}
+                  onChange={(e) => setNewColHeader(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddColumn();
+                    }
+                  }}
+                  placeholder="Nombre columna (ej. Modalidad)"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)] text-[11px] focus:outline-none focus:border-indigo-500"
+                />
+                <div className="flex justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddingColOpen(false);
+                      setNewColHeader('');
+                    }}
+                    className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] text-[var(--ink-secondary)] text-[10px] font-semibold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddColumn}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-bold cursor-pointer"
+                  >
+                    Crear
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="max-h-[340px] overflow-y-auto custom-scrollbar space-y-1 pr-1">
+              {columns.map((col) => {
+                const active = activeColumn?.uid === col.uid;
+                return (
+                  <button
+                    key={col.uid}
+                    type="button"
+                    onClick={() => {
+                      setActiveUid(col.uid);
+                      setNewItemText('');
+                      setDraggingId(null);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left font-semibold transition-colors cursor-pointer border ${
+                      active
+                        ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
+                        : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border-[var(--border-subtle)]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-5 h-5 rounded-md text-[10px] font-mono font-bold inline-flex items-center justify-center shrink-0 ${
+                          active
+                            ? 'bg-white/20 text-white'
+                            : 'bg-[var(--bg-elevated)] text-[var(--ink-muted)]'
+                        }`}
+                      >
+                        {col.colLetter}
+                      </span>
+                      <span className="truncate">{col.header}</span>
+                    </div>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums shrink-0 ${
+                        active ? 'bg-white/20 text-white' : 'bg-[var(--bg-elevated)] text-[var(--ink-muted)]'
+                      }`}
+                    >
+                      {col.items.length}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Active column editor */}
+          {activeColumn && (
+            <div className="rounded-2xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-3.5 space-y-3">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-bold text-sm text-[var(--ink-primary)] truncate">
+                    {activeColumn.header}
+                  </h4>
+                  <span className="text-[10px] font-mono text-[var(--ink-muted)] shrink-0">
+                    Columna {activeColumn.colLetter}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
+                  {activeHint} Arrastra para definir el orden o prioridad.
+                </p>
+              </div>
+
+              {/* Add new value */}
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newItemText}
+                  onChange={(e) => setNewItemText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddItem();
+                    }
+                  }}
+                  placeholder={`Agregar valor a ${activeColumn.header}...`}
+                  className="flex-1 px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-indigo-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddItem}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Agregar</span>
+                </button>
+              </div>
+
+              {/* Values list (drag & drop sortable) */}
+              <div
+                ref={listContainerRef}
+                className="max-h-72 overflow-y-auto custom-scrollbar space-y-1.5 pr-1"
+              >
+                {currentList.length === 0 ? (
+                  <div className="py-6 text-center text-[var(--ink-muted)]">
+                    Sin valores configurados en esta columna.
+                  </div>
+                ) : (
+                  currentList.map((item, idx) => {
+                    const isDragging = draggingId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        ref={(el) => {
+                          rowRefs.current[item.id] = el;
+                        }}
+                        className={`flex items-center gap-1.5 rounded-xl px-2 py-1.5 border transition-all ${
+                          isDragging
+                            ? 'bg-indigo-600/15 border-indigo-500 shadow-lg scale-[1.01] z-10'
+                            : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onPointerDown={(e) => handleStartDrag(e, item.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'ArrowUp') {
+                              e.preventDefault();
+                              handleMoveItem(idx, -1);
+                            } else if (e.key === 'ArrowDown') {
+                              e.preventDefault();
+                              handleMoveItem(idx, 1);
+                            }
+                          }}
+                          title="Arrastrar para reordenar (o usar ↑ / ↓)"
+                          aria-label={`Reordenar ${item.value}`}
+                          className={`p-1 rounded-lg touch-none shrink-0 transition-colors ${
+                            isDragging
+                              ? 'text-indigo-500 dark:text-[#BFB2EA] cursor-grabbing'
+                              : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)] cursor-grab'
+                          }`}
+                        >
+                          <GripVertical className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="w-5 text-[10px] font-mono text-[var(--ink-muted)] text-center shrink-0 tabular-nums">
+                          {idx + 1}
+                        </span>
+                        <input
+                          type="text"
+                          value={item.value}
+                          onChange={(e) => handleUpdateItem(item.id, e.target.value)}
+                          className="flex-1 bg-transparent text-[var(--ink-primary)] text-xs focus:outline-none min-w-0"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteItem(item.id)}
+                          title="Eliminar"
+                          aria-label={`Eliminar ${item.value}`}
+                          className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+          <p className="text-[11px] text-[var(--ink-muted)]">
+            Los desplegables del SaaS leen exclusivamente de estas listas de <span className="font-mono">Parámetros &amp; Catálogo</span>.
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
+            >
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>{saving ? 'Guardando...' : 'Guardar Variables'}</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};
+
+

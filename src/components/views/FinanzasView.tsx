@@ -18,10 +18,16 @@ import {
 } from 'react-bootstrap-icons';
 import { AppData, GlobalFilters, MovimientoTesoreria, TreasuryAttachment } from '../../types';
 import {
+  buildClienteSelectOptions,
+  buildProyectoSelectOptions,
+  DEFAULT_CATALOG_FALLBACKS,
+  extractProjectKey,
   formatCLP,
   formatDateDisplay,
   formatShortCLP,
+  matchOptionByNormalized,
   matchesCommonFilters,
+  mergeSelectOptions,
 } from '../../services/api';
 import {
   ConfirmDeleteModal,
@@ -42,14 +48,7 @@ interface FinanzasViewProps {
   onDeleteMovimiento: (id: string) => Promise<void>;
 }
 
-const COLLECTION_STATES = [
-  'Presupuesto',
-  'Aprobado x Facturar',
-  'Facturado x Pagar',
-  'Pagado',
-  'Rechazado',
-  'Anulado',
-] as const;
+const COLLECTION_STATES = DEFAULT_CATALOG_FALLBACKS.estadosCobranza;
 
 const CURRENT_MONTH_KEY = '2026-12';
 const PREV_MONTH_KEY = '2026-11';
@@ -131,9 +130,74 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
   });
   const [pendingAttachment, setPendingAttachment] = useState<TreasuryAttachment | null>(null);
 
+  const collectionStates = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.estadosCobranza, COLLECTION_STATES),
+    [data.sheetOptions?.estadosCobranza]
+  );
+
+  const formEstadoOptions = useMemo(
+    () =>
+      mergeSelectOptions(
+        data.sheetOptions?.estadosCobranza,
+        COLLECTION_STATES,
+        formState.estado,
+        Boolean(editingRec)
+      ),
+    [data.sheetOptions?.estadosCobranza, formState.estado, editingRec]
+  );
+
+  const tipoDocumentoOptions = useMemo(
+    () =>
+      mergeSelectOptions(
+        data.sheetOptions?.tiposDocumento,
+        DEFAULT_CATALOG_FALLBACKS.tiposDocumento,
+        formState.tipoDocumento,
+        Boolean(editingRec)
+      ),
+    [data.sheetOptions?.tiposDocumento, formState.tipoDocumento, editingRec]
+  );
+
+  const tipoPagoOptions = useMemo(
+    () =>
+      mergeSelectOptions(
+        data.sheetOptions?.tiposPago,
+        DEFAULT_CATALOG_FALLBACKS.tiposPago,
+        formState.tipoPago,
+        Boolean(editingRec)
+      ),
+    [data.sheetOptions?.tiposPago, formState.tipoPago, editingRec]
+  );
+
+  const bancoAbonoOptions = useMemo(
+    () =>
+      mergeSelectOptions(
+        data.sheetOptions?.bancos,
+        DEFAULT_CATALOG_FALLBACKS.bancos,
+        formState.bancoAbono,
+        Boolean(editingRec)
+      ),
+    [data.sheetOptions?.bancos, formState.bancoAbono, editingRec]
+  );
+
   const bancos = useMemo(
-    () => Array.from(new Set(data.tesoreria.map((r) => r.bancoAbono).filter(Boolean))),
-    [data.tesoreria]
+    () =>
+      Array.from(
+        new Set([
+          ...(data.sheetOptions?.bancos || []),
+          ...data.tesoreria.map((r) => r.bancoAbono).filter(Boolean),
+        ])
+      ),
+    [data.sheetOptions?.bancos, data.tesoreria]
+  );
+
+  const formClienteOptions = useMemo(
+    () => buildClienteSelectOptions(data, formState.cliente, Boolean(editingRec)),
+    [data, formState.cliente, editingRec]
+  );
+
+  const formProyectoOptions = useMemo(
+    () => buildProyectoSelectOptions(data, formState.cliente, formState.proyecto, Boolean(editingRec)),
+    [data, formState.cliente, formState.proyecto, editingRec]
   );
 
   // Records matching global cascading filters + local banco filter
@@ -300,38 +364,100 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
   const openMovementModal = (rec: MovimientoTesoreria | null, mode: 'new' | 'edit' | 'payment') => {
     setEditingRec(rec);
     setModalMode(mode);
+    const defaultTipoDoc =
+      mergeSelectOptions(data.sheetOptions?.tiposDocumento, DEFAULT_CATALOG_FALLBACKS.tiposDocumento)[0] ||
+      'Factura';
+    const defaultEstadoNew =
+      collectionStates.find((s) => s.toLowerCase().includes('aprobado')) ||
+      collectionStates[0] ||
+      'Aprobado x Facturar';
+    const defaultTipoPago =
+      mergeSelectOptions(data.sheetOptions?.tiposPago, DEFAULT_CATALOG_FALLBACKS.tiposPago)[0] ||
+      'Transferencia';
+    const defaultBanco =
+      mergeSelectOptions(data.sheetOptions?.bancos, DEFAULT_CATALOG_FALLBACKS.bancos)[0] ||
+      'Santander';
+
     if (rec) {
+      const pagoEstado =
+        collectionStates.find((s) => s.toLowerCase() === 'pagado') || 'Pagado';
+      const tipoDocOpts = mergeSelectOptions(
+        data.sheetOptions?.tiposDocumento,
+        DEFAULT_CATALOG_FALLBACKS.tiposDocumento,
+        rec.tipoDocumento,
+        true
+      );
+      const estOpts = mergeSelectOptions(
+        data.sheetOptions?.estadosCobranza,
+        COLLECTION_STATES,
+        rec.estado,
+        true
+      );
+      const tpOpts = mergeSelectOptions(
+        data.sheetOptions?.tiposPago,
+        DEFAULT_CATALOG_FALLBACKS.tiposPago,
+        rec.tipoPago,
+        true
+      );
+      const bOpts = mergeSelectOptions(
+        data.sheetOptions?.bancos,
+        DEFAULT_CATALOG_FALLBACKS.bancos,
+        rec.bancoAbono,
+        true
+      );
+      const rawProyKey = extractProjectKey(rec.proyecto || '').toLowerCase();
+      const matchedProy = rawProyKey
+        ? data.proyectos.find(
+            (p) =>
+              p.id.toLowerCase() === rawProyKey ||
+              p.iniciativa.toLowerCase() === (rec.proyecto || '').trim().toLowerCase()
+          )
+        : null;
       setFormState({
-        fecha: rec.fecha || '2026-12-01',
-        tipoDocumento: rec.tipoDocumento || 'Factura',
+        fecha: rec.fecha || new Date().toISOString().slice(0, 10),
+        tipoDocumento: matchOptionByNormalized(tipoDocOpts, rec.tipoDocumento || defaultTipoDoc),
         numDocumento: rec.numDocumento || '',
         glosa: rec.glosa || '',
         cliente: rec.cliente || '',
-        proyecto: rec.proyecto || '',
+        proyecto: matchedProy ? matchedProy.id : rec.proyecto || '',
         neto: rec.neto || 0,
-        fechaPago: mode === 'payment' ? rec.fechaPago || '2026-12-01' : rec.fechaPago || '',
+        fechaPago: mode === 'payment' ? rec.fechaPago || new Date().toISOString().slice(0, 10) : rec.fechaPago || '',
         montoPago: mode === 'payment' ? rec.montoPago || rec.neto || 0 : rec.montoPago || 0,
-        estado: mode === 'payment' ? 'Pagado' : rec.estado || 'Presupuesto',
-        tipoPago: rec.tipoPago || 'Transferencia',
-        bancoAbono: rec.bancoAbono || 'Santander',
+        estado:
+          mode === 'payment'
+            ? pagoEstado
+            : matchOptionByNormalized(estOpts, rec.estado || 'Presupuesto'),
+        tipoPago: matchOptionByNormalized(tpOpts, rec.tipoPago || defaultTipoPago),
+        bancoAbono: matchOptionByNormalized(bOpts, rec.bancoAbono || defaultBanco),
         notas: rec.notas || '',
         docCategory: rec.attachment?.category || 'Copia de Factura',
       });
       setPendingAttachment(rec.attachment ? { ...rec.attachment } : null);
     } else {
+      const matchedProy = filters.proyecto
+        ? data.proyectos.find(
+            (p) =>
+              p.id.toLowerCase() === filters.proyecto.toLowerCase() ||
+              p.iniciativa.toLowerCase() === filters.proyecto.toLowerCase()
+          )
+        : null;
+      const defaultCli = filters.cliente || matchedProy?.cliente || '';
+      const firstCliProj = defaultCli
+        ? data.proyectos.find((p) => p.cliente.trim().toLowerCase() === defaultCli.trim().toLowerCase())
+        : null;
       setFormState({
-        fecha: '2026-12-01',
-        tipoDocumento: 'Factura',
+        fecha: new Date().toISOString().slice(0, 10),
+        tipoDocumento: defaultTipoDoc,
         numDocumento: '',
         glosa: '',
-        cliente: filters.cliente || '',
-        proyecto: filters.proyecto || '',
+        cliente: defaultCli,
+        proyecto: matchedProy ? matchedProy.id : filters.proyecto || firstCliProj?.id || '',
         neto: 0,
         fechaPago: '',
         montoPago: 0,
-        estado: 'Aprobado x Facturar',
-        tipoPago: 'Transferencia',
-        bancoAbono: 'Santander',
+        estado: defaultEstadoNew,
+        tipoPago: defaultTipoPago,
+        bancoAbono: defaultBanco,
         notas: '',
         docCategory: 'Copia de Factura',
       });
@@ -876,7 +1002,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
             Todos los estados ({baseRecords.length})
           </button>
 
-          {COLLECTION_STATES.map((st) => {
+          {collectionStates.map((st) => {
             const count = baseRecords.filter((r) => r.estado === st).length;
             const active = localEstado === st;
             return (
@@ -1080,11 +1206,11 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                 onChange={(e) => setFormState((s) => ({ ...s, tipoDocumento: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                <option value="Factura">Factura</option>
-                <option value="Boleta Honorarios">Boleta Honorarios</option>
-                <option value="Presupuesto">Presupuesto</option>
-                <option value="Orden de Compra">Orden de Compra</option>
-                <option value="Nota de Crédito">Nota de Crédito</option>
+                {tipoDocumentoOptions.map((td) => (
+                  <option key={td} value={td}>
+                    {td}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -1102,29 +1228,49 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Cliente</label>
-              <input
-                type="text"
+              <select
                 required
-                list="tesClientesList"
                 value={formState.cliente}
-                onChange={(e) => setFormState((s) => ({ ...s, cliente: e.target.value }))}
+                onChange={(e) => {
+                  const nextCli = e.target.value;
+                  setFormState((s) => {
+                    const matchingProjects = data.proyectos.filter(
+                      (p) => p.cliente.trim().toLowerCase() === nextCli.trim().toLowerCase()
+                    );
+                    const stillValid = matchingProjects.some((p) => p.id === s.proyecto);
+                    return {
+                      ...s,
+                      cliente: nextCli,
+                      proyecto: stillValid ? s.proyecto : matchingProjects[0]?.id || '',
+                    };
+                  });
+                }}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-              />
-              <datalist id="tesClientesList">
-                {data.clientes.map((c) => (
-                  <option key={c.id} value={c.empresa} />
+              >
+                <option value="" disabled>
+                  Selecciona un cliente...
+                </option>
+                {formClienteOptions.map((empresa) => (
+                  <option key={empresa} value={empresa}>
+                    {empresa}
+                  </option>
                 ))}
-              </datalist>
+              </select>
             </div>
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Proyecto</label>
-              <input
-                type="text"
-                required
+              <select
                 value={formState.proyecto}
                 onChange={(e) => setFormState((s) => ({ ...s, proyecto: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-              />
+              >
+                <option value="">— Sin proyecto específico —</option>
+                {formProyectoOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Glosa</label>
@@ -1180,7 +1326,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                 onChange={(e) => setFormState((s) => ({ ...s, estado: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-semibold"
               >
-                {COLLECTION_STATES.map((st) => (
+                {formEstadoOptions.map((st) => (
                   <option key={st} value={st}>
                     {st}
                   </option>
@@ -1194,11 +1340,11 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                 onChange={(e) => setFormState((s) => ({ ...s, tipoPago: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                <option value="Transferencia">Transferencia</option>
-                <option value="Traspaso">Traspaso</option>
-                <option value="Cheque">Cheque</option>
-                <option value="Tarjeta / Portal">Tarjeta / Portal</option>
-                <option value="Por definir">Por definir</option>
+                {tipoPagoOptions.map((tp) => (
+                  <option key={tp} value={tp}>
+                    {tp}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -1208,12 +1354,11 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                 onChange={(e) => setFormState((s) => ({ ...s, bancoAbono: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                <option value="Santander">Santander</option>
-                <option value="Banco de Chile">Banco de Chile</option>
-                <option value="BCI">BCI</option>
-                <option value="Itaú">Itaú</option>
-                <option value="Scotiabank">Scotiabank</option>
-                <option value="Por definir">Por definir</option>
+                {bancoAbonoOptions.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
               </select>
             </div>
           </div>

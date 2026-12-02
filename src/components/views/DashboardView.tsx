@@ -32,6 +32,7 @@ import {
 import { AppData, Comunicacion, GlobalFilters, Hito, Proyecto } from '../../types';
 import {
   formatCLP,
+  formatDateDisplay,
   formatShortCLP,
   matchesCommonFilters,
   normalizeRespName,
@@ -470,9 +471,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [filteredProyectos]);
 
-  // 2. Follow Ups from Hitos + Comunicaciones Próxima Acción
+  // 2. Follow Ups from Hitos + Comunicaciones Próxima Acción (upcoming only)
   const followUpItems = useMemo(() => {
-    const refDate = new Date(2026, 11, 1); // Reference baseline 2026-12-01
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const list: Array<{
       id: string;
       cliente: string;
@@ -492,16 +494,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       .filter((h) => !['realizado', 'rechazado'].includes(h.estado.toLowerCase()))
       .forEach((h) => {
         const d = parseLocalDate(h.fecha);
-        const diff = d ? Math.round((d.getTime() - refDate.getTime()) / 86400000) : 3;
+        if (!d) return;
+        const diff = Math.round((d.getTime() - today.getTime()) / 86400000);
         const ch = h.channel === 'mail' ? 'mail' : h.channel === 'whatsapp' ? 'whatsapp' : 'reunion';
         list.push({
           id: h.id,
           cliente: h.cliente,
           proyecto: h.proyecto,
           date: h.fecha,
-          dayLabel: `${h.fecha} · ${h.bloque || '10:00'}`,
-          daysOut: Math.max(0, diff),
-          urgent: diff <= 4,
+          dayLabel: `${formatDateDisplay(h.fecha)} · ${h.bloque || '10:00'}`,
+          daysOut: diff,
+          urgent: diff >= 0 && diff <= 4,
           motivo: h.titulo,
           channel: ch,
           sourceType: 'hito',
@@ -513,7 +516,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       .filter((c) => c.proximaAccion && c.fechaLimite)
       .forEach((c) => {
         const d = parseLocalDate(c.fechaLimite);
-        const diff = d ? Math.round((d.getTime() - refDate.getTime()) / 86400000) : 5;
+        if (!d) return;
+        const diff = Math.round((d.getTime() - today.getTime()) / 86400000);
         const low = c.canal.toLowerCase();
         const ch = low.includes('whatsapp')
           ? 'whatsapp'
@@ -527,9 +531,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           cliente: c.cliente,
           proyecto: c.proyecto,
           date: c.fechaLimite,
-          dayLabel: `${c.fechaLimite} · Compromiso`,
-          daysOut: Math.max(0, diff),
-          urgent: diff <= 3,
+          dayLabel: `${formatDateDisplay(c.fechaLimite)} · Compromiso`,
+          daysOut: diff,
+          urgent: diff >= 0 && diff <= 3,
           motivo: c.proximaAccion,
           channel: ch,
           sourceType: 'comunicacion',
@@ -538,13 +542,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       });
 
     return list
-      .filter((item) => item.daysOut <= followUpHorizon)
+      .filter((item) => item.daysOut >= 0 && item.daysOut <= followUpHorizon)
       .sort((a, b) => a.date.localeCompare(b.date));
   }, [filteredHitos, filteredComs, followUpHorizon]);
 
-  // 3. Activity Feed
+  // 3. Activity Feed (Strictly last 7 days)
   const activityStats = useMemo(() => {
-    const sorted = [...filteredComs].sort((a, b) => b.fecha.localeCompare(a.fecha));
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const recentComs = filteredComs.filter((c) => {
+      const d = parseLocalDate(c.fecha);
+      if (!d) return false;
+      const diffDays = Math.round((today.getTime() - d.getTime()) / 86400000);
+      return diffDays >= -1 && diffDays <= 7;
+    });
+    const sorted = [...recentComs].sort((a, b) => b.fecha.localeCompare(a.fecha));
     let reunions = 0;
     let emails = 0;
     let comms = 0;
@@ -593,7 +605,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // 5. Engagement & Contact Health (Unified 10-channel radial graph)
   const engagementStats = useMemo(() => {
-    const refDate = new Date(2026, 11, 1);
+    const now = new Date();
+    const refDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
     const viewComs =
       engagementView === 'totales'
@@ -860,7 +873,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           {/* Pipeline Visual Orgánico (homologado con tema claro/oscuro SaaS) */}
-          <SemanticCard accent="indigo" className="p-4 sm:p-5 flex-1 flex flex-col justify-between relative overflow-hidden">
+          <SemanticCard accent="indigo" className="p-4 sm:p-5 flex-1 flex flex-col relative overflow-hidden">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <div className="flex items-center gap-2">
@@ -991,8 +1004,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* RIGHT 4/12: FOLLOW UP */}
         <aside id="dash-sec-followup" className="lg:col-span-4 scroll-mt-28 flex">
-          <SemanticCard accent="amber" className="p-4 sm:p-5 w-full flex flex-col justify-between">
-            <div>
+          <SemanticCard accent="amber" className="p-4 sm:p-5 w-full flex flex-col">
+            <div className="mb-4">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-2">
@@ -1226,7 +1239,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                   <div>
                     <div className="flex items-center justify-between mb-1.5 text-xs">
-                      <span className="font-bold text-[var(--ink-primary)]">Agenda {selectedCalDate}</span>
+                      <span className="font-bold text-[var(--ink-primary)]">
+                        Agenda {formatDateDisplay(selectedCalDate)}
+                      </span>
                       <span className="text-[11px] text-[var(--ink-secondary)]">
                         {selectedDayEvents.length} eventos
                       </span>
@@ -1267,7 +1282,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               )}
             </div>
 
-            <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
+            <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
               <span>Agenda comercial sincronizada</span>
               <IconActionBtn icon={Plus} tone="indigo" title="Agendar nuevo hito" onClick={onCreateHito} />
             </div>
@@ -1279,8 +1294,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
         {/* SECTION 3: ACTIVITY */}
         <section id="dash-sec-activity" className="lg:col-span-6 scroll-mt-28 flex">
-          <SemanticCard accent="sky" className="p-4 sm:p-5 w-full flex flex-col justify-between">
-            <div>
+          <SemanticCard accent="sky" className="p-4 sm:p-5 w-full flex flex-col">
+            <div className="mb-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3.5">
                 <div>
                   <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
@@ -1311,7 +1326,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="space-y-2 max-h-[340px] overflow-y-auto custom-scrollbar pr-1">
                 {activityStats.items.length === 0 ? (
                   <div className="p-5 text-center rounded-xl bg-[var(--bg-well)] border border-dashed border-[var(--border-subtle)] text-xs text-[var(--ink-secondary)]">
-                    No hay actividad registrada para este filtro.
+                    No hay actividad en los últimos 7 días para este filtro.
                   </div>
                 ) : (
                   activityStats.items.map((act) => {
@@ -1348,7 +1363,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               {act.cliente}
                             </span>
                             <span className="text-[10px] font-mono text-[var(--ink-muted)] shrink-0">
-                              {act.fecha}
+                              {formatDateDisplay(act.fecha)}
                             </span>
                           </div>
                           <div className="text-[11px] font-semibold text-[var(--ink-primary)]/90 mt-0.5 line-clamp-1">
@@ -1375,11 +1390,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
+            <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
               <span>Mostrando {activityStats.items.length} interacciones recientes</span>
               <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                Bitácora al día
+                <span className={`w-2 h-2 rounded-full ${activityStats.items.length > 0 ? 'bg-emerald-500' : 'bg-stone-400 dark:bg-slate-500'}`} />
+                {activityStats.items.length > 0 ? 'Bitácora al día' : 'Sin actividad últimos 7d'}
               </span>
             </div>
           </SemanticCard>
@@ -1387,8 +1402,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* SECTION 4: DETALLE DE VENTAS (DONUT + TABLA) */}
         <section id="dash-sec-sales" className="lg:col-span-6 scroll-mt-28 flex">
-          <SemanticCard accent="indigo" className="p-4 sm:p-5 w-full flex flex-col justify-between">
-            <div>
+          <SemanticCard accent="indigo" className="p-4 sm:p-5 w-full flex flex-col">
+            <div className="mb-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4">
                 <div>
                   <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
@@ -1561,7 +1576,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs">
+            <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs">
               <span className="text-[var(--ink-secondary)] text-[11px]">Total cartera filtrada (Deals + Cerrado):</span>
               <span className="font-extrabold text-[var(--ink-primary)] tabular-nums">
                 {formatCLP(salesBreakdown.totalAll)}
@@ -1577,9 +1592,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <section id="dash-sec-engagement" className="lg:col-span-6 scroll-mt-28 flex">
           <SemanticCard
             accent={engagementStats.alertChannelsCount > 0 ? 'amber' : 'indigo'}
-            className="p-4 sm:p-5 w-full flex flex-col justify-between"
+            className="p-4 sm:p-5 w-full flex flex-col"
           >
-            <div>
+            <div className="mb-3.5">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 mb-3">
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
@@ -1948,7 +1963,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               if (focused) {
                 const Icon = focused.icon;
                 return (
-                  <div className="mt-3.5 pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-[11px]">
                     <div className="flex items-center gap-2 font-bold text-[var(--ink-primary)]">
                       <Icon
                         className={`w-3.5 h-3.5 ${
@@ -1986,7 +2001,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 );
               }
               return (
-                <div className="mt-3.5 pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-secondary)]">
+                <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-secondary)]">
                   <span>
                     Canal líder:{' '}
                     <strong className="text-[var(--ink-primary)]">
@@ -2005,8 +2020,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* SECTION 6: AVANCE DE PROYECTOS & FRAMEWORK OUTSIDE CO. */}
         <section id="dash-sec-progress" className="lg:col-span-6 scroll-mt-28 flex">
-          <SemanticCard accent="indigo" className="p-4 sm:p-5 w-full flex flex-col justify-between">
-            <div>
+          <SemanticCard accent="indigo" className="p-4 sm:p-5 w-full flex flex-col">
+            <div className="mb-4">
               <div className="flex items-start justify-between gap-2 mb-3.5">
                 <div className="min-w-0">
                   <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
@@ -2047,7 +2062,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span className="text-[11px] font-semibold text-[var(--ink-secondary)] tabular-nums">
-                        {frameworkProgress.focusProyecto.fechaEntrega || 'Sin fecha'}
+                        {frameworkProgress.focusProyecto.fechaEntrega
+                          ? formatDateDisplay(frameworkProgress.focusProyecto.fechaEntrega)
+                          : 'Sin fecha'}
                       </span>
                       <IconActionBtn
                         icon={Pencil}
@@ -2149,7 +2166,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
+            <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
               <div className="flex items-center gap-2 text-[var(--ink-primary)] min-w-0">
                 <span className="w-6 h-6 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 text-indigo-600 dark:text-[#BFB2EA]">
                   <ArrowRight className="w-3 h-3" />
@@ -2214,7 +2231,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <div>
                 <span className="text-[var(--ink-muted)] block">Fecha Compromiso</span>
-                <span className="font-mono font-bold text-[var(--ink-primary)]">{detailFollowUp.date}</span>
+                <span className="font-mono font-bold text-[var(--ink-primary)]">
+                  {formatDateDisplay(detailFollowUp.date)}
+                </span>
               </div>
             </div>
             <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
@@ -2270,7 +2289,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         open={Boolean(detailActivity)}
         onClose={() => setDetailActivity(null)}
         title={detailActivity ? `${detailActivity.cliente} · ${detailActivity.canal}` : ''}
-        subtitle={detailActivity ? `${detailActivity.id} · ${detailActivity.fecha}` : ''}
+        subtitle={detailActivity ? `${detailActivity.id} · ${formatDateDisplay(detailActivity.fecha)}` : ''}
       >
         {detailActivity && (
           <div className="space-y-4 text-xs">
@@ -2461,7 +2480,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                       Prioritario
                                     </span>
                                   )}
-                                  <span className="text-[11px] font-mono text-[var(--ink-muted)]">{item.date}</span>
+                                  <span className="text-[11px] font-mono text-[var(--ink-muted)]">
+                                    {formatDateDisplay(item.date)}
+                                  </span>
                                 </div>
                                 <div className="text-sm font-bold text-[var(--ink-primary)]">{item.cliente}</div>
                                 <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">{item.motivo}</p>
@@ -2567,7 +2588,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                       <div>
                         <div className="flex items-center justify-between mb-2 text-xs">
-                          <span className="font-bold text-[var(--ink-primary)]">Agenda {selectedCalDate}</span>
+                          <span className="font-bold text-[var(--ink-primary)]">
+                            Agenda {formatDateDisplay(selectedCalDate)}
+                          </span>
                           <span className="text-[11px] text-[var(--ink-secondary)]">
                             {selectedDayEvents.length} eventos
                           </span>
@@ -2663,7 +2686,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                 </span>
                               </div>
                               <span className="text-[11px] font-mono text-[var(--ink-muted)] shrink-0">
-                                {act.fecha}
+                                {formatDateDisplay(act.fecha)}
                               </span>
                             </div>
                             <p className="text-xs text-[var(--ink-primary)]/90 leading-relaxed">{act.resumen}</p>

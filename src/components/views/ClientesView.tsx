@@ -17,8 +17,10 @@ import {
 import { AppData, Cliente, Contacto, GlobalFilters } from '../../types';
 import {
   buildResponsableOptions,
+  DEFAULT_CATALOG_FALLBACKS,
   matchOptionByNormalized,
   matchesCommonFilters,
+  mergeSelectOptions,
   sanitizeHttpsUrl,
 } from '../../services/api';
 import {
@@ -169,25 +171,73 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
     [data.contactos, data.proyectos, filters, getClienteForContacto]
   );
 
+  const tipoRelacionOptions = useMemo(
+    () =>
+      mergeSelectOptions(
+        data.sheetOptions?.tiposRelacion,
+        DEFAULT_CATALOG_FALLBACKS.tiposRelacion,
+        clienteForm.tipoRelacion,
+        Boolean(editingClienteId)
+      ),
+    [data.sheetOptions?.tiposRelacion, clienteForm.tipoRelacion, editingClienteId]
+  );
+
+  const estadoCuentaOptions = useMemo(
+    () =>
+      mergeSelectOptions(
+        data.sheetOptions?.estadosCuenta,
+        DEFAULT_CATALOG_FALLBACKS.estadosCuenta,
+        clienteForm.estadoCuenta,
+        Boolean(editingClienteId)
+      ),
+    [data.sheetOptions?.estadosCuenta, clienteForm.estadoCuenta, editingClienteId]
+  );
+
   // Cliente handlers
   const openCreateCliente = () => {
+    const defaultTipoRel =
+      mergeSelectOptions(data.sheetOptions?.tiposRelacion, DEFAULT_CATALOG_FALLBACKS.tiposRelacion)[0] ||
+      'Cliente Activo';
+    const defaultEstadoCuenta =
+      mergeSelectOptions(data.sheetOptions?.estadosCuenta, DEFAULT_CATALOG_FALLBACKS.estadosCuenta)[0] ||
+      'Activa';
+    const defaultResp = buildResponsableOptions(data)[0] || 'Christian Díaz';
     setEditingClienteId(null);
-    setClienteForm(EMPTY_CLIENT_FORM);
+    setClienteForm({
+      ...EMPTY_CLIENT_FORM,
+      tipoRelacion: defaultTipoRel,
+      estadoCuenta: defaultEstadoCuenta,
+      sponsor: defaultResp,
+      responsable: defaultResp,
+    });
     setClienteFormOpen(true);
   };
 
   const openEditCliente = (c: Cliente) => {
+    const tipoOpts = mergeSelectOptions(
+      data.sheetOptions?.tiposRelacion,
+      DEFAULT_CATALOG_FALLBACKS.tiposRelacion,
+      c.tipoRelacion,
+      true
+    );
+    const estadoOpts = mergeSelectOptions(
+      data.sheetOptions?.estadosCuenta,
+      DEFAULT_CATALOG_FALLBACKS.estadosCuenta,
+      c.estadoCuenta,
+      true
+    );
+    const respOpts = buildResponsableOptions(data, c.responsable, true);
     setEditingClienteId(c.id);
     setClienteForm({
       empresa: c.empresa,
       industria: c.industria,
-      tipoRelacion: c.tipoRelacion,
+      tipoRelacion: matchOptionByNormalized(tipoOpts, c.tipoRelacion),
       direccion: c.direccion,
       mapsUrl: c.mapsUrl || '',
       etiquetaGmail: c.etiquetaGmail,
       sponsor: c.sponsor,
-      responsable: c.responsable,
-      estadoCuenta: c.estadoCuenta,
+      responsable: matchOptionByNormalized(respOpts, c.responsable),
+      estadoCuenta: matchOptionByNormalized(estadoOpts, c.estadoCuenta),
       notas: c.notas,
     });
     setClienteFormOpen(true);
@@ -1043,9 +1093,11 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
                 onChange={(e) => setClienteForm((s) => ({ ...s, tipoRelacion: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                <option value="Cliente Activo">Cliente Activo</option>
-                <option value="Prospecto">Prospecto</option>
-                <option value="Partner">Partner</option>
+                {tipoRelacionOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -1055,23 +1107,24 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
                 onChange={(e) => setClienteForm((s) => ({ ...s, estadoCuenta: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                <option value="Activa">Activa</option>
-                <option value="En Prospección">En Prospección</option>
-                <option value="En Pausa">En Pausa</option>
-                <option value="Inactiva">Inactiva</option>
+                {estadoCuentaOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Responsable Outside</label>
               <select
                 value={matchOptionByNormalized(
-                  buildResponsableOptions(data, clienteForm.responsable),
+                  buildResponsableOptions(data, clienteForm.responsable, Boolean(editingClienteId)),
                   clienteForm.responsable
                 )}
                 onChange={(e) => setClienteForm((s) => ({ ...s, responsable: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                {buildResponsableOptions(data, clienteForm.responsable).map((r) => (
+                {buildResponsableOptions(data, clienteForm.responsable, Boolean(editingClienteId)).map((r) => (
                   <option key={r} value={r}>
                     {r}
                   </option>

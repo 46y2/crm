@@ -3,6 +3,7 @@
 
 @layer base {
   :root {
+    color-scheme: light;
     --bg-canvas: #f3efe6;
     --bg-surface: #faf7f0;
     --bg-elevated: #efeae0;
@@ -17,6 +18,7 @@
   }
 
   .dark {
+    color-scheme: dark;
     --bg-canvas: #0b0d12;
     --bg-surface: #12151d;
     --bg-elevated: #171b26;

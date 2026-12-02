@@ -10,6 +10,7 @@ import {
 import {
   AppData,
   AuthUser,
+  CatalogColumn,
   Cliente,
   Comunicacion,
   Contacto,
@@ -19,6 +20,7 @@ import {
   MovimientoTesoreria,
   NavViewId,
   Proyecto,
+  SheetOptions,
   ThemeMode,
   ToastItem,
 } from './types';
@@ -44,6 +46,7 @@ import {
   LoginModal,
   SendEmailModal,
   SendWhatsAppModal,
+  VariablesModal,
 } from './components/modals/WorkspaceModals';
 import { DashboardView } from './components/views/DashboardView';
 import { ProyectosView } from './components/views/ProyectosView';
@@ -116,6 +119,7 @@ export default function App() {
   // Workspace Modals State (la página de inicio es usuario y clave si no hay sesión activa)
   const [loginModalOpen, setLoginModalOpen] = useState<boolean>(() => !savedAuth.token);
   const [configModalOpen, setConfigModalOpen] = useState<boolean>(false);
+  const [variablesModalOpen, setVariablesModalOpen] = useState<boolean>(false);
   const [editProfileOpen, setEditProfileOpen] = useState<boolean>(false);
   const [changePassOpen, setChangePassOpen] = useState<boolean>(false);
 
@@ -352,6 +356,10 @@ export default function App() {
                 ...normalized,
                 contactos: Array.isArray(rawPayload.contactos) ? normalized.contactos : localNext.contactos,
                 tesoreria: Array.isArray(rawPayload.tesoreria) ? normalized.tesoreria : localNext.tesoreria,
+                sheetOptions: rawPayload.sheetOptions ? normalized.sheetOptions : localNext.sheetOptions,
+                catalogColumns: Array.isArray(rawPayload.catalogColumns)
+                  ? normalized.catalogColumns
+                  : localNext.catalogColumns,
               };
               persistCache(next);
               return next;
@@ -476,6 +484,22 @@ export default function App() {
       throw new Error(String(json.message || 'No se pudo cambiar la contraseña.'));
     }
     pushToast('Contraseña actualizada correctamente.', 'success');
+  };
+
+  const handleSaveCatalogVariables = async (payload: {
+    columns: CatalogColumn[];
+    sheetOptions: SheetOptions;
+  }) => {
+    await runMutation(
+      'saveCatalogVariables',
+      { columns: payload.columns },
+      (prev) => ({
+        ...prev,
+        sheetOptions: payload.sheetOptions,
+        catalogColumns: payload.columns,
+      }),
+      'Variables de Parámetros & Catálogo guardadas.'
+    );
   };
 
   /* ============================================================================
@@ -1071,6 +1095,7 @@ export default function App() {
         isSyncing={isSyncing}
         onSync={() => syncAllData()}
         onOpenConfig={() => setConfigModalOpen(true)}
+        onOpenVariables={() => setVariablesModalOpen(true)}
         onOpenLogin={() => setLoginModalOpen(true)}
         onOpenEditProfile={() => setEditProfileOpen(true)}
         onOpenChangePassword={() => setChangePassOpen(true)}
@@ -1112,6 +1137,7 @@ export default function App() {
             onDeleteProyecto={handleDeleteProyecto}
             onOpenEmail={handleOpenEmail}
             onOpenWhatsApp={handleOpenWhatsApp}
+            onOpenVariables={() => setVariablesModalOpen(true)}
             onViewEntregable={(doc) => {
               setExternalViewerDoc(doc);
               setCurrentView('entregables');
@@ -1213,6 +1239,17 @@ export default function App() {
         scriptUrl={scriptUrl}
         onSaveUrl={handleSaveScriptUrl}
         onOpenLogin={() => setLoginModalOpen(true)}
+        onOpenVariables={() => setVariablesModalOpen(true)}
+      />
+
+      <VariablesModal
+        open={variablesModalOpen}
+        onClose={() => setVariablesModalOpen(false)}
+        sheetOptions={data.sheetOptions}
+        catalogColumns={data.catalogColumns}
+        isLiveConnected={isLiveConnected}
+        onOpenConfig={() => setConfigModalOpen(true)}
+        onSaveCatalog={handleSaveCatalogVariables}
       />
 
       <EditProfileModal

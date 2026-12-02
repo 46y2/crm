@@ -1,6 +1,7 @@
 import {
   AppData,
   AuthUser,
+  CatalogColumn,
   Cliente,
   Comunicacion,
   Contacto,
@@ -63,10 +64,21 @@ export function formatShortCLP(val: unknown): string {
 }
 
 export function formatDateDisplay(isoDate: string): string {
-  if (!isoDate) return '—';
-  const parts = isoDate.split('-');
-  if (parts.length !== 3) return isoDate;
-  return `${parts[2]}-${parts[1]}-${parts[0]}`;
+  const s = String(isoDate || '').trim();
+  if (!s) return '—';
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) {
+    return `${iso[3].padStart(2, '0')}/${iso[2].padStart(2, '0')}/${iso[1]}`;
+  }
+  const slashYmd = s.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})/);
+  if (slashYmd) {
+    return `${slashYmd[3].padStart(2, '0')}/${slashYmd[2].padStart(2, '0')}/${slashYmd[1]}`;
+  }
+  const latam = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (latam) {
+    return `${latam[1].padStart(2, '0')}/${latam[2].padStart(2, '0')}/${latam[3]}`;
+  }
+  return s;
 }
 
 export function pickField<T = unknown>(
@@ -134,10 +146,19 @@ export function generateNextId(list: Array<{ id: string }>, prefix: string): str
 }
 
 export function parseLocalDate(dateStr: string): Date | null {
-  const m = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!m) return null;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return Number.isNaN(d.getTime()) ? null : d;
+  const s = String(dateStr || '').trim();
+  if (!s) return null;
+  const iso = s.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
+  if (iso) {
+    const d = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  const latam = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (latam) {
+    const d = new Date(Number(latam[3]), Number(latam[2]) - 1, Number(latam[1]));
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
 }
 
 export function normalizeRespName(raw: string): string {
@@ -170,52 +191,228 @@ export function getUserInitials(nameOrEmail: string): string {
   return String(parts[0] || 'U').slice(0, 2).toUpperCase();
 }
 
-export function mergeSelectOptions(
-  primaryList: string[] | undefined,
-  fallbackList: string[],
-  currentValue?: string
-): string[] {
+export const DEFAULT_CATALOG_FALLBACKS: Required<SheetOptions> = {
+  lineas: [
+    '01 · Loyalty & Benefits',
+    '02 · Subscriptions & Retention',
+    '03 · Customer & Audience Strategy',
+    '04 · Monetization & Partnerships',
+    '05 · Data, Analytics & Martech',
+  ],
+  etapas: [
+    'Etapa 1: Conocer (Know / Diagnóstico)',
+    'Etapa 2: Diseñar (Design / Solución)',
+    'Etapa 3: Activar (Activate / Implementación)',
+    'Etapa 4: Operate (Optimización)',
+    'Etapa 5: Medir (Measure / Cierre)',
+  ],
+  estados: [
+    'Lead / Descubrimiento',
+    'Propuesta Enviada',
+    'En Negociación',
+    'En Ejecución',
+    'En Revisión',
+    'Cerrado',
+  ],
+  prioridades: ['Alta', 'Media', 'Baja'],
+  responsables: ['Christian Díaz', 'Ricardo Herrera'],
+  tiposEvento: [
+    'Reunión Comercial',
+    'Reunión Operativa',
+    'Workshop',
+    'Comité Ejecutivo',
+    'Minuta / Acta',
+    'Benchmark Report',
+    'Insumo Cliente',
+    'Entrega Hito',
+    'Mail',
+    'WhatsApp',
+  ],
+  canales: [
+    'Web',
+    'Instagram',
+    'TikTok',
+    'Facebook',
+    'LinkedIn',
+    'WhatsApp',
+    'Teléfono',
+    'Mail',
+    'Videollamada',
+    'Reunión Presencial',
+  ],
+  categoriasDoc: [
+    'Entregable Final',
+    'Benchmark Report',
+    'Propuesta Comercial',
+    'Modelo Financiero',
+    'Minuta / Acta',
+    'Insumo Cliente',
+  ],
+  estadosDoc: ['Aprobado', 'Enviado a Cliente', 'Revisión Interna', 'Borrador'],
+  estadosHito: ['Confirmado', 'Programado', 'Por Confirmar', 'Realizado', 'Rechazado'],
+  estadosCobranza: [
+    'Presupuesto',
+    'Aprobado x Facturar',
+    'Facturado x Pagar',
+    'Pagado',
+    'Rechazado',
+    'Anulado',
+  ],
+  tiposDocumento: [
+    'Factura',
+    'Boleta Honorarios',
+    'Presupuesto',
+    'Orden de Compra',
+    'Nota de Crédito',
+  ],
+  tiposPago: ['Transferencia', 'Traspaso', 'Cheque', 'Tarjeta / Portal', 'Por definir'],
+  bancos: ['Santander', 'Banco de Chile', 'BCI', 'Itaú', 'Scotiabank', 'Por definir'],
+  tiposRelacion: ['Cliente Activo', 'Prospecto', 'Partner'],
+  estadosCuenta: ['Activa', 'En Prospección', 'En Pausa', 'Inactiva'],
+  ubicaciones: ['Google Meet', 'Presencial / Oficina Cliente', 'Oficina Outside Co.', 'Zoom', 'Teams'],
+};
+
+export const DEFAULT_CATALOG_COLUMNS: Array<{ key: keyof Required<SheetOptions>; header: string; colLetter: string }> = [
+  { colLetter: 'A', key: 'lineas', header: 'Línea de Servicio' },
+  { colLetter: 'B', key: 'etapas', header: 'Etapa Framework Outside' },
+  { colLetter: 'C', key: 'estados', header: 'Estado Solicitud' },
+  { colLetter: 'D', key: 'prioridades', header: 'Prioridad' },
+  { colLetter: 'E', key: 'responsables', header: 'Responsable Outside' },
+  { colLetter: 'F', key: 'tiposEvento', header: 'Tipo Reunión / Evento' },
+  { colLetter: 'G', key: 'canales', header: 'Canal Comunicación' },
+  { colLetter: 'H', key: 'categoriasDoc', header: 'Categoría Entregable' },
+  { colLetter: 'I', key: 'estadosDoc', header: 'Estado Entregable' },
+  { colLetter: 'J', key: 'estadosHito', header: 'Estado Hito / Calendario' },
+  { colLetter: 'K', key: 'estadosCobranza', header: 'Estado Cobranza' },
+  { colLetter: 'L', key: 'tiposDocumento', header: 'Tipo Documento' },
+];
+
+function dedupeOptionList(list: string[]): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
-  const add = (raw?: string) => {
+  list.forEach((raw) => {
     const clean = String(raw || '').trim();
     if (!clean) return;
     const key = clean.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
     out.push(clean);
-  };
-  (primaryList || []).forEach(add);
-  fallbackList.forEach(add);
-  if (currentValue) add(currentValue);
+  });
   return out;
 }
 
-export function buildResponsableOptions(data: AppData, currentValue?: string): string[] {
-  const sheetList = data.sheetOptions?.responsables || [];
+export function mergeSelectOptions(
+  primaryList: string[] | undefined,
+  fallbackList: string[],
+  currentValue?: string,
+  includeCurrentFallback = false
+): string[] {
+  // Si existe catálogo en Parámetros & Catálogo, usarlo de forma exclusiva (sin mezclar fallbacks ni duplicar)
+  const cleanPrimary = dedupeOptionList(primaryList || []);
+  const base = cleanPrimary.length > 0 ? cleanPrimary : dedupeOptionList(fallbackList);
+  if (includeCurrentFallback && currentValue) {
+    const cleanCur = currentValue.trim();
+    if (cleanCur && !base.some((x) => x.toLowerCase() === cleanCur.toLowerCase())) {
+      return [...base, cleanCur];
+    }
+  }
+  return base;
+}
+
+export function buildClienteSelectOptions(
+  data: AppData,
+  currentValue?: string,
+  includeCurrentFallback = false
+): string[] {
+  const fromClientes = dedupeOptionList(data.clientes.map((c) => c.empresa)).sort((a, b) =>
+    a.localeCompare(b, 'es')
+  );
+  if (includeCurrentFallback && currentValue) {
+    const cleanCur = currentValue.trim();
+    if (cleanCur && !fromClientes.some((x) => x.toLowerCase() === cleanCur.toLowerCase())) {
+      return [...fromClientes, cleanCur];
+    }
+  }
+  return fromClientes;
+}
+
+export function buildProyectoSelectOptions(
+  data: AppData,
+  clienteFilter?: string,
+  currentValue?: string,
+  includeCurrentFallback = false
+): Array<{ value: string; label: string; cliente: string }> {
+  const cleanCli = String(clienteFilter || '').trim().toLowerCase();
+  const matching = cleanCli
+    ? data.proyectos.filter((p) => p.cliente.trim().toLowerCase() === cleanCli)
+    : data.proyectos;
+
+  const source = matching.length > 0 || !cleanCli ? matching : [];
+  const options = source.map((p) => ({
+    value: p.id,
+    label: `${p.id} · ${p.iniciativa}`,
+    cliente: p.cliente,
+  }));
+
+  if (includeCurrentFallback && currentValue) {
+    const cleanCur = currentValue.trim();
+    if (cleanCur) {
+      const curKey = extractProjectKey(cleanCur).toLowerCase();
+      const alreadyInList = options.some(
+        (o) =>
+          o.value.toLowerCase() === cleanCur.toLowerCase() ||
+          o.value.toLowerCase() === curKey
+      );
+      if (!alreadyInList) {
+        const matchedAny = data.proyectos.find(
+          (p) =>
+            p.id.toLowerCase() === cleanCur.toLowerCase() ||
+            p.id.toLowerCase() === curKey ||
+            p.iniciativa.toLowerCase() === cleanCur.toLowerCase()
+        );
+        if (matchedAny) {
+          options.push({
+            value: matchedAny.id,
+            label: `${matchedAny.id} · ${matchedAny.iniciativa}`,
+            cliente: matchedAny.cliente,
+          });
+        } else {
+          options.push({
+            value: cleanCur,
+            label: cleanCur,
+            cliente: clienteFilter || '',
+          });
+        }
+      }
+    }
+  }
+
+  return options;
+}
+
+export function buildResponsableOptions(
+  data: AppData,
+  currentValue?: string,
+  includeCurrentFallback = false
+): string[] {
+  const sheetList = dedupeOptionList(data.sheetOptions?.responsables || []);
+  const base = sheetList.length > 0 ? sheetList : DEFAULT_CATALOG_FALLBACKS.responsables;
+
   const out: string[] = [];
   const seenNormalized = new Set<string>();
-
-  const addIfNew = (raw?: string) => {
-    const clean = String(raw || '').trim();
-    if (!clean) return;
+  base.forEach((raw) => {
+    const clean = raw.trim();
     const norm = normalizeRespName(clean).toLowerCase();
     if (!norm || seenNormalized.has(norm)) return;
     seenNormalized.add(norm);
     out.push(clean);
-  };
+  });
 
-  sheetList.forEach(addIfNew);
-  data.proyectos.forEach((p) => addIfNew(p.responsable));
-  data.clientes.forEach((c) => addIfNew(c.responsable));
-  data.comunicaciones.forEach((c) => addIfNew(c.responsable));
-  data.entregables.forEach((d) => addIfNew(d.responsable));
-  addIfNew('Christian Díaz');
-  addIfNew('Ricardo Herrera');
-  if (currentValue) {
-    const normCurrent = normalizeRespName(currentValue).toLowerCase();
+  if (includeCurrentFallback && currentValue) {
+    const cleanCur = currentValue.trim();
+    const normCurrent = normalizeRespName(cleanCur).toLowerCase();
     if (normCurrent && !seenNormalized.has(normCurrent)) {
-      out.push(currentValue.trim());
+      out.push(cleanCur);
     }
   }
   return out;
@@ -448,7 +645,13 @@ export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
       bloque: String(pickField(ev, ['Hora / Bloque', 'bloque'], '')).trim(),
       cliente: String(pickField(ev, ['Cliente', 'cliente'], '')).trim(),
       proyecto: String(pickField(ev, ['Proyecto', 'proyecto'], '')).trim(),
-      tipoEvento: String(pickField(ev, ['Tipo Evento', 'tipoEvento'], 'Reunión Comercial')).trim(),
+      tipoEvento: String(
+        pickField(
+          ev,
+          ['Tipo Evento', 'Tipo de Evento', 'Tipo Reunión', 'Tipo de Reunión', 'Tipo Reunion', 'Tipo de Reunion', 'tipoEvento'],
+          'Reunión Comercial'
+        )
+      ).trim(),
       titulo: String(pickField(ev, ['Título / Objetivo', 'titulo'], 'Hito')).trim(),
       participantes: String(pickField(ev, ['Participantes Clave', 'participantes'], '')).trim(),
       estado: String(pickField(ev, ['Estado', 'estado'], 'Programado')).trim(),
@@ -531,7 +734,31 @@ export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
         etapas: toStrArr(rawSheetOpts.etapas),
         prioridades: toStrArr(rawSheetOpts.prioridades),
         lineas: toStrArr(rawSheetOpts.lineas),
+        tiposEvento: toStrArr(rawSheetOpts.tiposEvento),
+        canales: toStrArr(rawSheetOpts.canales),
+        categoriasDoc: toStrArr(rawSheetOpts.categoriasDoc),
+        estadosDoc: toStrArr(rawSheetOpts.estadosDoc),
+        estadosHito: toStrArr(rawSheetOpts.estadosHito),
+        estadosCobranza: toStrArr(rawSheetOpts.estadosCobranza),
+        tiposDocumento: toStrArr(rawSheetOpts.tiposDocumento),
+        tiposPago: toStrArr(rawSheetOpts.tiposPago),
+        bancos: toStrArr(rawSheetOpts.bancos),
+        tiposRelacion: toStrArr(rawSheetOpts.tiposRelacion),
+        estadosCuenta: toStrArr(rawSheetOpts.estadosCuenta),
+        ubicaciones: toStrArr(rawSheetOpts.ubicaciones),
       }
+    : undefined;
+
+  const catalogColumns: CatalogColumn[] | undefined = Array.isArray(raw.catalogColumns)
+    ? raw.catalogColumns
+        .filter((col): col is Record<string, unknown> => Boolean(col && typeof col === 'object'))
+        .map((col, idx) => ({
+          colIndex: typeof col.colIndex === 'number' ? col.colIndex : idx,
+          colLetter: String(col.colLetter || String.fromCharCode(65 + idx)).trim(),
+          header: String(col.header || `Columna ${idx + 1}`).trim(),
+          key: col.key ? String(col.key).trim() : undefined,
+          values: dedupeOptionList(Array.isArray(col.values) ? col.values.map((v) => String(v || '')) : []),
+        }))
     : undefined;
 
   return {
@@ -543,6 +770,7 @@ export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
     calendario,
     tesoreria,
     sheetOptions,
+    catalogColumns,
   };
 }
 
@@ -597,6 +825,7 @@ export function loadInitialData(scriptUrl: string, token: string): AppData {
             calendario: parsed.calendario || OUTSIDE_INITIAL_DATA.calendario,
             tesoreria: parsed.tesoreria || OUTSIDE_INITIAL_DATA.tesoreria,
             sheetOptions: parsed.sheetOptions,
+            catalogColumns: parsed.catalogColumns,
           };
         }
       }
