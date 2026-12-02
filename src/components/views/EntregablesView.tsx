@@ -1,19 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  FileText,
+  FileEarmarkText as FileText,
   Eye,
   Pencil,
-  ExternalLink,
-  Plus,
+  BoxArrowUpRight as ExternalLink,
+  PlusLg as Plus,
   Upload,
-  FolderOpen,
+  Folder2Open as FolderOpen,
   Search,
   ArrowLeft,
-  CheckCircle2,
-  X,
-  Loader2,
-  Trash2,
-} from 'lucide-react';
+  CheckCircle as CheckCircle2,
+  XLg as X,
+  ArrowRepeat as Loader2,
+  Trash as Trash2,
+} from 'react-bootstrap-icons';
 import { AppData, DriveItemFile, DriveItemFolder, Entregable, GlobalFilters } from '../../types';
 import {
   fetchDriveListing,

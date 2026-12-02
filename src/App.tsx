@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, AlertTriangle, Info, XCircle, RotateCcw, X } from 'lucide-react';
+import {
+  CheckCircle as CheckCircle2,
+  ExclamationTriangle as AlertTriangle,
+  InfoCircle as Info,
+  XCircle,
+  ArrowCounterclockwise as RotateCcw,
+  XLg as X,
+} from 'react-bootstrap-icons';
 import {
   AppData,
   AuthUser,

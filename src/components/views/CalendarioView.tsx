@@ -1,22 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  User,
-  Mail,
-  MessageCircle,
+  Person as User,
+  Envelope as Mail,
+  Whatsapp as MessageCircle,
   Lightbulb,
-  FileText,
-  Plus,
-  GitBranchPlus,
-  Info,
+  FileEarmarkText as FileText,
+  PlusLg as Plus,
+  NodePlus as GitBranchPlus,
+  InfoCircle as Info,
   Pencil,
-  Trash2,
+  Trash as Trash2,
   Eye,
-  GitFork,
-  CalendarDays,
-  Table2,
-  MapPin,
-  Loader2,
-} from 'lucide-react';
+  Diagram3 as GitFork,
+  Calendar3 as CalendarDays,
+  Table as Table2,
+  GeoAlt as MapPin,
+  ArrowRepeat as Loader2,
+} from 'react-bootstrap-icons';
 import { AppData, GlobalFilters, Hito, RoadmapChannelId, RoadmapLaneId } from '../../types';
 import { inferChannel, inferLane, matchesCommonFilters } from '../../services/api';
 import {

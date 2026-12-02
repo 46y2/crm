@@ -1,28 +1,28 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Briefcase,
-  Sparkles,
-  TrendingUp,
-  List,
-  Calendar as CalendarIcon,
+  Stars as Sparkles,
+  GraphUpArrow as TrendingUp,
+  ListUl as List,
+  Calendar3 as CalendarIcon,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   ChevronDown,
-  Mail,
-  MessageCircle,
-  Phone,
-  Users,
+  Envelope as Mail,
+  Whatsapp as MessageCircle,
+  Telephone as Phone,
+  People as Users,
   Send,
   Flag,
   ArrowRight,
-  Check,
-  Plus,
+  CheckLg as Check,
+  PlusLg as Plus,
   Pencil,
-  Maximize2,
-  Minimize2,
-  X,
-} from 'lucide-react';
+  ArrowsAngleExpand as Maximize2,
+  ArrowsAngleContract as Minimize2,
+  XLg as X,
+} from 'react-bootstrap-icons';
 import { AppData, Comunicacion, GlobalFilters, Hito, Proyecto } from '../../types';
 import {
   formatCLP,
@@ -52,7 +52,14 @@ const OUTSIDE_STAGES = [
   { num: 5, short: 'Measure', full: 'Medir' },
 ];
 
-const DONUT_COLORS = ['#6366f1', '#bfb2ea', '#60a5fa', '#34d399', '#f59e0b', '#64748b'];
+const DONUT_COLORS = [
+  '#4f46e5', // Indigo
+  '#7e6bc4', // Lila
+  '#0284c7', // Sky
+  '#059669', // Esmeralda
+  '#d97706', // Ámbar
+  '#64748b', // Pizarra
+];
 
 function getStageNum(etapa: string): number {
   const s = String(etapa || '').toLowerCase();
@@ -496,23 +503,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         avgPercent: 0,
         activeStageNum: 1,
         focusProyecto: null as Proyecto | null,
-        fillWidth: 16,
       };
     }
     const avgStage =
       filteredProyectos.reduce((acc, p) => acc + getStageNum(p.etapa), 0) / filteredProyectos.length;
     const activeStageNum = Math.min(5, Math.max(1, Math.round(avgStage)));
-    const avgPercent = Math.round(
-      filteredProyectos.reduce((acc, p) => acc + p.avance, 0) / filteredProyectos.length
+    const avgPercent = Math.min(
+      100,
+      Math.max(
+        0,
+        Math.round(filteredProyectos.reduce((acc, p) => acc + p.avance, 0) / filteredProyectos.length)
+      )
     );
     const focusProyecto = [...filteredProyectos].sort((a, b) => b.honorarios - a.honorarios)[0] || null;
-    const fillWidth =
-      activeStageNum === 1 ? 16 : activeStageNum === 5 ? 98 : ((activeStageNum - 0.5) / 4.5) * 100;
     return {
       avgPercent,
       activeStageNum,
       focusProyecto,
-      fillWidth: Math.min(98, Math.max(16, fillWidth)),
     };
   }, [filteredProyectos]);
 
@@ -587,8 +594,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       ? salesBreakdown.rows[selectedDonutIdx]
       : null;
 
-  const radius = 56;
+  const radius = 60;
   const circumference = 2 * Math.PI * radius;
+  const nonZeroDonutSegments = salesBreakdown.rows.filter((r) => r.amount > 0).length;
   let cumulativeFraction = 0;
 
   return (
@@ -692,13 +700,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <div className="flex flex-wrap items-center gap-3 text-[10px] sm:text-xs">
                 <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
-                  <span className="w-2 h-2 rounded-full bg-indigo-600" /> Hot
+                  <span className="w-2 h-2 rounded-full bg-[#4f46e5]" /> Hot
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
-                  <span className="w-2 h-2 rounded-full bg-[#a78bfa]" /> Warm
+                  <span className="w-2 h-2 rounded-full bg-[#7e6bc4]" /> Warm
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
-                  <span className="w-2 h-2 rounded-full bg-slate-400 dark:bg-slate-500" /> Exploración
+                  <span className="w-2 h-2 rounded-full bg-slate-500" /> Exploración
                 </span>
               </div>
             </div>
@@ -753,28 +761,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div className="relative w-full h-[180px] sm:h-[215px] mt-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] overflow-hidden select-none">
               <svg viewBox="0 0 800 220" preserveAspectRatio="none" className="w-full h-full block">
-                <defs>
-                  <linearGradient id="dashGradHot" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#6366f1" stopOpacity="0.92" />
-                    <stop offset="50%" stopColor="#4f46e5" stopOpacity="0.95" />
-                    <stop offset="100%" stopColor="#7c3aed" stopOpacity="0.98" />
-                  </linearGradient>
-                  <linearGradient id="dashGradWarm" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#a78bfa" stopOpacity="0.82" />
-                    <stop offset="50%" stopColor="#bfb2ea" stopOpacity="0.86" />
-                    <stop offset="100%" stopColor="#c4b5fd" stopOpacity="0.90" />
-                  </linearGradient>
-                  <linearGradient id="dashGradCold" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#64748b" stopOpacity="0.55" />
-                    <stop offset="50%" stopColor="#475569" stopOpacity="0.60" />
-                    <stop offset="100%" stopColor="#334155" stopOpacity="0.68" />
-                  </linearGradient>
-                </defs>
                 <line x1="270" y1="6" x2="270" y2="214" stroke="currentColor" className="text-[var(--border-strong)]" strokeDasharray="4 4" strokeWidth="1" />
                 <line x1="540" y1="6" x2="540" y2="214" stroke="currentColor" className="text-[var(--border-strong)]" strokeDasharray="4 4" strokeWidth="1" />
-                <path className="ribbon-path" fill="url(#dashGradCold)" d={pipelineMetrics.pathCold} />
-                <path className="ribbon-path" fill="url(#dashGradWarm)" d={pipelineMetrics.pathWarm} />
-                <path className="ribbon-path" fill="url(#dashGradHot)" d={pipelineMetrics.pathHot} />
+                <path className="ribbon-path" fill="#64748b" fillOpacity="0.38" d={pipelineMetrics.pathCold} />
+                <path className="ribbon-path" fill="#7e6bc4" fillOpacity="0.68" d={pipelineMetrics.pathWarm} />
+                <path className="ribbon-path" fill="#4f46e5" fillOpacity="0.88" d={pipelineMetrics.pathHot} />
               </svg>
 
               <div className="absolute inset-0 pointer-events-none">
@@ -1258,10 +1249,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
                 {/* Donut SVG */}
-                <div className="sm:col-span-5 flex flex-col items-center justify-center bg-[var(--bg-well)] rounded-2xl p-3.5 border border-[var(--border-subtle)]">
-                  <div className="relative w-36 h-36 sm:w-40 sm:h-40 flex items-center justify-center">
+                <div className="sm:col-span-5 flex flex-col items-center justify-center bg-[var(--bg-well)] rounded-xl p-4 border border-[var(--border-subtle)]">
+                  <div className="relative w-40 h-40 sm:w-44 sm:h-44 flex items-center justify-center">
                     <svg viewBox="0 0 160 160" className="w-full h-full -rotate-90 overflow-visible">
                       <circle
                         cx="80"
@@ -1269,12 +1260,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         r={radius}
                         fill="none"
                         stroke="currentColor"
-                        className="text-stone-300/40 dark:text-white/10"
-                        strokeWidth="20"
+                        className="text-stone-300/50 dark:text-white/10"
+                        strokeWidth="15"
                       />
                       {salesBreakdown.rows.map((item, idx) => {
-                        const fraction = salesBreakdown.totalAll > 0 ? item.amount / salesBreakdown.totalAll : 0;
-                        const dashLength = Math.max(2, fraction * circumference - 2.5);
+                        if (salesBreakdown.totalAll <= 0 || item.amount <= 0) return null;
+                        const fraction = item.amount / salesBreakdown.totalAll;
+                        const gap = nonZeroDonutSegments > 1 ? 3 : 0;
+                        const dashLength = Math.max(1.5, fraction * circumference - gap);
                         const dashOffset = -cumulativeFraction * circumference;
                         cumulativeFraction += fraction;
                         const isSelected = selectedDonutIdx === idx;
@@ -1288,10 +1281,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             r={radius}
                             fill="none"
                             stroke={item.color}
-                            strokeWidth={isSelected ? 24 : 20}
+                            strokeWidth={isSelected ? 19 : 15}
+                            strokeLinecap="butt"
                             strokeDasharray={`${dashLength} ${circumference}`}
                             strokeDashoffset={dashOffset}
-                            opacity={isDimmed ? 0.35 : 1}
+                            opacity={isDimmed ? 0.28 : 1}
                             className="donut-segment"
                             onClick={() => setSelectedDonutIdx(isSelected ? null : idx)}
                           >
@@ -1303,60 +1297,70 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       })}
                     </svg>
                     <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3 pointer-events-none">
-                      <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--ink-secondary)] truncate max-w-[88px]">
+                      <span className="text-[9px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] truncate max-w-[96px]">
                         {selectedDonutRow ? selectedDonutRow.label : 'Total Cartera'}
                       </span>
-                      <span className="text-sm sm:text-base font-extrabold text-[var(--ink-primary)] leading-tight mt-0.5 tabular-nums">
+                      <span className="text-base sm:text-lg font-extrabold text-[var(--ink-primary)] leading-tight mt-0.5 tabular-nums">
                         {formatShortCLP(selectedDonutRow ? selectedDonutRow.amount : salesBreakdown.totalAll)}
                       </span>
-                      <span className="text-[10px] font-bold text-indigo-600 dark:text-[#BFB2EA] mt-0.5 tabular-nums">
+                      <span className="text-[11px] font-bold text-indigo-600 dark:text-[#BFB2EA] mt-0.5 tabular-nums">
                         {selectedDonutRow ? `${selectedDonutRow.pct}% del total` : '100%'}
                       </span>
                     </div>
                   </div>
-                  <span className="text-[10px] text-[var(--ink-muted)] mt-2 text-center">
-                    Toca un segmento o fila para destacar
+                  <span className="text-[10px] text-[var(--ink-muted)] mt-2.5 text-center">
+                    Toca un segmento o fila para filtrar
                   </span>
                 </div>
 
                 {/* Table */}
-                <div className="sm:col-span-7 bg-[var(--bg-well)] rounded-2xl border border-[var(--border-subtle)] overflow-hidden">
+                <div className="sm:col-span-7 bg-[var(--bg-well)] rounded-xl border border-[var(--border-subtle)] overflow-hidden flex flex-col justify-between">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                          <th className="py-2 px-3">
+                          <th className="py-2.5 px-3">
                             {salesDimension === 'servicio'
                               ? 'Servicio'
                               : salesDimension === 'etapa'
                               ? 'Etapa'
                               : 'Responsable'}
                           </th>
-                          <th className="py-2 px-2 text-center">Proy.</th>
-                          <th className="py-2 px-2 text-right">Monto</th>
-                          <th className="py-2 px-3 text-right">%</th>
+                          <th className="py-2.5 px-2 text-center">Proy.</th>
+                          <th className="py-2.5 px-2 text-right">Monto</th>
+                          <th className="py-2.5 px-3 text-right">%</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--border-subtle)] text-xs">
                         {salesBreakdown.rows.map((item, idx) => {
                           const isSelected = selectedDonutIdx === idx;
+                          const isDimmed = selectedDonutIdx !== null && !isSelected;
                           return (
                             <tr
                               key={item.label}
                               onClick={() => setSelectedDonutIdx(isSelected ? null : idx)}
-                              className={`cursor-pointer transition ${
+                              className={`cursor-pointer transition-colors ${
                                 isSelected
-                                  ? 'bg-indigo-500/12 dark:bg-indigo-500/20 font-bold'
+                                  ? 'bg-indigo-600/10 dark:bg-indigo-500/15'
+                                  : isDimmed
+                                  ? 'opacity-55 hover:opacity-100 hover:bg-[var(--bg-elevated)]'
                                   : 'hover:bg-[var(--bg-elevated)]'
                               }`}
                             >
                               <td className="py-2.5 px-3">
-                                <div className="flex items-center gap-2 min-w-0">
+                                <div className="flex items-center gap-2.5 min-w-0">
                                   <span
-                                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                                    className="w-2.5 h-2.5 rounded-sm shrink-0"
                                     style={{ backgroundColor: item.color }}
                                   />
-                                  <span className="text-[11px] font-semibold text-[var(--ink-primary)] truncate max-w-[130px]" title={item.label}>
+                                  <span
+                                    className={`text-[11px] truncate max-w-[136px] ${
+                                      isSelected
+                                        ? 'font-bold text-indigo-700 dark:text-[#BFB2EA]'
+                                        : 'font-semibold text-[var(--ink-primary)]'
+                                    }`}
+                                    title={item.label}
+                                  >
                                     {item.label}
                                   </span>
                                 </div>
@@ -1364,13 +1368,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               <td className="py-2.5 px-2 text-center text-[11px] text-[var(--ink-secondary)] tabular-nums">
                                 {item.count}
                               </td>
-                              <td className="py-2.5 px-2 text-right text-[11px] font-extrabold text-[var(--ink-primary)] whitespace-nowrap tabular-nums">
+                              <td className="py-2.5 px-2 text-right text-[11px] font-bold text-[var(--ink-primary)] whitespace-nowrap tabular-nums">
                                 {formatShortCLP(item.amount)}
                               </td>
-                              <td className="py-2.5 px-3 text-right">
-                                <span className="inline-block text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-[var(--bg-surface)] text-[var(--ink-primary)] border border-[var(--border-subtle)] tabular-nums">
-                                  {item.pct}%
-                                </span>
+                              <td className="py-2.5 px-3 text-right text-[11px] font-extrabold text-[var(--ink-primary)] tabular-nums">
+                                {item.pct}%
                               </td>
                             </tr>
                           );
@@ -1507,7 +1509,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* SECTION 6: AVANCE DE PROYECTOS & FRAMEWORK OUTSIDE CO. */}
         <section id="dash-sec-progress" className="lg:col-span-6 scroll-mt-28 flex">
-          <SemanticCard accent="emerald" className="p-4 sm:p-5 w-full flex flex-col justify-between">
+          <SemanticCard accent="indigo" className="p-4 sm:p-5 w-full flex flex-col justify-between">
             <div>
               <div className="flex items-start justify-between gap-2 mb-3.5">
                 <div className="min-w-0">
@@ -1531,7 +1533,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
 
               {frameworkProgress.focusProyecto && (
-                <div className="bg-[var(--bg-well)] rounded-xl p-3 border border-[var(--border-subtle)] mb-4">
+                <div className="bg-[var(--bg-well)] rounded-xl p-3 border border-[var(--border-subtle)] mb-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="w-8 h-8 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA] flex items-center justify-center shrink-0">
@@ -1547,8 +1549,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA] tabular-nums">
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[11px] font-semibold text-[var(--ink-secondary)] tabular-nums">
                         {frameworkProgress.focusProyecto.fechaEntrega || 'Sin fecha'}
                       </span>
                       <IconActionBtn
@@ -1561,72 +1563,95 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
               )}
 
-              {/* 5-stage Outside Framework Tracker */}
-              <div className="relative pt-1 pb-2">
-                <div className="relative h-10 sm:h-11 rounded-full bg-[var(--bg-well)] border border-[var(--border-subtle)] p-1.5 flex items-center justify-between overflow-hidden">
-                  <div
-                    className="absolute left-1.5 top-1.5 bottom-1.5 rounded-full bg-gradient-to-r from-indigo-900 via-indigo-600 to-violet-400 transition-all duration-500"
-                    style={{ width: `${frameworkProgress.fillWidth}%` }}
-                  />
-                  <div className="relative z-10 w-full flex items-center justify-between px-0.5">
-                    {OUTSIDE_STAGES.map((st) => {
-                      const isDone = st.num < frameworkProgress.activeStageNum;
-                      const isCurrent = st.num === frameworkProgress.activeStageNum;
-                      if (isDone) {
-                        return (
-                          <div
-                            key={st.num}
-                            title={`${st.short} (${st.full})`}
-                            className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white text-indigo-700 flex items-center justify-center shadow-xs font-extrabold text-xs"
-                          >
-                            <Check className="w-3.5 h-3.5 stroke-[3]" />
-                          </div>
-                        );
-                      }
-                      if (isCurrent) {
-                        return (
-                          <div
-                            key={st.num}
-                            title={`Etapa actual: ${st.short}`}
-                            className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-indigo-600 text-white ring-4 ring-indigo-500/20 flex items-center justify-center shadow-md font-extrabold text-xs"
-                          >
-                            {st.num}
-                          </div>
-                        );
-                      }
-                      return (
-                        <div
-                          key={st.num}
-                          title={`${st.short} (${st.full})`}
-                          className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[var(--bg-surface)] text-[var(--ink-muted)] border border-[var(--border-subtle)] flex items-center justify-center font-bold text-xs"
-                        >
-                          {st.num}
-                        </div>
-                      );
-                    })}
-                  </div>
+              {/* 5-stage Outside Framework Tracker (flat, gradient-free, column-aligned) */}
+              <div className="bg-[var(--bg-well)] rounded-xl p-3.5 sm:p-4 border border-[var(--border-subtle)]">
+                <div className="flex items-center justify-between gap-2 mb-2 text-[11px]">
+                  <span className="font-semibold text-[var(--ink-secondary)]">
+                    Progreso Framework Outside
+                  </span>
+                  <span className="font-bold text-indigo-600 dark:text-[#BFB2EA] tabular-nums">
+                    Etapa {frameworkProgress.activeStageNum} · {OUTSIDE_STAGES[frameworkProgress.activeStageNum - 1]?.short}
+                  </span>
                 </div>
 
-                <div className="grid grid-cols-5 gap-1 mt-2 text-center">
-                  {OUTSIDE_STAGES.map((st) => {
-                    const isCurrent = st.num === frameworkProgress.activeStageNum;
+                {/* Flat solid progress rail */}
+                <div className="w-full h-1.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden mb-4">
+                  <div
+                    className="h-full rounded-full bg-indigo-600 dark:bg-[#7e6bc4] transition-all duration-500"
+                    style={{ width: `${Math.max(4, frameworkProgress.avgPercent)}%` }}
+                  />
+                </div>
+
+                {/* Aligned 5-stage stepper */}
+                <div className="grid grid-cols-5">
+                  {OUTSIDE_STAGES.map((st, idx) => {
                     const isDone = st.num < frameworkProgress.activeStageNum;
+                    const isCurrent = st.num === frameworkProgress.activeStageNum;
+                    const leftDone = st.num <= frameworkProgress.activeStageNum;
+                    const rightDone = st.num < frameworkProgress.activeStageNum;
+
                     return (
                       <div key={st.num} className="flex flex-col items-center">
-                        <span
-                          className={`text-[10px] sm:text-[11px] ${
-                            isCurrent
-                              ? 'font-extrabold text-[var(--ink-primary)]'
-                              : isDone
-                              ? 'font-bold text-[var(--ink-primary)]/80'
-                              : 'font-medium text-[var(--ink-muted)]'
-                          }`}
-                        >
-                          {st.num}. {st.short}
-                        </span>
-                        <span className="text-[9px] text-[var(--ink-muted)] hidden sm:block">
-                          {st.full}
-                        </span>
+                        <div className="relative flex items-center justify-center w-full mb-2">
+                          {idx > 0 && (
+                            <div
+                              className={`absolute left-0 right-1/2 top-1/2 -translate-y-1/2 h-[2px] transition-colors ${
+                                leftDone
+                                  ? 'bg-indigo-600 dark:bg-[#7e6bc4]'
+                                  : 'bg-[var(--border-strong)]'
+                              }`}
+                            />
+                          )}
+                          {idx < OUTSIDE_STAGES.length - 1 && (
+                            <div
+                              className={`absolute left-1/2 right-0 top-1/2 -translate-y-1/2 h-[2px] transition-colors ${
+                                rightDone
+                                  ? 'bg-indigo-600 dark:bg-[#7e6bc4]'
+                                  : 'bg-[var(--border-strong)]'
+                              }`}
+                            />
+                          )}
+
+                          {isDone ? (
+                            <div
+                              title={`${st.short} (${st.full})`}
+                              className="relative z-10 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-indigo-600 dark:bg-[#7e6bc4] text-white flex items-center justify-center font-bold text-xs"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </div>
+                          ) : isCurrent ? (
+                            <div
+                              title={`Etapa actual: ${st.short}`}
+                              className="relative z-10 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[var(--bg-surface)] text-indigo-600 dark:text-[#BFB2EA] border-2 border-indigo-600 dark:border-[#BFB2EA] flex items-center justify-center font-extrabold text-xs tabular-nums"
+                            >
+                              {st.num}
+                            </div>
+                          ) : (
+                            <div
+                              title={`${st.short} (${st.full})`}
+                              className="relative z-10 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[var(--bg-surface)] text-[var(--ink-muted)] border border-[var(--border-subtle)] flex items-center justify-center font-semibold text-xs tabular-nums"
+                            >
+                              {st.num}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="text-center px-0.5">
+                          <span
+                            className={`block text-[10px] sm:text-[11px] leading-tight ${
+                              isCurrent
+                                ? 'font-extrabold text-indigo-600 dark:text-[#BFB2EA]'
+                                : isDone
+                                ? 'font-bold text-[var(--ink-primary)]'
+                                : 'font-medium text-[var(--ink-muted)]'
+                            }`}
+                          >
+                            {st.num}. {st.short}
+                          </span>
+                          <span className="text-[9px] text-[var(--ink-muted)] hidden sm:block mt-0.5">
+                            {st.full}
+                          </span>
+                        </div>
                       </div>
                     );
                   })}

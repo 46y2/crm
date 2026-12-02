@@ -1,21 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  FileSpreadsheet,
-  Plus,
-  RefreshCw,
+  FileEarmarkSpreadsheet as FileSpreadsheet,
+  PlusLg as Plus,
+  ArrowClockwise as RefreshCw,
   Briefcase,
-  ClockAlert,
-  Wallet,
-  BadgeDollarSign,
+  ClockHistory as ClockAlert,
+  Wallet2 as Wallet,
+  CashCoin as BadgeDollarSign,
   Pencil,
-  FileText,
+  FileEarmarkText as FileText,
   Upload,
-  CheckCircle2,
+  CheckCircle as CheckCircle2,
   Download,
-  FileCheck2,
-  Trash2,
-  Loader2,
-} from 'lucide-react';
+  FileEarmarkCheck as FileCheck2,
+  Trash as Trash2,
+  ArrowRepeat as Loader2,
+} from 'react-bootstrap-icons';
 import { AppData, GlobalFilters, MovimientoTesoreria, TreasuryAttachment } from '../../types';
 import {
   formatCLP,

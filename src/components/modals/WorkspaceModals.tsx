@@ -1,17 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Mail,
-  MessageCircle,
+  Envelope as Mail,
+  Whatsapp as MessageCircle,
   Copy,
-  Check,
+  CheckLg as Check,
   Database,
   Upload,
-  KeyRound,
-  User as UserIcon,
-  ExternalLink,
-  Trash2,
-  Loader2,
-} from 'lucide-react';
+  Key as KeyRound,
+  Person as UserIcon,
+  BoxArrowUpRight as ExternalLink,
+  Trash as Trash2,
+  ArrowRepeat as Loader2,
+} from 'react-bootstrap-icons';
 import { AuthUser, Cliente, Contacto, Proyecto, ThemeMode } from '../../types';
 import { ConfirmDeleteModal, ModalShell } from '../ui/CardPrimitives';
 import { FULL_APPS_SCRIPT_CODE } from '../../data/appsScriptCode';

@@ -1,17 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Mail,
-  MessageCircle,
-  Video,
-  Users,
-  Phone,
-  Sparkles,
-  Plus,
+  Envelope as Mail,
+  Whatsapp as MessageCircle,
+  CameraVideo as Video,
+  People as Users,
+  Telephone as Phone,
+  Stars as Sparkles,
+  PlusLg as Plus,
   Eye,
   Pencil,
-  Trash2,
-  Loader2,
-} from 'lucide-react';
+  Trash as Trash2,
+  ArrowRepeat as Loader2,
+} from 'react-bootstrap-icons';
 import { AppData, Comunicacion, GlobalFilters } from '../../types';
 import { matchesCommonFilters } from '../../services/api';
 import { AccentTone, ConfirmDeleteModal, IconActionBtn, ModalShell, SemanticCard } from '../ui/CardPrimitives';

@@ -1,19 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Mail,
-  MessageCircle,
-  Phone,
-  MapPin,
+  Envelope as Mail,
+  Whatsapp as MessageCircle,
+  Telephone as Phone,
+  GeoAlt as MapPin,
   Pencil,
-  Plus,
-  Building2,
-  UserCheck,
-  Users,
-  UserPlus,
-  Trash2,
-  Loader2,
+  PlusLg as Plus,
+  Buildings as Building2,
+  PersonCheck as UserCheck,
+  People as Users,
+  PersonPlus as UserPlus,
+  Trash as Trash2,
+  ArrowRepeat as Loader2,
   Star,
-} from 'lucide-react';
+} from 'react-bootstrap-icons';
 import { AppData, Cliente, Contacto, GlobalFilters } from '../../types';
 import { matchesCommonFilters, sanitizeHttpsUrl } from '../../services/api';
 import {
@@ -440,7 +440,7 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
                                 <div className="font-bold text-[var(--ink-primary)] flex items-center gap-1 truncate">
                                   <span className="truncate">{ct.nombre}</span>
                                   {ct.esPrincipal && (
-                                    <Star className="w-3 h-3 text-amber-500 fill-amber-500 shrink-0" />
+                                    <Star className="w-3 h-3 text-amber-500 shrink-0" />
                                   )}
                                 </div>
                                 <div className="text-[11px] text-[var(--ink-secondary)] truncate">
@@ -549,7 +549,7 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
                         <span>{ct.id}</span>
                         {ct.esPrincipal && (
                           <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                            <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                            <Star className="w-3 h-3 text-amber-500" />
                             <span>Principal</span>
                           </span>
                         )}
@@ -725,7 +725,7 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
                             <span>{ct.nombre}</span>
                             {ct.esPrincipal && (
                               <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                                <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                                <Star className="w-3 h-3 text-amber-500" />
                                 <span>Principal</span>
                               </span>
                             )}
@@ -878,7 +878,7 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
                 </span>
                 {detailContacto.esPrincipal && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-600 dark:text-amber-400 mt-0.5">
-                    <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                    <Star className="w-3 h-3 text-amber-500" />
                     <span>Contacto Principal</span>
                   </span>
                 )}

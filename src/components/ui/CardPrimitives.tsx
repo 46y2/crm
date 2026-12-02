@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { X, LucideIcon, Loader2, Trash2 } from 'lucide-react';
+import { XLg as X, Icon as BsIcon, ArrowRepeat as Loader2, Trash as Trash2 } from 'react-bootstrap-icons';
 
 export type AccentTone = 'emerald' | 'amber' | 'rose' | 'indigo' | 'sky' | 'neutral';
 
@@ -130,7 +130,7 @@ export const ICON_TONE_TEXT = {
 } as const;
 
 interface IconActionBtnProps {
-  icon: LucideIcon;
+  icon: BsIcon;
   title: string;
   onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   tone?: 'default' | 'indigo' | 'violet' | 'emerald' | 'amber' | 'rose' | 'sky';

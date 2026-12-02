@@ -1,17 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
-  LayoutGrid,
-  Table2,
-  Plus,
-  Mail,
-  MessageCircle,
+  Grid as LayoutGrid,
+  Table as Table2,
+  PlusLg as Plus,
+  Envelope as Mail,
+  Whatsapp as MessageCircle,
   Pencil,
-  ExternalLink,
-  X,
+  BoxArrowUpRight as ExternalLink,
+  XLg as X,
   Eye,
-  Loader2,
-  Trash2,
-} from 'lucide-react';
+  ArrowRepeat as Loader2,
+  Trash as Trash2,
+} from 'react-bootstrap-icons';
 import { AppData, Entregable, GlobalFilters, Proyecto } from '../../types';
 import { formatCLP, formatShortCLP, matchesCommonFilters } from '../../services/api';
 import {
