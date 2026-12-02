@@ -15,7 +15,12 @@ import {
   Star,
 } from 'react-bootstrap-icons';
 import { AppData, Cliente, Contacto, GlobalFilters } from '../../types';
-import { matchesCommonFilters, sanitizeHttpsUrl } from '../../services/api';
+import {
+  buildResponsableOptions,
+  matchOptionByNormalized,
+  matchesCommonFilters,
+  sanitizeHttpsUrl,
+} from '../../services/api';
 import {
   ConfirmDeleteModal,
   getStatusAccentTone,
@@ -1058,12 +1063,20 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
             </div>
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Responsable Outside</label>
-              <input
-                type="text"
-                value={clienteForm.responsable}
+              <select
+                value={matchOptionByNormalized(
+                  buildResponsableOptions(data, clienteForm.responsable),
+                  clienteForm.responsable
+                )}
                 onChange={(e) => setClienteForm((s) => ({ ...s, responsable: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-              />
+              >
+                {buildResponsableOptions(data, clienteForm.responsable).map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 

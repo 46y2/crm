@@ -18,7 +18,11 @@ import {
   ArrowRepeat as Loader2,
 } from 'react-bootstrap-icons';
 import { AppData, Comunicacion, GlobalFilters } from '../../types';
-import { matchesCommonFilters } from '../../services/api';
+import {
+  buildResponsableOptions,
+  matchOptionByNormalized,
+  matchesCommonFilters,
+} from '../../services/api';
 import { AccentTone, ConfirmDeleteModal, IconActionBtn, ModalShell, SemanticCard } from '../ui/CardPrimitives';
 
 interface ComunicacionesViewProps {
@@ -495,12 +499,20 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
             </div>
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Responsable Seguimiento</label>
-              <input
-                type="text"
-                value={formState.responsable}
+              <select
+                value={matchOptionByNormalized(
+                  buildResponsableOptions(data, formState.responsable),
+                  formState.responsable
+                )}
                 onChange={(e) => setFormState((s) => ({ ...s, responsable: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-              />
+              >
+                {buildResponsableOptions(data, formState.responsable).map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 

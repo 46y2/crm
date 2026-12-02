@@ -13,7 +13,14 @@ import {
   Trash as Trash2,
 } from 'react-bootstrap-icons';
 import { AppData, Entregable, GlobalFilters, Proyecto } from '../../types';
-import { formatCLP, formatShortCLP, matchesCommonFilters } from '../../services/api';
+import {
+  buildResponsableOptions,
+  formatCLP,
+  formatShortCLP,
+  matchOptionByNormalized,
+  matchesCommonFilters,
+  mergeSelectOptions,
+} from '../../services/api';
 import {
   ConfirmDeleteModal,
   getStatusAccentTone,
@@ -104,8 +111,30 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   // Edit drawer local draft synced via key on form
   const [editDraft, setEditDraft] = useState<Partial<Proyecto>>({});
 
+  const responsableOptions = useMemo(
+    () => buildResponsableOptions(data, editDraft.responsable || newForm.responsable),
+    [data, editDraft.responsable, newForm.responsable]
+  );
+  const lineaOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.lineas, LINEAS, editDraft.linea),
+    [data.sheetOptions?.lineas, editDraft.linea]
+  );
+  const etapaOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.etapas, ETAPAS, editDraft.etapa),
+    [data.sheetOptions?.etapas, editDraft.etapa]
+  );
+  const estadoOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.estados, ESTADOS, editDraft.estado),
+    [data.sheetOptions?.estados, editDraft.estado]
+  );
+  const prioridadOptions = useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.prioridades, ['Alta', 'Media', 'Baja'], editDraft.prioridad),
+    [data.sheetOptions?.prioridades, editDraft.prioridad]
+  );
+
   React.useEffect(() => {
     if (activeProyecto) {
+      const sheetRespOpts = buildResponsableOptions(data, activeProyecto.responsable);
       setEditDraft({
         iniciativa: activeProyecto.iniciativa,
         linea: activeProyecto.linea,
@@ -115,13 +144,13 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
         avance: activeProyecto.avance,
         honorarios: activeProyecto.honorarios,
         fechaEntrega: activeProyecto.fechaEntrega,
-        responsable: activeProyecto.responsable,
+        responsable: matchOptionByNormalized(sheetRespOpts, activeProyecto.responsable),
         proximoPaso: activeProyecto.proximoPaso,
         hitoFacturacion: activeProyecto.hitoFacturacion,
         driveUrl: activeProyecto.driveUrl,
       });
     }
-  }, [activeProyecto]);
+  }, [activeProyecto, data]);
 
   const filteredList = useMemo(
     () =>
@@ -481,7 +510,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 onChange={(e) => setNewForm((f) => ({ ...f, linea: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                {LINEAS.map((l) => (
+                {lineaOptions.map((l) => (
                   <option key={l} value={l}>
                     {l}
                   </option>
@@ -510,7 +539,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 onChange={(e) => setNewForm((f) => ({ ...f, etapa: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                {ETAPAS.map((et) => (
+                {etapaOptions.map((et) => (
                   <option key={et} value={et}>
                     {et}
                   </option>
@@ -524,7 +553,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 onChange={(e) => setNewForm((f) => ({ ...f, estado: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                {ESTADOS.map((st) => (
+                {estadoOptions.map((st) => (
                   <option key={st} value={st}>
                     {st}
                   </option>
@@ -569,12 +598,17 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Responsable</label>
-              <input
-                type="text"
-                value={newForm.responsable}
+              <select
+                value={matchOptionByNormalized(responsableOptions, newForm.responsable)}
                 onChange={(e) => setNewForm((f) => ({ ...f, responsable: e.target.value }))}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-              />
+              >
+                {responsableOptions.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Carpeta Drive (https://)</label>
@@ -673,7 +707,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     onChange={(e) => setEditDraft((d) => ({ ...d, estado: e.target.value }))}
                     className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
                   >
-                    {ESTADOS.map((st) => (
+                    {estadoOptions.map((st) => (
                       <option key={st} value={st}>
                         {st}
                       </option>
@@ -687,7 +721,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     onChange={(e) => setEditDraft((d) => ({ ...d, etapa: e.target.value }))}
                     className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
                   >
-                    {ETAPAS.map((et) => (
+                    {etapaOptions.map((et) => (
                       <option key={et} value={et}>
                         {et}
                       </option>
@@ -732,12 +766,17 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Responsable</label>
-                  <input
-                    type="text"
-                    value={editDraft.responsable || ''}
+                  <select
+                    value={matchOptionByNormalized(responsableOptions, editDraft.responsable)}
                     onChange={(e) => setEditDraft((d) => ({ ...d, responsable: e.target.value }))}
                     className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-                  />
+                  >
+                    {responsableOptions.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Prioridad</label>
@@ -746,9 +785,11 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     onChange={(e) => setEditDraft((d) => ({ ...d, prioridad: e.target.value }))}
                     className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
                   >
-                    <option value="Alta">Alta</option>
-                    <option value="Media">Media</option>
-                    <option value="Baja">Baja</option>
+                    {prioridadOptions.map((pr) => (
+                      <option key={pr} value={pr}>
+                        {pr}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>

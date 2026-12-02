@@ -13,6 +13,7 @@ import {
   Proyecto,
   RoadmapChannelId,
   RoadmapLaneId,
+  SheetOptions,
 } from '../types';
 import { OUTSIDE_INITIAL_DATA } from '../data/initialData';
 
@@ -167,6 +168,67 @@ export function getUserInitials(nameOrEmail: string): string {
   const parts = String(nameOrEmail || 'U').trim().split(/\s+/).filter(Boolean);
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
   return String(parts[0] || 'U').slice(0, 2).toUpperCase();
+}
+
+export function mergeSelectOptions(
+  primaryList: string[] | undefined,
+  fallbackList: string[],
+  currentValue?: string
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (raw?: string) => {
+    const clean = String(raw || '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(clean);
+  };
+  (primaryList || []).forEach(add);
+  fallbackList.forEach(add);
+  if (currentValue) add(currentValue);
+  return out;
+}
+
+export function buildResponsableOptions(data: AppData, currentValue?: string): string[] {
+  const sheetList = data.sheetOptions?.responsables || [];
+  const out: string[] = [];
+  const seenNormalized = new Set<string>();
+
+  const addIfNew = (raw?: string) => {
+    const clean = String(raw || '').trim();
+    if (!clean) return;
+    const norm = normalizeRespName(clean).toLowerCase();
+    if (!norm || seenNormalized.has(norm)) return;
+    seenNormalized.add(norm);
+    out.push(clean);
+  };
+
+  sheetList.forEach(addIfNew);
+  data.proyectos.forEach((p) => addIfNew(p.responsable));
+  data.clientes.forEach((c) => addIfNew(c.responsable));
+  data.comunicaciones.forEach((c) => addIfNew(c.responsable));
+  data.entregables.forEach((d) => addIfNew(d.responsable));
+  addIfNew('Christian Díaz');
+  addIfNew('Ricardo Herrera');
+  if (currentValue) {
+    const normCurrent = normalizeRespName(currentValue).toLowerCase();
+    if (normCurrent && !seenNormalized.has(normCurrent)) {
+      out.push(currentValue.trim());
+    }
+  }
+  return out;
+}
+
+export function matchOptionByNormalized(options: string[], value?: string): string {
+  const v = String(value || '').trim();
+  if (!v) return options[0] || '';
+  const exact = options.find((opt) => opt === v);
+  if (exact) return exact;
+  const vNorm = normalizeRespName(v).toLowerCase();
+  const matched = options.find((opt) => normalizeRespName(opt).toLowerCase() === vNorm);
+  return matched || v;
 }
 
 export function inferLane(h: Partial<Hito>): RoadmapLaneId {
@@ -454,7 +516,34 @@ export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
     }));
   }
 
-  return { proyectos, clientes, contactos, comunicaciones, entregables, calendario, tesoreria };
+  const rawSheetOpts =
+    raw.sheetOptions && typeof raw.sheetOptions === 'object'
+      ? (raw.sheetOptions as Record<string, unknown>)
+      : null;
+  const toStrArr = (val: unknown): string[] | undefined =>
+    Array.isArray(val)
+      ? val.map((x) => String(x || '').trim()).filter(Boolean)
+      : undefined;
+  const sheetOptions: SheetOptions | undefined = rawSheetOpts
+    ? {
+        responsables: toStrArr(rawSheetOpts.responsables),
+        estados: toStrArr(rawSheetOpts.estados),
+        etapas: toStrArr(rawSheetOpts.etapas),
+        prioridades: toStrArr(rawSheetOpts.prioridades),
+        lineas: toStrArr(rawSheetOpts.lineas),
+      }
+    : undefined;
+
+  return {
+    proyectos,
+    clientes,
+    contactos,
+    comunicaciones,
+    entregables,
+    calendario,
+    tesoreria,
+    sheetOptions,
+  };
 }
 
 export function loadSavedAuth(): { token: string; user: AuthUser | null; persistent: boolean } {
@@ -507,6 +596,7 @@ export function loadInitialData(scriptUrl: string, token: string): AppData {
             entregables: parsed.entregables || OUTSIDE_INITIAL_DATA.entregables,
             calendario: parsed.calendario || OUTSIDE_INITIAL_DATA.calendario,
             tesoreria: parsed.tesoreria || OUTSIDE_INITIAL_DATA.tesoreria,
+            sheetOptions: parsed.sheetOptions,
           };
         }
       }

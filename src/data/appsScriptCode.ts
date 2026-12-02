@@ -851,11 +851,186 @@ function seedInitialContactosFromClientes_(conSheet) {
   });
 }
 
+function getSpreadsheetTimeZone_() {
+  try {
+    return SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone() || Session.getScriptTimeZone();
+  } catch (e) {
+    return Session.getScriptTimeZone();
+  }
+}
+
+const HEADER_ALIAS_GROUPS = [
+  ['% avance', 'avance', 'avance %'],
+  ['estado solicitud', 'estado'],
+  ['etapa framework outside', 'etapa'],
+  ['presupuesto / honorarios', 'honorarios'],
+  ['nombre iniciativa', 'iniciativa'],
+  ['línea de servicio', 'linea de servicio', 'linea'],
+  ['fecha entrega comprometida', 'fecha entrega'],
+  ['carpeta drive proyecto', 'drive']
+];
+
+function resolveHeaderIndex_(headersLow, key) {
+  const keyLow = String(key || '').trim().toLowerCase();
+  const exact = headersLow.indexOf(keyLow);
+  if (exact >= 0) return exact;
+  for (let g = 0; g < HEADER_ALIAS_GROUPS.length; g++) {
+    const grp = HEADER_ALIAS_GROUPS[g];
+    if (grp.indexOf(keyLow) >= 0) {
+      for (let i = 0; i < grp.length; i++) {
+        const idx = headersLow.indexOf(grp[i]);
+        if (idx >= 0) return idx;
+      }
+    }
+  }
+  return -1;
+}
+
+function getAllowedListFromValidation_(dv) {
+  if (!dv) return null;
+  try {
+    const crit = dv.getCriteriaType();
+    const args = dv.getCriteriaValues() || [];
+    if (crit === SpreadsheetApp.DataValidationCriteria.VALUE_IN_LIST && Array.isArray(args[0])) {
+      return args[0].map(function (v) { return String(v === null || v === undefined ? '' : v).trim(); }).filter(Boolean);
+    }
+    if (crit === SpreadsheetApp.DataValidationCriteria.VALUE_IN_RANGE && args[0] && typeof args[0].getValues === 'function') {
+      const matrix = args[0].getValues();
+      const out = [];
+      for (let r = 0; r < matrix.length; r++) {
+        for (let c = 0; c < matrix[r].length; c++) {
+          const s = String(matrix[r][c] === null || matrix[r][c] === undefined ? '' : matrix[r][c]).trim();
+          if (s && out.indexOf(s) < 0) out.push(s);
+        }
+      }
+      return out;
+    }
+  } catch (e) {
+    // ignore validation read failure
+  }
+  return null;
+}
+
+function normalizeLabelForMatch_(str) {
+  return String(str || '')
+    .replace(/\\s*\\([^)]*\\)\\s*/g, ' ')
+    .replace(/\\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function isPercentColumnKey_(headerName) {
+  const h = String(headerName || '').trim().toLowerCase();
+  return h === '% avance' || h === 'avance' || h === 'avance %';
+}
+
+function isPercentScaledCell_(sheet, colIdx, refCell, valuesMatrix) {
+  try {
+    const fmt = String(refCell.getNumberFormat() || '');
+    if (fmt.indexOf('%') >= 0) return true;
+    const dv = refCell.getDataValidation();
+    if (dv) {
+      const crit = dv.getCriteriaType();
+      const args = dv.getCriteriaValues() || [];
+      if (
+        (crit === SpreadsheetApp.DataValidationCriteria.NUMBER_BETWEEN ||
+          crit === SpreadsheetApp.DataValidationCriteria.NUMBER_NOT_BETWEEN) &&
+        args.length >= 2 &&
+        Number(args[1]) <= 1
+      ) {
+        return true;
+      }
+      if (
+        (crit === SpreadsheetApp.DataValidationCriteria.NUMBER_LESS_THAN_OR_EQUAL_TO ||
+          crit === SpreadsheetApp.DataValidationCriteria.NUMBER_LESS_THAN) &&
+        args.length >= 1 &&
+        Number(args[0]) <= 1
+      ) {
+        return true;
+      }
+    }
+  } catch (e) {
+    // ignore
+  }
+  if (valuesMatrix && valuesMatrix.length >= 2) {
+    let hasDecimalFraction = false;
+    let hasAboveOne = false;
+    for (let r = 1; r < valuesMatrix.length; r++) {
+      const v = valuesMatrix[r][colIdx];
+      if (typeof v === 'number' && !isNaN(v) && v > 0) {
+        if (v < 1) hasDecimalFraction = true;
+        if (v > 1) hasAboveOne = true;
+      }
+    }
+    if (hasDecimalFraction && !hasAboveOne) return true;
+  }
+  return false;
+}
+
+function prepareCellValueForWrite_(sheet, targetRow, colIdx, headerName, rawValue, valuesMatrix) {
+  let val = rawValue;
+  const refRow = targetRow >= 2 ? targetRow : (sheet.getLastRow() >= 2 ? 2 : 1);
+  const refCell = sheet.getRange(refRow, colIdx + 1);
+
+  if (isPercentColumnKey_(headerName) && typeof val === 'number' && !isNaN(val)) {
+    let pct = val;
+    if (pct > 0 && pct <= 1 && isPercentScaledCell_(sheet, colIdx, refCell, valuesMatrix)) {
+      // Ya viene en escala 0..1 o es <=1%: si viene del UI 0..100, asumimos 0..100 salvo decimal puro
+      pct = pct;
+    }
+    if (isPercentScaledCell_(sheet, colIdx, refCell, valuesMatrix)) {
+      val = pct > 1 ? pct / 100 : (pct === 1 ? 0.01 : pct);
+    }
+  }
+
+  let dv = null;
+  try {
+    dv = refCell.getDataValidation();
+  } catch (e) {
+    dv = null;
+  }
+  if (!dv) return val;
+
+  const allowed = getAllowedListFromValidation_(dv);
+  if (allowed && allowed.length > 0) {
+    const valStr = String(val === null || val === undefined ? '' : val).trim();
+    if (!valStr) return val;
+    // Match exacto o porcentaje (ej: 5 -> '5%')
+    if (allowed.indexOf(valStr) >= 0) return valStr;
+    if (isPercentColumnKey_(headerName) && typeof rawValue === 'number') {
+      const pctLabel = String(Math.round(rawValue)) + '%';
+      if (allowed.indexOf(pctLabel) >= 0) return pctLabel;
+    }
+    // Match case-insensitive
+    const valLow = valStr.toLowerCase();
+    for (let i = 0; i < allowed.length; i++) {
+      if (allowed[i].toLowerCase() === valLow) return allowed[i];
+    }
+    // Match normalizado (sin paréntesis como "(Socio)") o prefijo
+    const valNorm = normalizeLabelForMatch_(valStr);
+    for (let i = 0; i < allowed.length; i++) {
+      const optNorm = normalizeLabelForMatch_(allowed[i]);
+      if (optNorm === valNorm) return allowed[i];
+    }
+    for (let i = 0; i < allowed.length; i++) {
+      const optNorm = normalizeLabelForMatch_(allowed[i]);
+      if (optNorm.indexOf(valNorm) === 0 || valNorm.indexOf(optNorm) === 0) return allowed[i];
+    }
+    if (dv.getAllowInvalid() === false) {
+      throw new Error(
+        'El valor "' + valStr + '" para "' + headerName + '" no coincide con la lista permitida en Google Sheets (' +
+        allowed.slice(0, 8).join(', ') + (allowed.length > 8 ? ', ...' : '') + ').'
+      );
+    }
+  }
+  return val;
+}
+
 function readSheetObjects_(schemaKey) {
   const sheet = getOrCreateSheet_(schemaKey);
   const values = sheet.getDataRange().getValues();
   if (values.length < 2) return [];
-  const tz = Session.getScriptTimeZone();
+  const tz = getSpreadsheetTimeZone_();
   const headers = values[0].map(function (h) { return String(h || '').trim(); });
   const out = [];
   for (let r = 1; r < values.length; r++) {
@@ -879,15 +1054,26 @@ function readSheetObjects_(schemaKey) {
 
 function appendRecord_(sheet, recordMap) {
   const keys = Object.keys(recordMap);
-  ensureSheetHeaders_(sheet, keys);
-  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0]
-    .map(function (h) { return String(h || '').trim(); });
+  const lastRowBefore = sheet.getLastRow();
+  const existingHeadersLow = lastRowBefore >= 1 && sheet.getLastColumn() >= 1
+    ? sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0]
+        .map(function (h) { return String(h || '').trim().toLowerCase(); })
+    : [];
+  const missingKeys = keys.filter(function (k) { return resolveHeaderIndex_(existingHeadersLow, k) < 0; });
+  if (missingKeys.length > 0) {
+    ensureSheetHeaders_(sheet, missingKeys);
+  }
+  const valuesMatrix = sheet.getDataRange().getValues();
+  const headers = valuesMatrix[0].map(function (h) { return String(h || '').trim(); });
   const headerLow = headers.map(function (h) { return h.toLowerCase(); });
   const row = new Array(headers.length).fill('');
+  const targetRow = lastRowBefore + 1;
   keys.forEach(function (k) {
     if (recordMap[k] === undefined) return;
-    const idx = headerLow.indexOf(String(k).trim().toLowerCase());
-    if (idx >= 0) row[idx] = recordMap[k];
+    const idx = resolveHeaderIndex_(headerLow, k);
+    if (idx >= 0) {
+      row[idx] = prepareCellValueForWrite_(sheet, targetRow, idx, headers[idx], recordMap[k], valuesMatrix);
+    }
   });
   sheet.appendRow(row);
 }
@@ -916,14 +1102,32 @@ function updateRecordByIdOptional_(sheet, idHeaders, idValue, updatesMap) {
   if (targetRow < 0) return false;
 
   const updateKeys = Object.keys(updatesMap).filter(function (k) { return updatesMap[k] !== undefined; });
-  ensureSheetHeaders_(sheet, updateKeys);
+  const missingKeys = updateKeys.filter(function (k) { return resolveHeaderIndex_(headerLow, k) < 0; });
+  if (missingKeys.length > 0) {
+    ensureSheetHeaders_(sheet, missingKeys);
+  }
   const updatedHeaders = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0]
-    .map(function (h) { return String(h || '').trim().toLowerCase(); });
+    .map(function (h) { return String(h || '').trim(); });
+  const updatedLow = updatedHeaders.map(function (h) { return h.toLowerCase(); });
 
+  // Preparar y pre-validar todas las celdas ANTES de escribir ninguna (evita guardados parciales)
+  const pendingWrites = [];
   updateKeys.forEach(function (k) {
-    const colIdx = updatedHeaders.indexOf(String(k).trim().toLowerCase());
+    const colIdx = resolveHeaderIndex_(updatedLow, k);
     if (colIdx >= 0) {
-      sheet.getRange(targetRow, colIdx + 1).setValue(updatesMap[k]);
+      const prepared = prepareCellValueForWrite_(sheet, targetRow, colIdx, updatedHeaders[colIdx], updatesMap[k], values);
+      pendingWrites.push({ colIdx: colIdx, header: updatedHeaders[colIdx], value: prepared });
+    }
+  });
+
+  pendingWrites.forEach(function (w) {
+    const cell = sheet.getRange(targetRow, w.colIdx + 1);
+    try {
+      cell.setValue(w.value);
+    } catch (err) {
+      throw new Error(
+        'Error en columna "' + w.header + '" (' + cell.getA1Notation() + '): ' + (err.message || String(err))
+      );
     }
   });
   return true;
@@ -980,7 +1184,7 @@ function nextPrefixedId_(sheet, idHeaders, prefix) {
 }
 
 function todayIso_() {
-  return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  return Utilities.formatDate(new Date(), getSpreadsheetTimeZone_(), 'yyyy-MM-dd');
 }
 
 function jsonResponse_(obj) {
@@ -989,15 +1193,74 @@ function jsonResponse_(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-function buildFullPayload_() {
+function extractColumnOptions_(sheet, keyCandidates, valuesMatrix, extraSeed) {
+  const out = [];
+  const seen = {};
+  const add = function (raw) {
+    const clean = String(raw || '').trim();
+    if (!clean) return;
+    const low = clean.toLowerCase();
+    if (seen[low]) return;
+    seen[low] = true;
+    out.push(clean);
+  };
+  if (sheet && sheet.getLastRow() >= 2) {
+    const headersLow = valuesMatrix[0].map(function (h) { return String(h || '').trim().toLowerCase(); });
+    let colIdx = -1;
+    for (let i = 0; i < keyCandidates.length; i++) {
+      colIdx = resolveHeaderIndex_(headersLow, keyCandidates[i]);
+      if (colIdx >= 0) break;
+    }
+    if (colIdx >= 0) {
+      const dvList = getAllowedListFromValidation_(sheet.getRange(2, colIdx + 1).getDataValidation());
+      if (dvList) dvList.forEach(add);
+      for (let r = 1; r < valuesMatrix.length; r++) {
+        add(valuesMatrix[r][colIdx]);
+      }
+    }
+  }
+  if (Array.isArray(extraSeed)) extraSeed.forEach(add);
+  return out;
+}
+
+function buildSheetOptions_(proyectos, clientes) {
+  const prjSheet = findSheetBySchema_('proyectos');
+  const prjValues = prjSheet && prjSheet.getLastRow() >= 1 ? prjSheet.getDataRange().getValues() : [];
+  const usuSheet = findSheetBySchema_('usuarios');
+  const userNames = [];
+  if (usuSheet && usuSheet.getLastRow() >= 2) {
+    const uVals = usuSheet.getDataRange().getValues();
+    const uHead = uVals[0].map(function (h) { return String(h || '').trim().toLowerCase(); });
+    const nameCol = uHead.indexOf('nombre');
+    if (nameCol >= 0) {
+      for (let r = 1; r < uVals.length; r++) {
+        const n = String(uVals[r][nameCol] || '').trim();
+        if (n) userNames.push(n);
+      }
+    }
+  }
+  const cliResp = (clientes || []).map(function (c) { return c['Responsable Outside'] || c['responsable'] || ''; });
   return {
-    proyectos: readSheetObjects_('proyectos'),
-    clientes: readSheetObjects_('clientes'),
+    responsables: extractColumnOptions_(prjSheet, ['Responsable'], prjValues, userNames.concat(cliResp)),
+    estados: extractColumnOptions_(prjSheet, ['Estado Solicitud', 'Estado'], prjValues, []),
+    etapas: extractColumnOptions_(prjSheet, ['Etapa Framework Outside', 'Etapa'], prjValues, []),
+    prioridades: extractColumnOptions_(prjSheet, ['Prioridad'], prjValues, []),
+    lineas: extractColumnOptions_(prjSheet, ['Línea de Servicio', 'Linea'], prjValues, [])
+  };
+}
+
+function buildFullPayload_() {
+  const proyectos = readSheetObjects_('proyectos');
+  const clientes = readSheetObjects_('clientes');
+  return {
+    proyectos: proyectos,
+    clientes: clientes,
     contactos: readSheetObjects_('contactos'),
     comunicaciones: readSheetObjects_('comunicaciones'),
     entregables: readSheetObjects_('entregables'),
     calendario: readSheetObjects_('calendario'),
-    tesoreria: readSheetObjects_('tesoreria')
+    tesoreria: readSheetObjects_('tesoreria'),
+    sheetOptions: buildSheetOptions_(proyectos, clientes)
   };
 }
 

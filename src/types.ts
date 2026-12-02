@@ -153,6 +153,14 @@ export interface MovimientoTesoreria {
   attachment: TreasuryAttachment | null;
 }
 
+export interface SheetOptions {
+  responsables?: string[];
+  estados?: string[];
+  etapas?: string[];
+  prioridades?: string[];
+  lineas?: string[];
+}
+
 export interface AppData {
   proyectos: Proyecto[];
   clientes: Cliente[];
@@ -161,6 +169,7 @@ export interface AppData {
   entregables: Entregable[];
   calendario: Hito[];
   tesoreria: MovimientoTesoreria[];
+  sheetOptions?: SheetOptions;
 }
 
 export interface AuthUser {
