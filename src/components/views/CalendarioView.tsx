@@ -5,7 +5,7 @@ import {
   Whatsapp as MessageCircle,
   Lightbulb,
   FileEarmarkText as FileText,
-  PlusLg as Plus,
+  Plus,
   NodePlus as GitBranchPlus,
   InfoCircle as Info,
   Pencil,
@@ -398,7 +398,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
             onClick={() => openAddModal()}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-4 h-4" />
             <span>Agendar Hito</span>
           </button>
         </div>

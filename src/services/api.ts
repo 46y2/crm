@@ -316,14 +316,39 @@ export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
 
   const comunicaciones: Comunicacion[] = rawCom.map((item, idx) => {
     const m = item as Record<string, unknown>;
+    const canalVal = String(pickField(m, ['Canal', 'canal'], 'Mail')).trim();
+    const resumenVal = String(pickField(m, ['Resumen Ejecutivo', 'resumen'], '')).trim();
+    const rawSentido = String(pickField(m, ['Sentido', 'sentido', 'Dirección', 'Origen'], '')).trim().toLowerCase();
+    const canalLow = canalVal.toLowerCase();
+    const resLow = resumenVal.toLowerCase();
+    let sentido: 'generado' | 'recibido' = 'generado';
+    if (rawSentido.includes('recib') || rawSentido.includes('in')) {
+      sentido = 'recibido';
+    } else if (rawSentido.includes('gener') || rawSentido.includes('envi') || rawSentido.includes('out')) {
+      sentido = 'generado';
+    } else if (
+      canalLow.includes('web') ||
+      canalLow.includes('instagram') ||
+      canalLow.includes('tiktok') ||
+      canalLow.includes('tik tok') ||
+      canalLow.includes('facebook') ||
+      resLow.includes('recib') ||
+      resLow.includes('consulta') ||
+      resLow.includes('entrante') ||
+      resLow.includes('formulario') ||
+      resLow.includes('dm')
+    ) {
+      sentido = 'recibido';
+    }
     return {
       id: String(pickField(m, ['ID Com', 'id'], `COM-${idx + 1}`)).trim(),
       fecha: String(pickField(m, ['Fecha', 'fecha'], '')).slice(0, 10),
       cliente: String(pickField(m, ['Cliente', 'cliente'], '')).trim(),
       proyecto: String(pickField(m, ['Proyecto', 'proyecto'], '')).trim(),
-      canal: String(pickField(m, ['Canal', 'canal'], 'Email')).trim(),
+      canal: canalVal,
+      sentido,
       participantes: String(pickField(m, ['Participantes', 'participantes'], '')).trim(),
-      resumen: String(pickField(m, ['Resumen Ejecutivo', 'resumen'], '')).trim(),
+      resumen: resumenVal,
       acuerdos: String(pickField(m, ['Acuerdos / Compromisos', 'acuerdos'], '')).trim(),
       proximaAccion: String(pickField(m, ['Próxima Acción', 'proximaAccion'], '')).trim(),
       responsable: normalizeRespName(String(pickField(m, ['Responsable Seguimiento', 'responsable'], ''))),

@@ -75,6 +75,7 @@ export interface Comunicacion {
   cliente: string;
   proyecto: string;
   canal: string;
+  sentido?: 'generado' | 'recibido';
   participantes: string;
   resumen: string;
   acuerdos: string;

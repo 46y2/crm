@@ -4,7 +4,7 @@ import {
   Eye,
   Pencil,
   BoxArrowUpRight as ExternalLink,
-  PlusLg as Plus,
+  Plus,
   Upload,
   Folder2Open as FolderOpen,
   Search,
@@ -337,7 +337,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
           onClick={openCreateModal}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 cursor-pointer self-start sm:self-auto"
         >
-          <Plus className="w-3.5 h-3.5" />
+          <Plus className="w-4 h-4" />
           <span>Vincular Entregable</span>
         </button>
       </SemanticCard>

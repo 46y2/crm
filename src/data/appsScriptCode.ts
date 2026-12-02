@@ -51,7 +51,7 @@ const SHEET_SCHEMAS = {
     aliases: ['Comunicaciones & Bitácora', 'Bitácora', 'Comunicaciones'],
     idHeaders: ['ID Com', 'id'],
     headers: [
-      'ID Com', 'Fecha', 'Cliente', 'Proyecto', 'Canal', 'Participantes',
+      'ID Com', 'Fecha', 'Cliente', 'Proyecto', 'Canal', 'Sentido', 'Participantes',
       'Resumen Ejecutivo', 'Acuerdos / Compromisos', 'Próxima Acción',
       'Responsable Seguimiento', 'Fecha Límite'
     ]
@@ -237,6 +237,7 @@ function handleUpdateComunicacion_(d) {
     'Cliente': d.cliente,
     'Proyecto': d.proyecto,
     'Canal': d.canal,
+    'Sentido': d.sentido,
     'Participantes': d.participantes,
     'Resumen Ejecutivo': d.resumen,
     'Acuerdos / Compromisos': d.acuerdos,

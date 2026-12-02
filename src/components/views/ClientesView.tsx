@@ -5,7 +5,7 @@ import {
   Telephone as Phone,
   GeoAlt as MapPin,
   Pencil,
-  PlusLg as Plus,
+  Plus,
   Buildings as Building2,
   PersonCheck as UserCheck,
   People as Users,
@@ -346,24 +346,26 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
             </button>
           </div>
 
-          {/* Separate Creation Actions */}
-          <button
-            type="button"
-            onClick={openCreateCliente}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--ink-primary)] text-xs font-semibold transition cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
-            <span>Nuevo Cliente</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openCreateContacto()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>Nuevo Contacto</span>
-          </button>
+          {/* Contextual Creation Action */}
+          {viewMode === 'clientes' ? (
+            <button
+              type="button"
+              onClick={openCreateCliente}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nuevo Cliente</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openCreateContacto()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nuevo Contacto</span>
+            </button>
+          )}
         </div>
       </SemanticCard>
 

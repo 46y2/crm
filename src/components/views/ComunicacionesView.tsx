@@ -5,8 +5,13 @@ import {
   CameraVideo as Video,
   People as Users,
   Telephone as Phone,
+  Globe,
+  Instagram,
+  Tiktok,
+  Facebook,
+  Linkedin,
   Stars as Sparkles,
-  PlusLg as Plus,
+  Plus,
   Eye,
   Pencil,
   Trash as Trash2,
@@ -26,32 +31,65 @@ interface ComunicacionesViewProps {
   onDeleteComunicacion: (id: string) => Promise<void>;
 }
 
-const CANALES = ['', 'Email', 'WhatsApp', 'Videollamada', 'Reunión Presencial', 'Teléfono', 'Workshop'];
+const CANALES = [
+  '',
+  'Web',
+  'Instagram',
+  'TikTok',
+  'Facebook',
+  'LinkedIn',
+  'WhatsApp',
+  'Teléfono',
+  'Mail',
+  'Videollamada',
+  'Reunión Presencial',
+];
+
+function canalMatchesFilter(itemCanal: string, filterCanal: string): boolean {
+  if (!filterCanal) return true;
+  const a = itemCanal.toLowerCase();
+  const b = filterCanal.toLowerCase();
+  if (b === 'mail') return a.includes('mail') || a.includes('correo');
+  if (b === 'tiktok') return a.includes('tiktok') || a.includes('tik tok');
+  return a.includes(b);
+}
 
 function getCanalMeta(canal: string, resumen: string) {
   const low = canal.toLowerCase();
+  if (low.includes('instagram')) {
+    return { icon: Instagram, accent: 'indigo' as AccentTone, color: 'text-indigo-600 dark:text-[#BFB2EA]' };
+  }
+  if (low.includes('tiktok') || low.includes('tik tok')) {
+    return { icon: Tiktok, accent: 'indigo' as AccentTone, color: 'text-indigo-600 dark:text-[#BFB2EA]' };
+  }
+  if (low.includes('facebook')) {
+    return { icon: Facebook, accent: 'indigo' as AccentTone, color: 'text-indigo-600 dark:text-[#BFB2EA]' };
+  }
+  if (low.includes('linkedin')) {
+    return { icon: Linkedin, accent: 'indigo' as AccentTone, color: 'text-indigo-600 dark:text-[#BFB2EA]' };
+  }
+  if (low.includes('web')) {
+    return { icon: Globe, accent: 'indigo' as AccentTone, color: 'text-indigo-600 dark:text-[#BFB2EA]' };
+  }
   if (low.includes('whatsapp')) {
-    return { icon: MessageCircle, accent: 'emerald' as AccentTone, color: 'text-emerald-600 dark:text-emerald-400' };
+    return { icon: MessageCircle, accent: 'sky' as AccentTone, color: 'text-sky-600 dark:text-sky-400' };
   }
   if (low.includes('video')) {
-    return { icon: Video, accent: 'indigo' as AccentTone, color: 'text-violet-600 dark:text-violet-400' };
+    return { icon: Video, accent: 'sky' as AccentTone, color: 'text-sky-600 dark:text-sky-400' };
   }
-  if (low.includes('reuni')) {
-    return { icon: Users, accent: 'indigo' as AccentTone, color: 'text-violet-600 dark:text-violet-400' };
+  if (low.includes('reuni') || low.includes('workshop')) {
+    return { icon: Users, accent: 'sky' as AccentTone, color: 'text-sky-600 dark:text-sky-400' };
   }
   if (low.includes('tel')) {
     return { icon: Phone, accent: 'sky' as AccentTone, color: 'text-sky-600 dark:text-sky-400' };
   }
-  if (low.includes('workshop')) {
-    return { icon: Sparkles, accent: 'indigo' as AccentTone, color: 'text-violet-600 dark:text-violet-400' };
-  }
   if (low.includes('radar')) {
-    return { icon: Mail, accent: 'amber' as AccentTone, color: 'text-indigo-600 dark:text-[#BFB2EA]' };
+    return { icon: Sparkles, accent: 'amber' as AccentTone, color: 'text-amber-600 dark:text-amber-400' };
   }
   if (resumen.startsWith('[Enviado]')) {
-    return { icon: Mail, accent: 'emerald' as AccentTone, color: 'text-indigo-600 dark:text-[#BFB2EA]' };
+    return { icon: Mail, accent: 'sky' as AccentTone, color: 'text-sky-600 dark:text-sky-400' };
   }
-  return { icon: Mail, accent: 'indigo' as AccentTone, color: 'text-indigo-600 dark:text-[#BFB2EA]' };
+  return { icon: Mail, accent: 'sky' as AccentTone, color: 'text-sky-600 dark:text-sky-400' };
 }
 
 export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
@@ -72,7 +110,8 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
 
   const [formState, setFormState] = useState({
     fecha: new Date().toISOString().slice(0, 10),
-    canal: 'Email',
+    canal: 'Mail',
+    sentido: 'generado' as 'generado' | 'recibido',
     cliente: '',
     proyecto: '',
     participantes: '',
@@ -105,14 +144,15 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
 
   const filteredList = useMemo(() => {
     if (!canalFilter) return baseList;
-    return baseList.filter((m) => m.canal.toLowerCase().includes(canalFilter.toLowerCase()));
+    return baseList.filter((m) => canalMatchesFilter(m.canal, canalFilter));
   }, [baseList, canalFilter]);
 
   const openCreate = () => {
     setEditingId(null);
     setFormState({
       fecha: new Date().toISOString().slice(0, 10),
-      canal: 'Email',
+      canal: 'Mail',
+      sentido: 'generado',
       cliente: filters.cliente || '',
       proyecto: filters.proyecto || '',
       participantes: '',
@@ -127,9 +167,11 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
 
   const openEdit = (m: Comunicacion) => {
     setEditingId(m.id);
+    const normalizedCanal = m.canal.toLowerCase() === 'email' ? 'Mail' : m.canal || 'Mail';
     setFormState({
       fecha: m.fecha || new Date().toISOString().slice(0, 10),
-      canal: m.canal || 'Email',
+      canal: normalizedCanal,
+      sentido: m.sentido || 'generado',
       cliente: m.cliente || '',
       proyecto: m.proyecto || '',
       participantes: m.participantes || '',
@@ -165,7 +207,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
           <div className="flex items-center gap-1.5 flex-wrap">
             {CANALES.map((c) => {
               const count = c
-                ? baseList.filter((x) => x.canal.toLowerCase().includes(c.toLowerCase())).length
+                ? baseList.filter((x) => canalMatchesFilter(x.canal, c)).length
                 : baseList.length;
               const active = canalFilter === c;
               return (
@@ -194,7 +236,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
           onClick={openCreate}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 cursor-pointer self-start sm:self-auto"
         >
-          <Plus className="w-3.5 h-3.5" />
+          <Plus className="w-4 h-4" />
           <span>Registrar Bitácora</span>
         </button>
       </SemanticCard>
@@ -225,6 +267,15 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                     </span>
                     <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]">
                       {m.canal}
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold uppercase tracking-wider ${
+                        m.sentido === 'recibido'
+                          ? 'text-indigo-600 dark:text-[#BFB2EA]'
+                          : 'text-sky-600 dark:text-sky-400'
+                      }`}
+                    >
+                      {m.sentido === 'recibido' ? 'Recibido' : 'Generado'}
                     </span>
                     <span className="font-bold text-[var(--ink-primary)]">{m.cliente}</span>
                     {m.proyecto && <span className="text-[var(--ink-muted)]">· {m.proyecto}</span>}
@@ -363,7 +414,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
         maxWidthClass="max-w-xl"
       >
         <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Fecha</label>
               <input
@@ -386,6 +437,19 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                     {c}
                   </option>
                 ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Sentido</label>
+              <select
+                value={formState.sentido}
+                onChange={(e) =>
+                  setFormState((s) => ({ ...s, sentido: e.target.value as 'generado' | 'recibido' }))
+                }
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+              >
+                <option value="generado">Generado (Saliente)</option>
+                <option value="recibido">Recibido (Entrante)</option>
               </select>
             </div>
           </div>

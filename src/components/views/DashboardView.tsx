@@ -12,12 +12,18 @@ import {
   Envelope as Mail,
   Whatsapp as MessageCircle,
   Telephone as Phone,
+  CameraVideo,
+  Globe,
+  Instagram,
+  Tiktok,
+  Facebook,
+  Linkedin,
   People as Users,
   Send,
   Flag,
   ArrowRight,
   CheckLg as Check,
-  PlusLg as Plus,
+  Plus,
   Pencil,
   ArrowsAngleExpand as Maximize2,
   ArrowsAngleContract as Minimize2,
@@ -51,6 +57,151 @@ const OUTSIDE_STAGES = [
   { num: 4, short: 'Operate', full: 'Operar' },
   { num: 5, short: 'Measure', full: 'Medir' },
 ];
+
+type EngagementViewMode = 'generados' | 'recibidos' | 'totales';
+type EngagementGroup = 'social' | 'tradicional';
+
+const ENGAGEMENT_CHANNELS: Array<{
+  key: string;
+  name: string;
+  shortName: string;
+  group: EngagementGroup;
+  angleDeg: number;
+  icon: React.ComponentType<{ className?: string; x?: number; y?: number; width?: number; height?: number }>;
+  matcher: (c: Comunicacion) => boolean;
+}> = [
+  // Redes Sociales (Left hemisphere: -124 to +124 via 180)
+  {
+    key: 'web',
+    name: 'Web',
+    shortName: 'Web',
+    group: 'social',
+    angleDeg: -124,
+    icon: Globe,
+    matcher: (c) => c.canal.toLowerCase().includes('web'),
+  },
+  {
+    key: 'instagram',
+    name: 'Instagram',
+    shortName: 'Instagram',
+    group: 'social',
+    angleDeg: -152,
+    icon: Instagram,
+    matcher: (c) => c.canal.toLowerCase().includes('instagram'),
+  },
+  {
+    key: 'tiktok',
+    name: 'TikTok',
+    shortName: 'TikTok',
+    group: 'social',
+    angleDeg: 180,
+    icon: Tiktok,
+    matcher: (c) => {
+      const low = c.canal.toLowerCase();
+      return low.includes('tiktok') || low.includes('tik tok');
+    },
+  },
+  {
+    key: 'facebook',
+    name: 'Facebook',
+    shortName: 'Facebook',
+    group: 'social',
+    angleDeg: 152,
+    icon: Facebook,
+    matcher: (c) => c.canal.toLowerCase().includes('facebook'),
+  },
+  {
+    key: 'linkedin',
+    name: 'LinkedIn',
+    shortName: 'LinkedIn',
+    group: 'social',
+    angleDeg: 124,
+    icon: Linkedin,
+    matcher: (c) => c.canal.toLowerCase().includes('linkedin'),
+  },
+  // Canales Tradicionales (Right hemisphere: -56 to +56 via 0)
+  {
+    key: 'whatsapp',
+    name: 'WhatsApp',
+    shortName: 'WhatsApp',
+    group: 'tradicional',
+    angleDeg: -56,
+    icon: MessageCircle,
+    matcher: (c) => c.canal.toLowerCase().includes('whatsapp'),
+  },
+  {
+    key: 'telefono',
+    name: 'Teléfono',
+    shortName: 'Teléfono',
+    group: 'tradicional',
+    angleDeg: -28,
+    icon: Phone,
+    matcher: (c) => c.canal.toLowerCase().includes('tel'),
+  },
+  {
+    key: 'mail',
+    name: 'Mail',
+    shortName: 'Mail',
+    group: 'tradicional',
+    angleDeg: 0,
+    icon: Mail,
+    matcher: (c) => {
+      const low = c.canal.toLowerCase();
+      return low.includes('mail') || low.includes('correo');
+    },
+  },
+  {
+    key: 'videollamada',
+    name: 'Videollamada',
+    shortName: 'Video',
+    group: 'tradicional',
+    angleDeg: 28,
+    icon: CameraVideo,
+    matcher: (c) => c.canal.toLowerCase().includes('video'),
+  },
+  {
+    key: 'reunion',
+    name: 'Reunión Presencial',
+    shortName: 'Reunión',
+    group: 'tradicional',
+    angleDeg: 56,
+    icon: Users,
+    matcher: (c) => {
+      const low = c.canal.toLowerCase();
+      return low.includes('reuni') || low.includes('workshop');
+    },
+  },
+];
+
+function resolveComSentido(c: Comunicacion): 'generado' | 'recibido' {
+  if (c.sentido === 'recibido' || c.sentido === 'generado') return c.sentido;
+  const canalLow = (c.canal || '').toLowerCase();
+  const resLow = (c.resumen || '').toLowerCase();
+  if (
+    canalLow.includes('web') ||
+    canalLow.includes('instagram') ||
+    canalLow.includes('tiktok') ||
+    canalLow.includes('tik tok') ||
+    canalLow.includes('facebook') ||
+    resLow.includes('recib') ||
+    resLow.includes('entrante') ||
+    resLow.includes('consulta')
+  ) {
+    return 'recibido';
+  }
+  return 'generado';
+}
+
+function describeSvgArc(cx: number, cy: number, r: number, startDeg: number, endDeg: number): string {
+  const rad1 = (startDeg * Math.PI) / 180;
+  const rad2 = (endDeg * Math.PI) / 180;
+  const x1 = cx + r * Math.cos(rad1);
+  const y1 = cy + r * Math.sin(rad1);
+  const x2 = cx + r * Math.cos(rad2);
+  const y2 = cy + r * Math.sin(rad2);
+  const largeArc = Math.abs(endDeg - startDeg) > 180 ? 1 : 0;
+  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+}
 
 const DONUT_COLORS = [
   '#4f46e5', // Indigo
@@ -130,6 +281,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const [salesDimension, setSalesDimension] = useState<'servicio' | 'etapa' | 'responsable'>('servicio');
   const [selectedDonutIdx, setSelectedDonutIdx] = useState<number | null>(null);
+  const [engagementView, setEngagementView] = useState<EngagementViewMode>('totales');
+  const [activeEngChannelKey, setActiveEngChannelKey] = useState<string | null>(null);
   const [activeSectionIdx, setActiveSectionIdx] = useState(0);
 
   const [detailFollowUp, setDetailFollowUp] = useState<{
@@ -438,63 +591,87 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return { totalAll, rows };
   }, [filteredProyectos, salesDimension]);
 
-  // 5. Engagement & Contact Health
+  // 5. Engagement & Contact Health (Unified 10-channel radial graph)
   const engagementStats = useMemo(() => {
     const refDate = new Date(2026, 11, 1);
-    const computeChannel = (matcher: (c: Comunicacion) => boolean) => {
-      const matched = filteredComs.filter(matcher);
-      let minDays = 7;
-      if (matched.length > 0) {
-        const diffs = matched.map((m) => {
-          const d = parseLocalDate(m.fecha);
-          return d ? Math.max(0, Math.round((refDate.getTime() - d.getTime()) / 86400000)) : 3;
-        });
-        minDays = Math.min(...diffs);
-      }
-      return { count: matched.length, daysSince: minDays };
-    };
 
-    const mail = computeChannel((c) => c.canal.toLowerCase().includes('mail'));
-    const whatsapp = computeChannel((c) => c.canal.toLowerCase().includes('whatsapp'));
-    const telefono = computeChannel(
-      (c) => c.canal.toLowerCase().includes('tel') || c.canal.toLowerCase().includes('reuni')
+    const viewComs =
+      engagementView === 'totales'
+        ? filteredComs
+        : filteredComs.filter((c) =>
+            engagementView === 'generados'
+              ? resolveComSentido(c) === 'generado'
+              : resolveComSentido(c) === 'recibido'
+          );
+
+    const channels = ENGAGEMENT_CHANNELS.map((def) => {
+      const allMatched = filteredComs.filter(def.matcher);
+      const generadosCount = allMatched.filter((c) => resolveComSentido(c) === 'generado').length;
+      const recibidosCount = allMatched.filter((c) => resolveComSentido(c) === 'recibido').length;
+      const matched = viewComs.filter(def.matcher);
+
+      let daysSince: number | null = null;
+      let lastDate = '';
+      if (matched.length > 0) {
+        let bestDays = Infinity;
+        let bestDate = '';
+        matched.forEach((m) => {
+          const d = parseLocalDate(m.fecha);
+          const diff = d ? Math.max(0, Math.round((refDate.getTime() - d.getTime()) / 86400000)) : 3;
+          if (diff < bestDays) {
+            bestDays = diff;
+            bestDate = m.fecha;
+          }
+        });
+        daysSince = Number.isFinite(bestDays) ? bestDays : 3;
+        lastDate = bestDate;
+      }
+
+      return {
+        ...def,
+        count: matched.length,
+        generadosCount,
+        recibidosCount,
+        totalesCount: allMatched.length,
+        daysSince,
+        lastDate,
+      };
+    });
+
+    const total = channels.reduce((acc, ch) => acc + ch.count, 0);
+    const socialTotal = channels
+      .filter((ch) => ch.group === 'social')
+      .reduce((acc, ch) => acc + ch.count, 0);
+    const tradicionalTotal = channels
+      .filter((ch) => ch.group === 'tradicional')
+      .reduce((acc, ch) => acc + ch.count, 0);
+
+    const maxCount = Math.max(...channels.map((ch) => ch.count), 1);
+    const activeDays = channels
+      .map((ch) => ch.daysSince)
+      .filter((d): d is number => d !== null);
+    const maxDays = activeDays.length > 0 ? Math.max(...activeDays) : 0;
+    const minDays = activeDays.length > 0 ? Math.min(...activeDays) : 0;
+    const scaleMaxDays = Math.max(12, maxDays);
+    const alertChannelsCount = activeDays.filter((d) => d > 6).length;
+    const topCh = channels.reduce(
+      (prev, curr) => (curr.count > prev.count ? curr : prev),
+      channels[0]
     );
 
-    const total = mail.count + whatsapp.count + telefono.count;
-    const maxCount = Math.max(mail.count, whatsapp.count, telefono.count, 1);
-    const maxDays = Math.max(mail.daysSince, whatsapp.daysSince, telefono.daysSince);
-    const minDays = Math.min(mail.daysSince, whatsapp.daysSince, telefono.daysSince);
-
-    const channels = [
-      {
-        key: 'mail',
-        name: 'Mail',
-        icon: Mail,
-        stats: mail,
-        iconCls: 'text-indigo-600 dark:text-[#BFB2EA]',
-        barCls: 'bg-indigo-500 dark:bg-[#BFB2EA]',
-      },
-      {
-        key: 'whatsapp',
-        name: 'WhatsApp',
-        icon: MessageCircle,
-        stats: whatsapp,
-        iconCls: 'text-emerald-600 dark:text-emerald-400',
-        barCls: 'bg-emerald-500 dark:bg-emerald-400',
-      },
-      {
-        key: 'telefono',
-        name: 'Tel / Reunión',
-        icon: Phone,
-        stats: telefono,
-        iconCls: 'text-sky-600 dark:text-sky-400',
-        barCls: 'bg-sky-500 dark:bg-sky-400',
-      },
-    ];
-    const topCh = channels.reduce((prev, curr) => (curr.stats.count > prev.stats.count ? curr : prev), channels[0]);
-
-    return { channels, total, maxCount, maxDays, minDays, topCh };
-  }, [filteredComs]);
+    return {
+      channels,
+      total,
+      socialTotal,
+      tradicionalTotal,
+      maxCount,
+      maxDays,
+      minDays,
+      scaleMaxDays,
+      alertChannelsCount,
+      topCh,
+    };
+  }, [filteredComs, engagementView]);
 
   // 6. Framework Progress
   const frameworkProgress = useMemo(() => {
@@ -1396,114 +1573,433 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* SECTION 5 & 6: BOTTOM GRID (ENGAGEMENT + AVANCE DE PROYECTOS) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-        {/* SECTION 5: ENGAGEMENT */}
+        {/* SECTION 5: ENGAGEMENT (UNIFIED RADIAL CHART) */}
         <section id="dash-sec-engagement" className="lg:col-span-6 scroll-mt-28 flex">
           <SemanticCard
-            accent={engagementStats.maxDays > 6 ? 'amber' : 'emerald'}
+            accent={engagementStats.alertChannelsCount > 0 ? 'amber' : 'indigo'}
             className="p-4 sm:p-5 w-full flex flex-col justify-between"
           >
             <div>
-              <div className="flex items-start justify-between gap-2 mb-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 mb-3">
                 <div>
-                  <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
-                    Engagement & Salud de Contacto
-                  </h2>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
+                      Engagement &amp; Origen de Contactos
+                    </h2>
+                    <StatusDotBadge
+                      label={
+                        engagementStats.alertChannelsCount > 0
+                          ? `${engagementStats.alertChannelsCount} canal${engagementStats.alertChannelsCount > 1 ? 'es' : ''} > 6d`
+                          : 'Salud Óptima'
+                      }
+                      tone={engagementStats.alertChannelsCount > 0 ? 'amber' : 'emerald'}
+                    />
+                  </div>
                   <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
-                    Días sin contacto y frecuencia de interacciones por canal
+                    Distancia = Días sin contacto · Tamaño = Cantidad por canal
                   </p>
                 </div>
-                <StatusDotBadge
-                  label={engagementStats.maxDays > 6 ? 'Atención Canal' : 'Salud Óptima'}
-                  tone={engagementStats.maxDays > 6 ? 'amber' : 'emerald'}
-                />
+
+                {/* 3 View Switcher Buttons */}
+                <div className="inline-flex p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] self-start shrink-0">
+                  {(
+                    [
+                      ['generados', 'Generados'],
+                      ['recibidos', 'Recibidos'],
+                      ['totales', 'Totales'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setEngagementView(key)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+                        engagementView === key
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="bg-[var(--bg-well)] rounded-xl p-3.5 border border-[var(--border-subtle)]">
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-xs font-bold text-[var(--ink-primary)]">Días sin contacto</span>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                      Recencia
+              {/* Group Color Legend */}
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 text-[11px]">
+                <div className="flex flex-wrap items-center gap-4">
+                  <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)] font-semibold">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-[#7e6bc4]" />
+                    <span>Redes Sociales</span>
+                    <span className="font-bold text-[var(--ink-primary)] tabular-nums">
+                      ({engagementStats.socialTotal})
                     </span>
-                  </div>
-                  <div className="space-y-2.5">
-                    {engagementStats.channels.map((ch) => {
-                      const Icon = ch.icon;
-                      const isAlert = ch.stats.daysSince > 6;
-                      return (
-                        <div key={ch.key} className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className={`w-7 h-7 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center ${ch.iconCls}`}>
-                              <Icon className="w-3.5 h-3.5" />
-                            </span>
-                            <span className="text-xs font-semibold text-[var(--ink-primary)]">{ch.name}</span>
-                          </div>
-                          <span
-                            className={`text-xs font-extrabold px-2.5 py-0.5 rounded-lg border tabular-nums ${
-                              isAlert
-                                ? 'bg-[var(--bg-surface)] text-amber-600 dark:text-amber-400 border-amber-500/40'
-                                : 'bg-[var(--bg-surface)] text-[var(--ink-primary)] border-[var(--border-subtle)]'
-                            }`}
-                          >
-                            {ch.stats.daysSince} {ch.stats.daysSince === 1 ? 'día' : 'días'}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)] font-semibold">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-[#0284c7]" />
+                    <span>Canales Tradicionales</span>
+                    <span className="font-bold text-[var(--ink-primary)] tabular-nums">
+                      ({engagementStats.tradicionalTotal})
+                    </span>
+                  </span>
                 </div>
+                <span className="inline-flex items-center gap-1.5 text-[10px] text-[var(--ink-muted)] font-medium">
+                  <span className="w-2 h-2 rounded-full border-2 border-amber-500" />
+                  <span>&gt; 6d sin contacto</span>
+                </span>
+              </div>
 
-                <div className="bg-[var(--bg-well)] rounded-xl p-3.5 border border-[var(--border-subtle)] flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="text-xs font-bold text-[var(--ink-primary)]">Contactos realizados</span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA] tabular-nums">
-                        {engagementStats.total} contactos
-                      </span>
-                    </div>
-                    <div className="space-y-2.5">
+              {/* Unified Radial Lollipop Chart */}
+              <div className="bg-[var(--bg-well)] rounded-xl border border-[var(--border-subtle)] p-2 sm:p-3">
+                {(() => {
+                  const cx = 320;
+                  const cy = 200;
+                  const rHub = 34;
+                  const rArc = 42;
+                  const rMin = 66;
+                  const rMax = 144;
+                  const rLabel = 172;
+                  const scaleMax = engagementStats.scaleMaxDays;
+                  const daysToRadius = (days: number | null) => {
+                    if (days === null) return 54;
+                    const clamped = Math.min(scaleMax, Math.max(0, days));
+                    return rMin + (clamped / scaleMax) * (rMax - rMin);
+                  };
+                  const rAlert6 = daysToRadius(6);
+                  const rMid = daysToRadius(Math.round(scaleMax / 2));
+
+                  return (
+                    <svg
+                      viewBox="0 0 640 400"
+                      className="w-full h-auto max-h-[340px] select-none overflow-visible"
+                      role="img"
+                      aria-label="Gráfico radial de Engagement por canal"
+                    >
+                      {/* Concentric day-recency rings */}
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={rMin}
+                        fill="none"
+                        stroke="currentColor"
+                        className="text-[var(--border-subtle)]"
+                        strokeDasharray="2 3"
+                        strokeWidth="1"
+                      />
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={rAlert6}
+                        fill="none"
+                        stroke="#d97706"
+                        strokeOpacity="0.45"
+                        strokeDasharray="3 3"
+                        strokeWidth="1"
+                      />
+                      {Math.abs(rMid - rAlert6) > 16 && (
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={rMid}
+                          fill="none"
+                          stroke="currentColor"
+                          className="text-[var(--border-subtle)]"
+                          strokeDasharray="2 3"
+                          strokeWidth="1"
+                        />
+                      )}
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={rMax}
+                        fill="none"
+                        stroke="currentColor"
+                        className="text-[var(--border-strong)]"
+                        strokeDasharray="2 4"
+                        strokeWidth="1"
+                      />
+
+                      {/* Scale ring labels at top vertical axis (12 o'clock gap) */}
+                      <text
+                        x={cx}
+                        y={cy - rMin - 3}
+                        textAnchor="middle"
+                        className="fill-[var(--ink-muted)] text-[8px] font-semibold tabular-nums"
+                      >
+                        0d
+                      </text>
+                      <text
+                        x={cx}
+                        y={cy - rAlert6 - 3}
+                        textAnchor="middle"
+                        className="fill-amber-600 dark:fill-amber-400 text-[8px] font-bold tabular-nums"
+                      >
+                        6d
+                      </text>
+                      <text
+                        x={cx}
+                        y={cy - rMax - 4}
+                        textAnchor="middle"
+                        className="fill-[var(--ink-muted)] text-[8px] font-semibold tabular-nums"
+                      >
+                        {scaleMax}d
+                      </text>
+
+                      {/* Group separation arcs (Left: Redes Sociales, Right: Canales Tradicionales) */}
+                      <path
+                        d={describeSvgArc(cx, cy, rArc, 118, 242)}
+                        fill="none"
+                        stroke="#7e6bc4"
+                        strokeWidth="4"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d={describeSvgArc(cx, cy, rArc, -62, 62)}
+                        fill="none"
+                        stroke="#0284c7"
+                        strokeWidth="4"
+                        strokeLinecap="round"
+                      />
+
+                      {/* Channel branches */}
                       {engagementStats.channels.map((ch) => {
+                        const rad = (ch.angleDeg * Math.PI) / 180;
+                        const cosA = Math.cos(rad);
+                        const sinA = Math.sin(rad);
+                        const isLeft = cosA < 0;
+                        const color = ch.group === 'social' ? '#7e6bc4' : '#0284c7';
+                        const isSelected = activeEngChannelKey === ch.key;
+                        const isDimmed = activeEngChannelKey !== null && !isSelected;
+
+                        const rNode = daysToRadius(ch.daysSince);
+                        const xStart = cx + (rArc + 4) * cosA;
+                        const yStart = cy + (rArc + 4) * sinA;
+                        const xNode = cx + rNode * cosA;
+                        const yNode = cy + rNode * sinA;
+                        const xLabel = cx + rLabel * cosA;
+                        const yLabel = cy + rLabel * sinA;
+
+                        const bubbleR =
+                          ch.count > 0
+                            ? 8.5 + Math.sqrt(ch.count / engagementStats.maxCount) * 10.5
+                            : 5.5;
+                        const isAlert = ch.daysSince !== null && ch.daysSince > 6;
                         const Icon = ch.icon;
-                        const wPct = Math.max(10, Math.round((ch.stats.count / engagementStats.maxCount) * 100));
+
+                        // Outer icon & text positions (horizontal, always left-to-right readable)
+                        const iconX = isLeft ? xLabel - 15 : xLabel + 2;
+                        const iconY = yLabel - 6.5;
+                        const textX = isLeft ? xLabel - 20 : xLabel + 19;
+
                         return (
-                          <div key={ch.key}>
-                            <div className="flex items-center justify-between text-xs mb-1">
-                              <span className="font-semibold text-[var(--ink-primary)] flex items-center gap-1.5">
-                                <Icon className={`w-3.5 h-3.5 ${ch.iconCls}`} />
-                                {ch.name}
-                              </span>
-                              <span className="font-extrabold text-[var(--ink-primary)] tabular-nums">
-                                {ch.stats.count}
-                              </span>
-                            </div>
-                            <div className="w-full h-2 rounded-full bg-[var(--bg-surface)] overflow-hidden">
-                              <div
-                                className={`h-full rounded-full transition-all duration-500 ${ch.barCls}`}
-                                style={{ width: `${wPct}%` }}
+                          <g
+                            key={ch.key}
+                            onMouseEnter={() => setActiveEngChannelKey(ch.key)}
+                            onMouseLeave={() => setActiveEngChannelKey(null)}
+                            onClick={() =>
+                              setActiveEngChannelKey((prev) => (prev === ch.key ? null : ch.key))
+                            }
+                            opacity={isDimmed ? 0.32 : 1}
+                            className="cursor-pointer transition-opacity duration-150"
+                          >
+                            {/* Dotted guide from node to label */}
+                            <line
+                              x1={xNode}
+                              y1={yNode}
+                              x2={xLabel}
+                              y2={yLabel}
+                              stroke={color}
+                              strokeOpacity={isSelected ? 0.55 : 0.25}
+                              strokeDasharray="2 3"
+                              strokeWidth="1"
+                            />
+
+                            {/* Solid ray representing days without contact */}
+                            <line
+                              x1={xStart}
+                              y1={yStart}
+                              x2={xNode}
+                              y2={yNode}
+                              stroke={color}
+                              strokeOpacity={ch.count > 0 ? 0.85 : 0.3}
+                              strokeWidth={isSelected ? 2.5 : 1.75}
+                            />
+
+                            {/* Alert halo if > 6 days without contact */}
+                            {isAlert && (
+                              <circle
+                                cx={xNode}
+                                cy={yNode}
+                                r={bubbleR + 3.5}
+                                fill="none"
+                                stroke="#d97706"
+                                strokeWidth="1.75"
                               />
-                            </div>
-                          </div>
+                            )}
+
+                            {/* Contact count bubble */}
+                            <circle
+                              cx={xNode}
+                              cy={yNode}
+                              r={bubbleR}
+                              fill={ch.count > 0 ? color : 'var(--bg-surface)'}
+                              fillOpacity={ch.count > 0 ? (isSelected ? 1 : 0.9) : 1}
+                              stroke={color}
+                              strokeWidth={ch.count > 0 ? (isSelected ? 2 : 1) : 1.5}
+                            />
+
+                            {ch.count > 0 && (
+                              <text
+                                x={xNode}
+                                y={yNode + 3.5}
+                                textAnchor="middle"
+                                className="fill-white text-[10px] font-extrabold tabular-nums pointer-events-none"
+                              >
+                                {ch.count}
+                              </text>
+                            )}
+
+                            {/* Channel icon + name + days without contact */}
+                            <Icon
+                              x={iconX}
+                              y={iconY}
+                              width={13}
+                              height={13}
+                              className={
+                                ch.group === 'social'
+                                  ? 'text-[#7e6bc4] dark:text-[#BFB2EA]'
+                                  : 'text-[#0284c7] dark:text-sky-400'
+                              }
+                            />
+                            <text
+                              x={textX}
+                              y={yLabel + 3.5}
+                              textAnchor={isLeft ? 'end' : 'start'}
+                              className={`text-[10.5px] tabular-nums ${
+                                isSelected
+                                  ? 'fill-[var(--ink-primary)] font-extrabold'
+                                  : ch.count > 0
+                                  ? 'fill-[var(--ink-primary)] font-semibold'
+                                  : 'fill-[var(--ink-muted)] font-medium'
+                              }`}
+                            >
+                              {ch.shortName} ·{' '}
+                              <tspan
+                                className={
+                                  isAlert
+                                    ? 'fill-amber-600 dark:fill-amber-400 font-bold'
+                                    : 'fill-[var(--ink-muted)] font-medium'
+                                }
+                              >
+                                {ch.daysSince !== null ? `${ch.daysSince}d` : '—'}
+                              </tspan>
+                            </text>
+
+                            <title>
+                              {ch.name}: {ch.count} contacto(s) ·{' '}
+                              {ch.daysSince !== null
+                                ? `${ch.daysSince} día(s) sin contacto`
+                                : 'Sin registros en esta vista'}
+                            </title>
+                          </g>
                         );
                       })}
-                    </div>
-                  </div>
-                  <div className="mt-3 pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
-                    <span>Canal predominante:</span>
-                    <span className="font-bold text-[var(--ink-primary)]">
-                      {engagementStats.topCh.name} ({engagementStats.topCh.stats.count})
-                    </span>
-                  </div>
-                </div>
+
+                      {/* Central Hub */}
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={rHub}
+                        fill="var(--bg-surface)"
+                        stroke="var(--border-strong)"
+                        strokeWidth="1.25"
+                      />
+                      <text
+                        x={cx}
+                        y={cy + 3}
+                        textAnchor="middle"
+                        className="fill-[var(--ink-primary)] text-[18px] font-extrabold tabular-nums"
+                      >
+                        {engagementStats.total}
+                      </text>
+                      <text
+                        x={cx}
+                        y={cy + 15}
+                        textAnchor="middle"
+                        className="fill-[var(--ink-muted)] text-[8px] font-bold uppercase tracking-wider"
+                      >
+                        {engagementView === 'generados'
+                          ? 'Generados'
+                          : engagementView === 'recibidos'
+                          ? 'Recibidos'
+                          : 'Totales'}
+                      </text>
+                    </svg>
+                  );
+                })()}
               </div>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
-              <span>Alerta: &gt; 6 días sin respuesta</span>
-              <span className="font-semibold text-[var(--ink-primary)]">
-                Último contacto hace {engagementStats.minDays}{' '}
-                {engagementStats.minDays === 1 ? 'día' : 'días'}
-              </span>
-            </div>
+            {/* Dynamic Footer: Active Channel Breakdown OR Global Summary */}
+            {(() => {
+              const focused = activeEngChannelKey
+                ? engagementStats.channels.find((c) => c.key === activeEngChannelKey) || null
+                : null;
+              if (focused) {
+                const Icon = focused.icon;
+                return (
+                  <div className="mt-3.5 pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center gap-2 font-bold text-[var(--ink-primary)]">
+                      <Icon
+                        className={`w-3.5 h-3.5 ${
+                          focused.group === 'social'
+                            ? 'text-[#7e6bc4] dark:text-[#BFB2EA]'
+                            : 'text-[#0284c7] dark:text-sky-400'
+                        }`}
+                      />
+                      <span>{focused.name}</span>
+                      <span className="text-[var(--ink-muted)] font-medium">
+                        · {focused.group === 'social' ? 'Red Social' : 'Canal Tradicional'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 tabular-nums text-[var(--ink-secondary)]">
+                      <span>
+                        Gen: <strong className="text-[var(--ink-primary)]">{focused.generadosCount}</strong>
+                      </span>
+                      <span>
+                        Rec: <strong className="text-[var(--ink-primary)]">{focused.recibidosCount}</strong>
+                      </span>
+                      <span>
+                        Sin contacto:{' '}
+                        <strong
+                          className={
+                            focused.daysSince !== null && focused.daysSince > 6
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-[var(--ink-primary)]'
+                          }
+                        >
+                          {focused.daysSince !== null ? `${focused.daysSince}d` : 'Sin registros'}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <div className="mt-3.5 pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-secondary)]">
+                  <span>
+                    Canal líder:{' '}
+                    <strong className="text-[var(--ink-primary)]">
+                      {engagementStats.topCh.name} ({engagementStats.topCh.count})
+                    </strong>
+                  </span>
+                  <span className="font-semibold text-[var(--ink-primary)] tabular-nums">
+                    Último contacto hace {engagementStats.minDays}{' '}
+                    {engagementStats.minDays === 1 ? 'día' : 'días'}
+                  </span>
+                </div>
+              );
+            })()}
           </SemanticCard>
         </section>
 
@@ -1563,95 +2059,89 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
               )}
 
-              {/* 5-stage Outside Framework Tracker (flat, gradient-free, column-aligned) */}
+              {/* Unified 5-stage Outside Framework Tracker (single real-progress bar passing beneath nodes) */}
               <div className="bg-[var(--bg-well)] rounded-xl p-3.5 sm:p-4 border border-[var(--border-subtle)]">
-                <div className="flex items-center justify-between gap-2 mb-2 text-[11px]">
+                <div className="flex items-center justify-between gap-2 mb-4 text-[11px]">
                   <span className="font-semibold text-[var(--ink-secondary)]">
                     Progreso Framework Outside
                   </span>
                   <span className="font-bold text-indigo-600 dark:text-[#BFB2EA] tabular-nums">
-                    Etapa {frameworkProgress.activeStageNum} · {OUTSIDE_STAGES[frameworkProgress.activeStageNum - 1]?.short}
+                    Etapa {frameworkProgress.activeStageNum} · {OUTSIDE_STAGES[frameworkProgress.activeStageNum - 1]?.short} · {frameworkProgress.avgPercent}%
                   </span>
                 </div>
 
-                {/* Flat solid progress rail */}
-                <div className="w-full h-1.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden mb-4">
+                {/* Node row with unified real-progress rail passing underneath (z-0 under z-10 nodes) */}
+                <div className="relative grid grid-cols-5 items-center mb-2.5">
                   <div
-                    className="h-full rounded-full bg-indigo-600 dark:bg-[#7e6bc4] transition-all duration-500"
-                    style={{ width: `${Math.max(4, frameworkProgress.avgPercent)}%` }}
-                  />
-                </div>
+                    role="progressbar"
+                    aria-valuenow={frameworkProgress.avgPercent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={`Progreso Framework Outside: ${frameworkProgress.avgPercent}%`}
+                    title={`Avance real: ${frameworkProgress.avgPercent}%`}
+                    className="absolute left-[10%] right-[10%] top-1/2 -translate-y-1/2 h-2 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden z-0"
+                  >
+                    <div
+                      className="h-full rounded-full bg-indigo-600 dark:bg-[#7e6bc4] transition-all duration-500"
+                      style={{ width: `${Math.min(100, Math.max(0, frameworkProgress.avgPercent))}%` }}
+                    />
+                  </div>
 
-                {/* Aligned 5-stage stepper */}
-                <div className="grid grid-cols-5">
-                  {OUTSIDE_STAGES.map((st, idx) => {
+                  {OUTSIDE_STAGES.map((st) => {
                     const isDone = st.num < frameworkProgress.activeStageNum;
                     const isCurrent = st.num === frameworkProgress.activeStageNum;
-                    const leftDone = st.num <= frameworkProgress.activeStageNum;
-                    const rightDone = st.num < frameworkProgress.activeStageNum;
 
                     return (
-                      <div key={st.num} className="flex flex-col items-center">
-                        <div className="relative flex items-center justify-center w-full mb-2">
-                          {idx > 0 && (
-                            <div
-                              className={`absolute left-0 right-1/2 top-1/2 -translate-y-1/2 h-[2px] transition-colors ${
-                                leftDone
-                                  ? 'bg-indigo-600 dark:bg-[#7e6bc4]'
-                                  : 'bg-[var(--border-strong)]'
-                              }`}
-                            />
-                          )}
-                          {idx < OUTSIDE_STAGES.length - 1 && (
-                            <div
-                              className={`absolute left-1/2 right-0 top-1/2 -translate-y-1/2 h-[2px] transition-colors ${
-                                rightDone
-                                  ? 'bg-indigo-600 dark:bg-[#7e6bc4]'
-                                  : 'bg-[var(--border-strong)]'
-                              }`}
-                            />
-                          )}
-
-                          {isDone ? (
-                            <div
-                              title={`${st.short} (${st.full})`}
-                              className="relative z-10 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-indigo-600 dark:bg-[#7e6bc4] text-white flex items-center justify-center font-bold text-xs"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                            </div>
-                          ) : isCurrent ? (
-                            <div
-                              title={`Etapa actual: ${st.short}`}
-                              className="relative z-10 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[var(--bg-surface)] text-indigo-600 dark:text-[#BFB2EA] border-2 border-indigo-600 dark:border-[#BFB2EA] flex items-center justify-center font-extrabold text-xs tabular-nums"
-                            >
-                              {st.num}
-                            </div>
-                          ) : (
-                            <div
-                              title={`${st.short} (${st.full})`}
-                              className="relative z-10 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[var(--bg-surface)] text-[var(--ink-muted)] border border-[var(--border-subtle)] flex items-center justify-center font-semibold text-xs tabular-nums"
-                            >
-                              {st.num}
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="text-center px-0.5">
-                          <span
-                            className={`block text-[10px] sm:text-[11px] leading-tight ${
-                              isCurrent
-                                ? 'font-extrabold text-indigo-600 dark:text-[#BFB2EA]'
-                                : isDone
-                                ? 'font-bold text-[var(--ink-primary)]'
-                                : 'font-medium text-[var(--ink-muted)]'
-                            }`}
+                      <div key={st.num} className="relative z-10 flex justify-center">
+                        {isDone ? (
+                          <div
+                            title={`${st.short} (${st.full})`}
+                            className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-indigo-600 dark:bg-[#7e6bc4] text-white flex items-center justify-center font-bold text-xs shadow-xs"
                           >
-                            {st.num}. {st.short}
-                          </span>
-                          <span className="text-[9px] text-[var(--ink-muted)] hidden sm:block mt-0.5">
-                            {st.full}
-                          </span>
-                        </div>
+                            <Check className="w-3.5 h-3.5" />
+                          </div>
+                        ) : isCurrent ? (
+                          <div
+                            title={`Etapa actual: ${st.short}`}
+                            className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[var(--bg-surface)] text-indigo-600 dark:text-[#BFB2EA] border-2 border-indigo-600 dark:border-[#BFB2EA] flex items-center justify-center font-extrabold text-xs tabular-nums shadow-xs"
+                          >
+                            {st.num}
+                          </div>
+                        ) : (
+                          <div
+                            title={`${st.short} (${st.full})`}
+                            className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[var(--bg-surface)] text-[var(--ink-muted)] border border-[var(--border-subtle)] flex items-center justify-center font-semibold text-xs tabular-nums"
+                          >
+                            {st.num}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Aligned stage labels */}
+                <div className="grid grid-cols-5">
+                  {OUTSIDE_STAGES.map((st) => {
+                    const isDone = st.num < frameworkProgress.activeStageNum;
+                    const isCurrent = st.num === frameworkProgress.activeStageNum;
+
+                    return (
+                      <div key={st.num} className="text-center px-0.5">
+                        <span
+                          className={`block text-[10px] sm:text-[11px] leading-tight ${
+                            isCurrent
+                              ? 'font-extrabold text-indigo-600 dark:text-[#BFB2EA]'
+                              : isDone
+                              ? 'font-bold text-[var(--ink-primary)]'
+                              : 'font-medium text-[var(--ink-muted)]'
+                          }`}
+                        >
+                          {st.num}. {st.short}
+                        </span>
+                        <span className="text-[9px] text-[var(--ink-muted)] hidden sm:block mt-0.5">
+                          {st.full}
+                        </span>
                       </div>
                     );
                   })}

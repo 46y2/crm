@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FileEarmarkSpreadsheet as FileSpreadsheet,
-  PlusLg as Plus,
+  Plus,
   ArrowClockwise as RefreshCw,
   Briefcase,
   ClockHistory as ClockAlert,
@@ -467,7 +467,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
             onClick={() => openMovementModal(null, 'new')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-4 h-4" />
             <span>Nuevo Movimiento</span>
           </button>
 

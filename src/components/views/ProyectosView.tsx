@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Grid as LayoutGrid,
   Table as Table2,
-  PlusLg as Plus,
+  Plus,
   Envelope as Mail,
   Whatsapp as MessageCircle,
   Pencil,
@@ -279,7 +279,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
             onClick={() => setCreateOpen(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-4 h-4" />
             <span>Nuevo Proyecto</span>
           </button>
         </div>
