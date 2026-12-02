@@ -453,7 +453,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
             <div className="flex items-center gap-2">
               <Database className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
               <span className="font-bold text-[var(--ink-primary)]">
-                Código Apps Script v2 (incluye hoja Tesorería, CRUD Hitos y Bitácora)
+                Código Apps Script v2.1 Completo (Contactos, Sentido, Tesorería, Hitos, Drive y Gmail)
               </span>
             </div>
             <button
@@ -475,7 +475,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
             </button>
           </div>
           <p className="text-[11px] text-[var(--ink-secondary)] leading-relaxed">
-            Pega este código en <span className="font-mono">Extensiones &gt; Apps Script</span> de tu Google Sheet y despliégalo como Aplicación Web.
+            Pega este código completo en <span className="font-mono">Extensiones &gt; Apps Script</span> de tu Google Sheet y publica una <span className="font-semibold text-[var(--ink-primary)]">Nueva implementación</span> (Aplicación Web) para activar todas las hojas y columnas automáticas (<span className="font-mono">Contactos</span>, <span className="font-mono">Tesorería</span>, <span className="font-mono">Sentido</span>, <span className="font-mono">Temperatura</span>).
           </p>
         </div>
 

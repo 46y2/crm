@@ -346,8 +346,16 @@ export default function App() {
           const rawPayload = (json.data as Record<string, unknown>) || json;
           if (Array.isArray(rawPayload.proyectos)) {
             const normalized = normalizeLivePayload(rawPayload);
-            setData(normalized);
-            persistCache(normalized);
+            setData((prev) => {
+              const localNext = localUpdater(prev);
+              const next: AppData = {
+                ...normalized,
+                contactos: Array.isArray(rawPayload.contactos) ? normalized.contactos : localNext.contactos,
+                tesoreria: Array.isArray(rawPayload.tesoreria) ? normalized.tesoreria : localNext.tesoreria,
+              };
+              persistCache(next);
+              return next;
+            });
           } else {
             setData((prev) => {
               const next = localUpdater(prev);
@@ -583,12 +591,28 @@ export default function App() {
       (prev) => {
         const nextContactos = payload.esPrincipal
           ? prev.contactos.map((ct) =>
+              (ct.clienteId && payload.clienteId && ct.clienteId === payload.clienteId) ||
               ct.empresa.toLowerCase() === payload.empresa.toLowerCase()
                 ? { ...ct, esPrincipal: false }
                 : ct
             )
           : prev.contactos;
-        return { ...prev, contactos: [newContacto, ...nextContactos] };
+        const nextClientes = payload.esPrincipal
+          ? prev.clientes.map((c) =>
+              (payload.clienteId && c.id === payload.clienteId) ||
+              c.empresa.toLowerCase() === payload.empresa.toLowerCase()
+                ? {
+                    ...c,
+                    contacto: payload.nombre,
+                    cargo: payload.cargo,
+                    email: payload.email,
+                    telefono: payload.telefono,
+                    syncContactos: payload.syncContactos ?? c.syncContactos,
+                  }
+                : c
+            )
+          : prev.clientes;
+        return { ...prev, contactos: [newContacto, ...nextContactos], clientes: nextClientes };
       },
       `Contacto ${newContacto.nombre} agregado.`
     );
@@ -600,20 +624,35 @@ export default function App() {
     await runMutation(
       'updateContacto',
       merged,
-      (prev) => ({
-        ...prev,
-        contactos: prev.contactos.map((ct) => {
+      (prev) => {
+        const nextContactos = prev.contactos.map((ct) => {
           if (ct.id === id) return { ...ct, ...updates };
           if (
             updates.esPrincipal &&
-            merged.empresa &&
-            ct.empresa.toLowerCase() === merged.empresa.toLowerCase()
+            ((merged.clienteId && ct.clienteId === merged.clienteId) ||
+              (merged.empresa && ct.empresa.toLowerCase() === merged.empresa.toLowerCase()))
           ) {
             return { ...ct, esPrincipal: false };
           }
           return ct;
-        }),
-      }),
+        });
+        const nextClientes = merged.esPrincipal
+          ? prev.clientes.map((c) =>
+              (merged.clienteId && c.id === merged.clienteId) ||
+              (merged.empresa && c.empresa.toLowerCase() === merged.empresa.toLowerCase())
+                ? {
+                    ...c,
+                    contacto: merged.nombre ?? c.contacto,
+                    cargo: merged.cargo ?? c.cargo,
+                    email: merged.email ?? c.email,
+                    telefono: merged.telefono ?? c.telefono,
+                    syncContactos: merged.syncContactos ?? c.syncContactos,
+                  }
+                : c
+            )
+          : prev.clientes;
+        return { ...prev, contactos: nextContactos, clientes: nextClientes };
+      },
       `Contacto ${merged.nombre || id} actualizado.`
     );
   };
@@ -720,9 +759,25 @@ export default function App() {
       responsable: authUser?.nombre || demoProfile.nombre,
       notas: payload.notas,
     };
+    const serverFields: Record<string, unknown> = {
+      cliente: payload.cliente,
+      proyecto: payload.proyecto,
+      categoria: payload.categoria,
+      titulo: payload.titulo,
+      version: payload.version,
+      estadoDoc: payload.estadoDoc,
+      driveUrl: safeUrl,
+      notas: payload.notas,
+      fileBase64: payload.fileBase64,
+      fileName: payload.fileName,
+      fileMimeType: payload.fileMimeType,
+      id: nextId,
+      fecha: TODAY_ISO,
+      responsable: newDoc.responsable,
+    };
     await runMutation(
       'createEntregable',
-      payload,
+      serverFields,
       (prev) => ({ ...prev, entregables: [newDoc, ...prev.entregables] }),
       `Documento "${payload.titulo}" registrado.`
     );
@@ -731,10 +786,13 @@ export default function App() {
   const handleUpdateEntregable = async (id: string, updates: Partial<Entregable>) => {
     const current = data.entregables.find((d) => d.id === id);
     const merged = { ...current, ...updates, id };
+    const serverMerged = { ...merged };
+    delete serverMerged.localPreviewUrl;
+    delete serverMerged.previewUrl;
     await runMutation(
       'updateEntregable',
       {
-        ...merged,
+        ...serverMerged,
         estadoDoc: merged.estado,
       },
       (prev) => ({
@@ -805,6 +863,7 @@ export default function App() {
       {
         ...merged,
         estadoHito: merged.estado,
+        ubicacionSala: merged.ubicacion,
       },
       (prev) => ({
         ...prev,
@@ -844,9 +903,15 @@ export default function App() {
   const handleCreateMovimiento = async (payload: Omit<MovimientoTesoreria, 'id'>) => {
     const nextId = generateNextId(data.tesoreria, 'TES');
     const newMov: MovimientoTesoreria = { id: nextId, ...payload };
+    const serverMov: MovimientoTesoreria = {
+      ...newMov,
+      attachment: newMov.attachment
+        ? { ...newMov.attachment, url: sanitizeHttpsUrl(newMov.attachment.url) }
+        : null,
+    };
     await runMutation(
       'createTesoreria',
-      newMov,
+      serverMov,
       (prev) => ({ ...prev, tesoreria: [newMov, ...prev.tesoreria] }),
       `Movimiento ${nextId} creado en Tesorería.`
     );
@@ -855,9 +920,18 @@ export default function App() {
   const handleUpdateMovimiento = async (id: string, updates: Partial<MovimientoTesoreria>) => {
     const current = data.tesoreria.find((t) => t.id === id);
     const merged = { ...current, ...updates, id };
+    const serverMerged = {
+      ...merged,
+      attachment:
+        merged.attachment !== undefined
+          ? merged.attachment
+            ? { ...merged.attachment, url: sanitizeHttpsUrl(merged.attachment.url) }
+            : null
+          : undefined,
+    };
     await runMutation(
       'updateTesoreria',
-      merged,
+      serverMerged,
       (prev) => ({
         ...prev,
         tesoreria: prev.tesoreria.map((t) => (t.id === id ? { ...t, ...updates } : t)),

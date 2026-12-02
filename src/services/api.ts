@@ -216,8 +216,11 @@ export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
         : 'Por Facturar';
 
     const estLow = estadoRaw.toLowerCase();
+    const tempRaw = String(pickField(p, ['Temperatura', 'temperatura'], '')).trim().toLowerCase();
     const temp: 'hot' | 'warm' | 'cold' =
-      estLow.includes('ejecu') || estLow.includes('cerr') || estLow.includes('negoci')
+      tempRaw === 'hot' || tempRaw === 'warm' || tempRaw === 'cold'
+        ? (tempRaw as 'hot' | 'warm' | 'cold')
+        : estLow.includes('ejecu') || estLow.includes('cerr') || estLow.includes('negoci')
         ? 'hot'
         : estLow.includes('propuesta')
         ? 'warm'
