@@ -7,6 +7,7 @@ import {
   Contacto,
   DriveItemFile,
   DriveItemFolder,
+  DriveSyncResult,
   Entregable,
   GlobalFilters,
   Hito,
@@ -17,6 +18,12 @@ import {
   SheetOptions,
 } from '../types';
 import { OUTSIDE_INITIAL_DATA } from '../data/initialData';
+
+export const DRIVE_ROOT_FOLDER_ID = '1IuifGGgeLQR44UhD0bNin6gvJj4caBku';
+export const DRIVE_ROOT_FOLDER_URL =
+  'https://drive.google.com/drive/folders/1IuifGGgeLQR44UhD0bNin6gvJj4caBku?usp=drive_link';
+export const DRIVE_TOP_SECTIONS = ['Clientes', 'Legal', 'Biblioteca de Conocimiento'] as const;
+export type DriveTopSection = (typeof DRIVE_TOP_SECTIONS)[number];
 
 export const STORAGE_KEYS = {
   THEME: 'outside_crm_theme_v2',
@@ -106,12 +113,111 @@ export function sanitizeHttpsUrl(url: unknown): string {
   return '';
 }
 
+export function extractDriveFileId(url: unknown): string {
+  const safe = sanitizeHttpsUrl(url);
+  if (!safe) return '';
+  const pathMatch =
+    safe.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/) ||
+    safe.match(/\/document\/d\/([a-zA-Z0-9_-]{10,})/) ||
+    safe.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]{10,})/) ||
+    safe.match(/\/presentation\/d\/([a-zA-Z0-9_-]{10,})/) ||
+    safe.match(/\/d\/([a-zA-Z0-9_-]{10,})/);
+  if (pathMatch && pathMatch[1]) return pathMatch[1];
+  const qMatch = safe.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+  if (qMatch && qMatch[1]) return qMatch[1];
+  return '';
+}
+
 export function toDrivePreviewUrl(url: unknown): string {
   const safe = sanitizeHttpsUrl(url);
   if (!safe) return '';
-  const m = safe.match(/\/d\/([a-zA-Z0-9_-]+)/);
-  if (m && m[1]) return `https://drive.google.com/file/d/${m[1]}/preview`;
+  if (/docs\.google\.com\/document\/d\/([a-zA-Z0-9_-]+)/i.test(safe)) {
+    const id = safe.match(/\/document\/d\/([a-zA-Z0-9_-]+)/i)?.[1];
+    if (id) return `https://docs.google.com/document/d/${id}/preview`;
+  }
+  if (/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/i.test(safe)) {
+    const id = safe.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/i)?.[1];
+    if (id) return `https://docs.google.com/spreadsheets/d/${id}/preview`;
+  }
+  if (/docs\.google\.com\/presentation\/d\/([a-zA-Z0-9_-]+)/i.test(safe)) {
+    const id = safe.match(/\/presentation\/d\/([a-zA-Z0-9_-]+)/i)?.[1];
+    if (id) return `https://docs.google.com/presentation/d/${id}/preview`;
+  }
+  if (/\/folders\//i.test(safe)) return '';
+  const id = extractDriveFileId(safe);
+  if (id) return `https://drive.google.com/file/d/${id}/preview`;
   return safe;
+}
+
+export type FileTypeKind =
+  | 'pdf'
+  | 'spreadsheet'
+  | 'document'
+  | 'presentation'
+  | 'image'
+  | 'video'
+  | 'archive'
+  | 'text';
+
+export function inferFileTypeInfo(
+  name: string,
+  driveUrl?: string,
+  mimeType?: string
+): { kind: FileTypeKind; label: string } {
+  const mime = String(mimeType || '').toLowerCase();
+  const url = String(driveUrl || '').toLowerCase();
+  const cleanName = String(name || '').toLowerCase().trim();
+
+  if (mime.includes('pdf') || /\.pdf($|\?)/.test(cleanName)) {
+    return { kind: 'pdf', label: 'PDF' };
+  }
+  if (
+    mime.includes('spreadsheet') ||
+    mime.includes('excel') ||
+    mime.includes('csv') ||
+    url.includes('docs.google.com/spreadsheets') ||
+    /\.(xlsx|xls|csv|ods)($|\?)/.test(cleanName)
+  ) {
+    return { kind: 'spreadsheet', label: 'Planilla' };
+  }
+  if (
+    mime.includes('presentation') ||
+    mime.includes('powerpoint') ||
+    url.includes('docs.google.com/presentation') ||
+    /\.(pptx|ppt|key|odp)($|\?)/.test(cleanName)
+  ) {
+    return { kind: 'presentation', label: 'Presentación' };
+  }
+  if (
+    mime.includes('wordprocessingml') ||
+    mime.includes('msword') ||
+    mime.includes('google-apps.document') ||
+    url.includes('docs.google.com/document') ||
+    /\.(docx|doc|odt|rtf)($|\?)/.test(cleanName)
+  ) {
+    return { kind: 'document', label: 'Documento' };
+  }
+  if (
+    mime.startsWith('image/') ||
+    /\.(png|jpe?g|gif|webp|svg|bmp)($|\?)/.test(cleanName)
+  ) {
+    return { kind: 'image', label: 'Imagen' };
+  }
+  if (
+    mime.startsWith('video/') ||
+    /\.(mp4|mov|avi|webm|mkv)($|\?)/.test(cleanName)
+  ) {
+    return { kind: 'video', label: 'Video' };
+  }
+  if (
+    mime.includes('zip') ||
+    mime.includes('compressed') ||
+    mime.includes('rar') ||
+    /\.(zip|rar|7z|tar|gz)($|\?)/.test(cleanName)
+  ) {
+    return { kind: 'archive', label: 'Archivo ZIP' };
+  }
+  return { kind: 'text', label: 'Archivo' };
 }
 
 export function normalizeProfilePhotoUrl(raw: unknown): string | null {
@@ -621,6 +727,8 @@ export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
   const entregables: Entregable[] = rawEnt.map((item, idx) => {
     const d = item as Record<string, unknown>;
     const url = sanitizeHttpsUrl(pickField(d, ['Enlace / Ubicación Drive', 'driveUrl'], ''));
+    const mimeType = String(pickField(d, ['Mime Type', 'mimeType'], '')).trim() || undefined;
+    const folderPath = String(pickField(d, ['Ruta Carpeta', 'folderPath'], '')).trim() || undefined;
     return {
       id: String(pickField(d, ['ID Doc', 'id'], `DOC-${idx + 1}`)).trim(),
       cliente: String(pickField(d, ['Cliente', 'cliente'], '')).trim(),
@@ -634,6 +742,9 @@ export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
       previewUrl: toDrivePreviewUrl(url),
       responsable: normalizeRespName(String(pickField(d, ['Responsable', 'responsable'], ''))),
       notas: String(pickField(d, ['Notas de Respaldo', 'notas'], '')).trim(),
+      mimeType,
+      driveFileId: extractDriveFileId(url) || undefined,
+      folderPath,
     };
   });
 
@@ -988,24 +1099,88 @@ export async function callAppsScript(
 export async function fetchDriveListing(
   scriptUrl: string,
   token: string,
-  opts: { query?: string; folderId?: string; projectDriveUrl?: string; ignoreProjectFolder?: boolean }
-): Promise<{ folderId: string; folderName: string; folders: DriveItemFolder[]; files: DriveItemFile[] }> {
+  opts: {
+    query?: string;
+    folderId?: string;
+    section?: string;
+    cliente?: string;
+    projectDriveUrl?: string;
+    ignoreProjectFolder?: boolean;
+    limit?: number;
+  }
+): Promise<{
+  folderId: string;
+  folderName: string;
+  folderUrl: string;
+  rootFolderId: string;
+  folders: DriveItemFolder[];
+  files: DriveItemFile[];
+  warnings: string[];
+}> {
   const json = await callAppsScript(scriptUrl, 'listDriveFiles', token, {
     query: opts.query || '',
     folderId: opts.folderId || '',
+    section: opts.section || '',
+    cliente: opts.cliente || '',
     projectDriveUrl: opts.projectDriveUrl || '',
     ignoreProjectFolder: Boolean(opts.ignoreProjectFolder),
-    limit: 30,
+    limit: opts.limit || 80,
   });
   if (json.status === 'error') {
     const err = new Error(String(json.message || 'No se pudo listar Google Drive.')) as Error & { code?: string };
     err.code = String(json.code || '');
     throw err;
   }
+  const files = ((json.files as DriveItemFile[]) || []).map((f) => ({
+    ...f,
+    url: sanitizeHttpsUrl(f.url) || f.url,
+    previewUrl: toDrivePreviewUrl(f.url),
+  }));
   return {
-    folderId: String(json.folderId || ''),
-    folderName: String(json.folderName || 'Mi Drive'),
+    folderId: String(json.folderId || DRIVE_ROOT_FOLDER_ID),
+    folderName: String(json.folderName || 'Repositorio Outside Co.'),
+    folderUrl: sanitizeHttpsUrl(json.folderUrl) || DRIVE_ROOT_FOLDER_URL,
+    rootFolderId: String(json.rootFolderId || DRIVE_ROOT_FOLDER_ID),
     folders: (json.folders as DriveItemFolder[]) || [],
-    files: (json.files as DriveItemFile[]) || [],
+    files,
+    warnings: Array.isArray(json.warnings) ? json.warnings.map((w) => String(w || '')).filter(Boolean) : [],
+  };
+}
+
+export async function syncDriveEntregables(
+  scriptUrl: string,
+  token: string,
+  opts?: { cliente?: string }
+): Promise<{
+  data: AppData;
+  syncSummary: DriveSyncResult;
+  message: string;
+}> {
+  const json = await callAppsScript(scriptUrl, 'syncDriveEntregables', token, {
+    rootFolderId: DRIVE_ROOT_FOLDER_ID,
+    cliente: opts?.cliente || '',
+  });
+  if (json.status === 'error') {
+    const err = new Error(String(json.message || 'No se pudo sincronizar Google Drive.')) as Error & {
+      code?: string;
+    };
+    err.code = String(json.code || '');
+    throw err;
+  }
+  const rawPayload = (json.data as Record<string, unknown>) || json;
+  const data = normalizeLivePayload(rawPayload);
+  const rawSummary = (json.syncSummary as Record<string, unknown>) || {};
+  const syncSummary: DriveSyncResult = {
+    addedCount: Number(rawSummary.addedCount || 0),
+    existingCount: Number(rawSummary.existingCount || 0),
+    foldersScanned: Number(rawSummary.foldersScanned || 0),
+    warnings: Array.isArray(rawSummary.warnings)
+      ? rawSummary.warnings.map((w) => String(w || '')).filter(Boolean)
+      : [],
+  };
+  return {
+    data,
+    syncSummary,
+    message: String(json.message || 'Sincronización con Google Drive completada.'),
   };
 }

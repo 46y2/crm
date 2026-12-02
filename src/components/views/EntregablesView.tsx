@@ -1,6 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import {
-  FileEarmarkText as FileText,
+  FileEarmarkText,
+  FileEarmarkPdf,
+  FileEarmarkSpreadsheet,
+  FileEarmarkWord,
+  FileEarmarkSlides,
+  FileEarmarkImage,
+  FileEarmarkPlay,
+  FileEarmarkZip,
   Eye,
   Pencil,
   BoxArrowUpRight as ExternalLink,
@@ -9,19 +16,29 @@ import {
   Folder2Open as FolderOpen,
   Search,
   ArrowLeft,
+  ArrowClockwise,
   CheckCircle as CheckCircle2,
   XLg as X,
   ArrowRepeat as Loader2,
   Trash as Trash2,
+  Grid,
+  ListUl,
+  ChevronRight,
+  ShieldLock,
 } from 'react-bootstrap-icons';
 import { AppData, DriveItemFile, DriveItemFolder, Entregable, GlobalFilters } from '../../types';
 import {
   buildClienteSelectOptions,
   buildProyectoSelectOptions,
   DEFAULT_CATALOG_FALLBACKS,
+  DRIVE_ROOT_FOLDER_URL,
+  DRIVE_TOP_SECTIONS,
+  DriveTopSection,
   extractProjectKey,
   fetchDriveListing,
+  FileTypeKind,
   formatDateDisplay,
+  inferFileTypeInfo,
   matchOptionByNormalized,
   matchesCommonFilters,
   mergeSelectOptions,
@@ -42,6 +59,7 @@ interface EntregablesViewProps {
   filters: GlobalFilters;
   scriptUrl: string;
   authToken: string;
+  isSyncing?: boolean;
   externalViewerDoc?: Entregable | null;
   onClearExternalViewer?: () => void;
   onCreateEntregable: (payload: {
@@ -60,23 +78,346 @@ interface EntregablesViewProps {
   }) => Promise<void>;
   onUpdateEntregable: (id: string, updates: Partial<Entregable>) => Promise<void>;
   onDeleteEntregable: (id: string) => Promise<void>;
+  onSyncDriveEntregables: (clienteFilter?: string) => Promise<void>;
 }
 
 const ESTADOS = DEFAULT_CATALOG_FALLBACKS.estadosDoc;
 const CATEGORIAS = DEFAULT_CATALOG_FALLBACKS.categoriasDoc;
+
+type FolderTone = 'indigo' | 'amber' | 'sky' | 'neutral';
+
+interface DisplayFolderCard {
+  key: string;
+  id?: string;
+  name: string;
+  subtitle: string;
+  countLabel?: string;
+  tone: FolderTone;
+  driveUrl?: string;
+  onOpen: () => void;
+}
+
+interface UnifiedFileRow {
+  key: string;
+  isDriveOnly?: boolean;
+  entregable?: Entregable;
+  driveFile?: DriveItemFile;
+  idLabel: string;
+  titulo: string;
+  categoria: string;
+  fecha: string;
+  version: string;
+  estado: string;
+  notas: string;
+  cliente: string;
+  proyecto: string;
+  driveUrl: string;
+  previewUrl: string;
+  localPreviewUrl?: string;
+  mimeType?: string;
+  canEdit: boolean;
+}
+
+function getFolderToneForSection(sectionName: string): FolderTone {
+  const s = sectionName.toLowerCase();
+  if (s.includes('legal')) return 'amber';
+  if (s.includes('biblioteca') || s.includes('conocimiento')) return 'sky';
+  if (s.includes('clientes')) return 'indigo';
+  return 'indigo';
+}
+
+const ThemedFolderGraphic: React.FC<{
+  tone?: FolderTone;
+  size?: 'sm' | 'lg';
+}> = ({ tone = 'indigo', size = 'lg' }) => {
+  const palettes: Record<
+    FolderTone,
+    { back: string; tab: string; frontFrom: string; frontTo: string; stroke: string; badge: string }
+  > = {
+    indigo: {
+      back: '#4338ca',
+      tab: '#6366f1',
+      frontFrom: '#6366f1',
+      frontTo: '#4f46e5',
+      stroke: 'rgba(191,178,234,0.65)',
+      badge: '#BFB2EA',
+    },
+    amber: {
+      back: '#b45309',
+      tab: '#d97706',
+      frontFrom: '#f59e0b',
+      frontTo: '#d97706',
+      stroke: 'rgba(253,230,138,0.65)',
+      badge: '#fde68a',
+    },
+    sky: {
+      back: '#0369a1',
+      tab: '#0284c7',
+      frontFrom: '#0ea5e9',
+      frontTo: '#0284c7',
+      stroke: 'rgba(186,230,253,0.65)',
+      badge: '#bae6fd',
+    },
+    neutral: {
+      back: '#475569',
+      tab: '#64748b',
+      frontFrom: '#64748b',
+      frontTo: '#475569',
+      stroke: 'rgba(203,213,225,0.6)',
+      badge: '#e2e8f0',
+    },
+  };
+  const p = palettes[tone];
+  const dims = size === 'sm' ? 'w-10 h-8' : 'w-16 h-13';
+  const uid = useId();
+  const gradId = `folder-grad-${tone}-${size}-${uid.replace(/:/g, '')}`;
+
+  return (
+    <svg
+      viewBox="0 0 80 64"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={`${dims} shrink-0 drop-shadow-xs`}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="14" x2="80" y2="62" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={p.frontFrom} />
+          <stop offset="100%" stopColor={p.frontTo} />
+        </linearGradient>
+      </defs>
+      {/* Back plate & tab */}
+      <path
+        d="M6 12C6 8.68629 8.68629 6 12 6H29.1716C30.7629 6 32.289 6.63214 33.4142 7.75736L37.6569 12H68C71.3137 12 74 14.6863 74 18V50C74 53.3137 71.3137 56 68 56H12C8.68629 56 6 53.3137 6 50V12Z"
+        fill={p.back}
+      />
+      <path
+        d="M12 6H29.1716C30.7629 6 32.289 6.63214 33.4142 7.75736L37.6569 12H12C8.68629 12 6 9.31371 6 6C6 6 8.68629 6 12 6Z"
+        fill={p.tab}
+        opacity="0.7"
+      />
+      {/* Inner sheet peeking out */}
+      <rect
+        x="12"
+        y="15"
+        width="56"
+        height="14"
+        rx="3"
+        fill="var(--bg-surface)"
+        stroke="var(--border-subtle)"
+        strokeWidth="1"
+      />
+      <rect x="17" y="19" width="24" height="2.2" rx="1.1" fill={p.badge} opacity="0.8" />
+      {/* Front flap */}
+      <rect
+        x="4"
+        y="21"
+        width="72"
+        height="37"
+        rx="7"
+        fill={`url(#${gradId})`}
+        stroke={p.stroke}
+        strokeWidth="1.2"
+      />
+      {/* Top highlight & subtle emblem bar */}
+      <path d="M10 23.5H70" stroke="rgba(255,255,255,0.28)" strokeWidth="1" strokeLinecap="round" />
+      <rect x="14" y="45" width="20" height="3" rx="1.5" fill="rgba(255,255,255,0.45)" />
+      <circle cx="63" cy="46.5" r="2.2" fill="rgba(255,255,255,0.55)" />
+    </svg>
+  );
+};
+
+const FILE_KIND_STYLE: Record<
+  FileTypeKind,
+  {
+    Icon: React.ComponentType<{ className?: string }>;
+    boxClass: string;
+    iconClass: string;
+  }
+> = {
+  pdf: {
+    Icon: FileEarmarkPdf,
+    boxClass: 'bg-rose-500/12 border-rose-500/25',
+    iconClass: 'text-rose-600 dark:text-rose-400',
+  },
+  spreadsheet: {
+    Icon: FileEarmarkSpreadsheet,
+    boxClass: 'bg-emerald-500/12 border-emerald-500/25',
+    iconClass: 'text-emerald-600 dark:text-emerald-400',
+  },
+  document: {
+    Icon: FileEarmarkWord,
+    boxClass: 'bg-sky-500/12 border-sky-500/25',
+    iconClass: 'text-sky-600 dark:text-sky-400',
+  },
+  presentation: {
+    Icon: FileEarmarkSlides,
+    boxClass: 'bg-amber-500/12 border-amber-500/25',
+    iconClass: 'text-amber-600 dark:text-amber-400',
+  },
+  image: {
+    Icon: FileEarmarkImage,
+    boxClass: 'bg-violet-500/12 border-violet-500/25',
+    iconClass: 'text-violet-600 dark:text-violet-400',
+  },
+  video: {
+    Icon: FileEarmarkPlay,
+    boxClass: 'bg-indigo-500/12 border-indigo-500/25',
+    iconClass: 'text-indigo-600 dark:text-[#BFB2EA]',
+  },
+  archive: {
+    Icon: FileEarmarkZip,
+    boxClass: 'bg-slate-500/12 border-slate-500/25',
+    iconClass: 'text-slate-600 dark:text-slate-300',
+  },
+  text: {
+    Icon: FileEarmarkText,
+    boxClass: 'bg-indigo-500/10 border-[var(--border-subtle)]',
+    iconClass: 'text-[var(--ink-secondary)]',
+  },
+};
+
+const FileTypeBadgeIcon: React.FC<{
+  name: string;
+  driveUrl?: string;
+  mimeType?: string;
+  size?: 'sm' | 'md';
+}> = ({ name, driveUrl, mimeType, size = 'md' }) => {
+  const { kind, label } = inferFileTypeInfo(name, driveUrl, mimeType);
+  const { Icon, boxClass, iconClass } = FILE_KIND_STYLE[kind];
+  return (
+    <span
+      title={label}
+      className={`inline-flex items-center justify-center border shrink-0 ${boxClass} ${
+        size === 'sm' ? 'w-8 h-8 rounded-lg' : 'w-10 h-10 rounded-xl'
+      }`}
+    >
+      <Icon className={`${size === 'sm' ? 'w-4 h-4' : 'w-5 h-5'} ${iconClass}`} />
+    </span>
+  );
+};
+
+const DEMO_SECTION_CONTENT: Record<
+  'Legal' | 'Biblioteca de Conocimiento',
+  {
+    subfolders: Array<{ id: string; name: string; files: DriveItemFile[] }>;
+    files: DriveItemFile[];
+  }
+> = {
+  Legal: {
+    subfolders: [
+      {
+        id: 'demo-legal-nda',
+        name: 'Contratos & NDA',
+        files: [
+          {
+            id: 'demo-legal-f1',
+            name: 'NDA_Bilateral_OutsideCo_Template_2026.docx',
+            mimeType: 'application/vnd.google-apps.document',
+            url: DRIVE_ROOT_FOLDER_URL,
+            size: 320000,
+            updatedAt: '2026-11-18',
+            canEdit: true,
+            accessRole: 'Google Drive',
+          },
+          {
+            id: 'demo-legal-f2',
+            name: 'Contrato_Marco_Servicios_Consultoria.pdf',
+            mimeType: 'application/pdf',
+            url: DRIVE_ROOT_FOLDER_URL,
+            size: 1120000,
+            updatedAt: '2026-11-22',
+            canEdit: true,
+            accessRole: 'Google Drive',
+          },
+        ],
+      },
+    ],
+    files: [
+      {
+        id: 'demo-legal-root-1',
+        name: 'Anexo_Confidencialidad_Datos_Clientes.pdf',
+        mimeType: 'application/pdf',
+        url: DRIVE_ROOT_FOLDER_URL,
+        size: 640000,
+        updatedAt: '2026-11-25',
+        canEdit: true,
+        accessRole: 'Google Drive',
+      },
+    ],
+  },
+  'Biblioteca de Conocimiento': {
+    subfolders: [
+      {
+        id: 'demo-bib-framework',
+        name: 'Framework & Benchmarks',
+        files: [
+          {
+            id: 'demo-bib-f1',
+            name: 'Playbook_Outside_Framework_5_Etapas.pptx',
+            mimeType: 'application/vnd.google-apps.presentation',
+            url: DRIVE_ROOT_FOLDER_URL,
+            size: 4800000,
+            updatedAt: '2026-11-20',
+            canEdit: true,
+            accessRole: 'Google Drive',
+          },
+          {
+            id: 'demo-bib-f2',
+            name: 'Modelo_Unit_Economics_Suscripciones.xlsx',
+            mimeType: 'application/vnd.google-apps.spreadsheet',
+            url: DRIVE_ROOT_FOLDER_URL,
+            size: 980000,
+            updatedAt: '2026-11-26',
+            canEdit: true,
+            accessRole: 'Google Drive',
+          },
+        ],
+      },
+    ],
+    files: [
+      {
+        id: 'demo-bib-root-1',
+        name: 'Guia_Metricas_Loyalty_Latam_2026.pdf',
+        mimeType: 'application/pdf',
+        url: DRIVE_ROOT_FOLDER_URL,
+        size: 2150000,
+        updatedAt: '2026-11-27',
+        canEdit: true,
+        accessRole: 'Google Drive',
+      },
+    ],
+  },
+};
 
 export const EntregablesView: React.FC<EntregablesViewProps> = ({
   data,
   filters,
   scriptUrl,
   authToken,
+  isSyncing = false,
   externalViewerDoc,
   onClearExternalViewer,
   onCreateEntregable,
   onUpdateEntregable,
   onDeleteEntregable,
+  onSyncDriveEntregables,
 }) => {
   const [estadoFilter, setEstadoFilter] = useState('');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+
+  // Navigation within Outside Co. Drive structure: Root -> (Clientes | Legal | Biblioteca de Conocimiento) -> Client/Subfolders
+  const [activeSection, setActiveSection] = useState<DriveTopSection | null>(null);
+  const [activeClienteFolder, setActiveClienteFolder] = useState<string | null>(null);
+  const [driveTrail, setDriveTrail] = useState<Array<{ id: string; name: string; url?: string }>>([]);
+
+  // Live Drive listing for current folder
+  const [liveFolderUrl, setLiveFolderUrl] = useState<string>(DRIVE_ROOT_FOLDER_URL);
+  const [liveSubfolders, setLiveSubfolders] = useState<DriveItemFolder[]>([]);
+  const [liveFiles, setLiveFiles] = useState<DriveItemFile[]>([]);
+  const [driveSectionLoading, setDriveSectionLoading] = useState(false);
+  const [driveWarnings, setDriveWarnings] = useState<string[]>([]);
+
   const [viewerDoc, setViewerDoc] = useState<Entregable | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [editDoc, setEditDoc] = useState<Entregable | null>(null);
@@ -101,11 +442,11 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     localPreviewUrl: '',
   });
 
-  // Drive explorer modal state
+  // Drive explorer modal state (inside Create modal)
   const [driveModalOpen, setDriveModalOpen] = useState(false);
   const [driveLoading, setDriveLoading] = useState(false);
   const [driveQuery, setDriveQuery] = useState('');
-  const [driveFolderName, setDriveFolderName] = useState('Mi Drive');
+  const [driveFolderName, setDriveFolderName] = useState('Repositorio Outside Co.');
   const [driveFolders, setDriveFolders] = useState<DriveItemFolder[]>([]);
   const [driveFiles, setDriveFiles] = useState<DriveItemFile[]>([]);
   const [driveStack, setDriveStack] = useState<Array<{ id: string; name: string }>>([]);
@@ -122,12 +463,86 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     notas: '',
   });
 
+  const isLiveConnected = Boolean(scriptUrl && authToken);
+
   useEffect(() => {
     if (externalViewerDoc) {
       setViewerDoc(externalViewerDoc);
       onClearExternalViewer?.();
     }
-  }, [externalViewerDoc]);
+  }, [externalViewerDoc, onClearExternalViewer]);
+
+  // If user selects a global cliente filter while inside Root or Clientes, keep sync clear
+  useEffect(() => {
+    if (filters.cliente && activeSection === 'Clientes' && activeClienteFolder && activeClienteFolder.toLowerCase() !== filters.cliente.toLowerCase()) {
+      setActiveClienteFolder(filters.cliente);
+      setDriveTrail([]);
+    }
+  }, [filters.cliente, activeSection, activeClienteFolder]);
+
+  // Fetch Drive folder contents for active section / subfolder when Live connected (or resolve Demo contents)
+  const loadActiveDirectory = useCallback(async () => {
+    setDriveWarnings([]);
+    if (!activeSection) {
+      setLiveFolderUrl(DRIVE_ROOT_FOLDER_URL);
+      setLiveSubfolders([]);
+      setLiveFiles([]);
+      return;
+    }
+
+    if (!isLiveConnected) {
+      setLiveFolderUrl(DRIVE_ROOT_FOLDER_URL);
+      if (activeSection === 'Clientes') {
+        setLiveSubfolders([]);
+        setLiveFiles([]);
+      } else {
+        const demoSec = DEMO_SECTION_CONTENT[activeSection];
+        const currentTrail = driveTrail[driveTrail.length - 1];
+        if (currentTrail) {
+          const matchedSub = demoSec.subfolders.find((sf) => sf.id === currentTrail.id);
+          setLiveSubfolders([]);
+          setLiveFiles(matchedSub ? matchedSub.files : []);
+        } else {
+          setLiveSubfolders(demoSec.subfolders.map((sf) => ({ id: sf.id, name: sf.name, itemCount: sf.files.length })));
+          setLiveFiles(demoSec.files);
+        }
+      }
+      return;
+    }
+
+    setDriveSectionLoading(true);
+    try {
+      const deepestTrail = driveTrail[driveTrail.length - 1];
+      const res = await fetchDriveListing(
+        scriptUrl,
+        authToken,
+        deepestTrail
+          ? { folderId: deepestTrail.id }
+          : {
+              section: activeSection,
+              cliente: activeSection === 'Clientes' ? activeClienteFolder || '' : '',
+            }
+      );
+      setLiveFolderUrl(res.folderUrl || DRIVE_ROOT_FOLDER_URL);
+      setLiveSubfolders(res.folders);
+      setLiveFiles(res.files);
+      setDriveWarnings(res.warnings || []);
+    } catch (err) {
+      setLiveSubfolders([]);
+      setLiveFiles([]);
+      setDriveWarnings([
+        err instanceof Error
+          ? err.message
+          : 'No se pudo acceder a la carpeta en Google Drive según tus permisos.',
+      ]);
+    } finally {
+      setDriveSectionLoading(false);
+    }
+  }, [activeSection, activeClienteFolder, driveTrail, isLiveConnected, scriptUrl, authToken]);
+
+  useEffect(() => {
+    void loadActiveDirectory();
+  }, [loadActiveDirectory]);
 
   const createCategoriaOptions = useMemo(
     () => mergeSelectOptions(data.sheetOptions?.categoriasDoc, CATEGORIAS),
@@ -184,17 +599,118 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     [data.entregables, data.proyectos, filters]
   );
 
-  const filteredList = useMemo(() => {
-    if (!estadoFilter) return baseList;
-    return baseList.filter((d) => d.estado.toLowerCase() === estadoFilter.toLowerCase());
-  }, [baseList, estadoFilter]);
+  // Scoped client entregables when browsing Root, Clientes, or Clientes/<Cliente>
+  const scopedEntregables = useMemo(() => {
+    let list = baseList;
+    if (activeSection === 'Clientes' && activeClienteFolder) {
+      const target = activeClienteFolder.trim().toLowerCase();
+      list = list.filter((d) => d.cliente.trim().toLowerCase() === target);
+    }
+    if (estadoFilter) {
+      list = list.filter((d) => d.estado.toLowerCase() === estadoFilter.toLowerCase());
+    }
+    return list;
+  }, [baseList, activeSection, activeClienteFolder, estadoFilter]);
 
-  const openCreateModal = () => {
+  // Known client folders (combining CRM Clientes + Entregables clientes + Live Drive subfolders inside Clientes)
+  const clientFolderNames = useMemo(() => {
+    const seen = new Map<string, string>();
+    const pushName = (raw: string) => {
+      const clean = String(raw || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) seen.set(key, clean);
+    };
+    data.clientes.forEach((c) => pushName(c.empresa));
+    data.entregables.forEach((d) => pushName(d.cliente));
+    if (activeSection === 'Clientes' && !activeClienteFolder) {
+      liveSubfolders.forEach((f) => pushName(f.name));
+    }
+    const all = Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'es'));
+    if (filters.cliente) {
+      return all.filter((n) => n.toLowerCase() === filters.cliente.trim().toLowerCase());
+    }
+    if (filters.search) {
+      const q = filters.search.trim().toLowerCase();
+      return all.filter((n) => n.toLowerCase().includes(q));
+    }
+    return all;
+  }, [data.clientes, data.entregables, activeSection, activeClienteFolder, liveSubfolders, filters.cliente, filters.search]);
+
+  // Folders to display for the current directory level
+  const visibleFolders = useMemo<DisplayFolderCard[]>(() => {
+    if (!activeSection) {
+      return DRIVE_TOP_SECTIONS.map((sec) => {
+        const countText =
+          sec === 'Clientes'
+            ? `${clientFolderNames.length} carpeta${clientFolderNames.length === 1 ? '' : 's'} de clientes`
+            : sec === 'Legal'
+            ? 'Contratos, NDA y anexos'
+            : 'Playbooks, guías y benchmarks';
+        return {
+          key: `root-${sec}`,
+          name: sec,
+          subtitle:
+            sec === 'Clientes'
+              ? 'Respaldos y entregables por cliente'
+              : sec === 'Legal'
+              ? 'Documentación legal y contractual'
+              : 'Repositorio interno Outside Co.',
+          countLabel: countText,
+          tone: getFolderToneForSection(sec),
+          onOpen: () => {
+            setActiveSection(sec);
+            setActiveClienteFolder(null);
+            setDriveTrail([]);
+          },
+        };
+      });
+    }
+
+    if (activeSection === 'Clientes' && !activeClienteFolder) {
+      return clientFolderNames.map((cliName) => {
+        const cliDocs = baseList.filter((d) => d.cliente.trim().toLowerCase() === cliName.toLowerCase()).length;
+        const matchedDriveFolder = liveSubfolders.find(
+          (sf) => sf.name.trim().toLowerCase() === cliName.toLowerCase()
+        );
+        return {
+          key: `cli-${cliName}`,
+          id: matchedDriveFolder?.id,
+          name: cliName,
+          subtitle: `Clientes/${cliName}`,
+          countLabel: `${cliDocs} archivo${cliDocs === 1 ? '' : 's'}`,
+          tone: 'indigo',
+          driveUrl: matchedDriveFolder?.url,
+          onOpen: () => {
+            setActiveClienteFolder(cliName);
+            setDriveTrail([]);
+          },
+        };
+      });
+    }
+
+    // Inside Clientes/<Cliente>, Legal, or Biblioteca de Conocimiento -> show live/demo Drive subfolders
+    return liveSubfolders.map((sf) => ({
+      key: `sub-${sf.id}`,
+      id: sf.id,
+      name: sf.name,
+      subtitle: 'Subcarpeta Google Drive',
+      countLabel: sf.itemCount !== undefined ? `${sf.itemCount} archivos` : undefined,
+      tone: getFolderToneForSection(activeSection),
+      driveUrl: sf.url,
+      onOpen: () => {
+        setDriveTrail((prev) => [...prev, { id: sf.id, name: sf.name, url: sf.url }]);
+      },
+    }));
+  }, [activeSection, activeClienteFolder, clientFolderNames, baseList, liveSubfolders]);
+
+  const openCreateModal = (prefill?: { titulo?: string; driveUrl?: string; mimeType?: string; cliente?: string; categoria?: string }) => {
     setFormError('');
     const defaultEstado =
       createEstadoOptions.find((st) => st.toLowerCase() === 'borrador') ||
       createEstadoOptions[0] ||
       'Borrador';
+    const targetCliente = prefill?.cliente || activeClienteFolder || filters.cliente || '';
     const matchedProy = filters.proyecto
       ? data.proyectos.find(
           (p) =>
@@ -203,16 +719,16 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         )
       : null;
     setCreateForm({
-      cliente: filters.cliente || matchedProy?.cliente || '',
+      cliente: targetCliente || matchedProy?.cliente || '',
       proyecto: matchedProy ? matchedProy.id : filters.proyecto || '',
-      categoria: createCategoriaOptions[0] || 'Entregable Final',
-      titulo: '',
+      categoria: prefill?.categoria || createCategoriaOptions[0] || 'Entregable Final',
+      titulo: prefill?.titulo || '',
       version: 'v1.0',
       estadoDoc: defaultEstado,
-      driveUrl: '',
+      driveUrl: prefill?.driveUrl || '',
       notas: '',
-      fileName: '',
-      fileMimeType: '',
+      fileName: prefill?.titulo || '',
+      fileMimeType: prefill?.mimeType || '',
       fileBase64: '',
       localPreviewUrl: '',
     });
@@ -242,6 +758,137 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       driveUrl: doc.driveUrl,
       notas: doc.notas,
     });
+  };
+
+  // Unified list of files to display in Grid or List mode
+  const visibleFiles = useMemo<UnifiedFileRow[]>(() => {
+    // In Legal or Biblioteca de Conocimiento, display files directly from that Drive folder
+    if (activeSection === 'Legal' || activeSection === 'Biblioteca de Conocimiento') {
+      const q = filters.search.trim().toLowerCase();
+      return liveFiles
+        .filter((f) => !q || f.name.toLowerCase().includes(q))
+        .map((f) => ({
+          key: `drv-${f.id}`,
+          isDriveOnly: true,
+          driveFile: f,
+          idLabel: 'DRIVE',
+          titulo: f.name,
+          categoria: activeSection,
+          fecha: f.updatedAt,
+          version: 'v1.0',
+          estado: f.accessRole || 'Google Drive',
+          notas: isLiveConnected
+            ? `Carpeta ${activeSection}${driveTrail.length ? ` / ${driveTrail.map((t) => t.name).join(' / ')}` : ''}`
+            : `Vista demo · Carpeta ${activeSection}`,
+          cliente: '',
+          proyecto: '',
+          driveUrl: sanitizeHttpsUrl(f.url) || DRIVE_ROOT_FOLDER_URL,
+          previewUrl: f.previewUrl || toDrivePreviewUrl(f.url),
+          mimeType: f.mimeType,
+          canEdit: f.canEdit !== false,
+        }));
+    }
+
+    // In Root, Clientes, or Clientes/<Cliente>: show Entregables from Sheets/CRM
+    const rows: UnifiedFileRow[] = scopedEntregables.map((d) => ({
+      key: d.id,
+      entregable: d,
+      idLabel: d.id,
+      titulo: d.titulo,
+      categoria: d.categoria,
+      fecha: d.fecha,
+      version: d.version,
+      estado: d.estado,
+      notas: d.notas,
+      cliente: d.cliente,
+      proyecto: d.proyecto,
+      driveUrl: d.driveUrl,
+      previewUrl: d.previewUrl,
+      localPreviewUrl: d.localPreviewUrl,
+      mimeType: d.mimeType,
+      canEdit: true,
+    }));
+
+    // If inside a specific Client folder in Live mode and Drive has extra files not yet in Sheets, append them smoothly
+    if (activeSection === 'Clientes' && activeClienteFolder && liveFiles.length > 0) {
+      const knownIds = new Set(scopedEntregables.map((d) => d.driveFileId).filter(Boolean));
+      const knownNames = new Set(scopedEntregables.map((d) => d.titulo.trim().toLowerCase()));
+      const q = filters.search.trim().toLowerCase();
+      liveFiles.forEach((f) => {
+        if (knownIds.has(f.id) || knownNames.has(f.name.trim().toLowerCase())) return;
+        if (q && !f.name.toLowerCase().includes(q)) return;
+        rows.push({
+          key: `unsynced-${f.id}`,
+          isDriveOnly: true,
+          driveFile: f,
+          idLabel: 'SIN VINCULAR',
+          titulo: f.name,
+          categoria: 'Drive · Por Sincronizar',
+          fecha: f.updatedAt,
+          version: 'v1.0',
+          estado: 'En Drive',
+          notas: `Detectado en Clientes/${activeClienteFolder}. Presiona Sincronizar Drive o Editar para catalogar.`,
+          cliente: activeClienteFolder,
+          proyecto: '',
+          driveUrl: sanitizeHttpsUrl(f.url) || DRIVE_ROOT_FOLDER_URL,
+          previewUrl: f.previewUrl || toDrivePreviewUrl(f.url),
+          mimeType: f.mimeType,
+          canEdit: f.canEdit !== false,
+        });
+      });
+    }
+
+    return rows;
+  }, [
+    activeSection,
+    activeClienteFolder,
+    driveTrail,
+    liveFiles,
+    scopedEntregables,
+    filters.search,
+    isLiveConnected,
+  ]);
+
+  const handleRowOpenViewer = (row: UnifiedFileRow) => {
+    if (row.entregable) {
+      setViewerDoc(row.entregable);
+      return;
+    }
+    if (row.driveFile) {
+      setViewerDoc({
+        id: row.idLabel,
+        cliente: row.cliente || row.categoria,
+        proyecto: row.proyecto,
+        categoria: row.categoria,
+        titulo: row.titulo,
+        version: row.version,
+        estado: row.estado,
+        fecha: row.fecha,
+        driveUrl: row.driveUrl,
+        previewUrl: row.previewUrl,
+        responsable: 'Google Drive',
+        notas: row.notas,
+        mimeType: row.mimeType,
+      });
+    }
+  };
+
+  const handleRowEdit = (row: UnifiedFileRow) => {
+    if (row.entregable) {
+      openEditModal(row.entregable);
+      return;
+    }
+    if (row.driveFile) {
+      openCreateModal({
+        titulo: row.driveFile.name,
+        driveUrl: row.driveUrl,
+        mimeType: row.driveFile.mimeType,
+        cliente: row.cliente || '',
+        categoria: row.categoria === 'Legal' || row.categoria === 'Biblioteca de Conocimiento'
+          ? createCategoriaOptions[0]
+          : undefined,
+      });
+    }
   };
 
   const handlePcFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -277,29 +924,34 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
 
   const loadDriveFolder = async (folderId = '', query = '') => {
     setDriveLoading(true);
+    setFormError('');
     try {
       if (scriptUrl && authToken) {
         const res = await fetchDriveListing(scriptUrl, authToken, { folderId, query });
-        setDriveFolderName(res.folderName || 'Mi Drive');
+        setDriveFolderName(res.folderName || 'Repositorio Outside Co.');
         setDriveFolders(res.folders);
         setDriveFiles(res.files);
       } else {
-        setDriveFolderName('Drive Demo Outside Co.');
-        setDriveFolders([{ id: 'demo-f1', name: '01 · Entregables Clientes' }]);
+        setDriveFolderName('Repositorio Outside Co. (Demo)');
+        setDriveFolders([
+          { id: 'demo-clientes', name: 'Clientes' },
+          { id: 'demo-legal', name: 'Legal' },
+          { id: 'demo-bib', name: 'Biblioteca de Conocimiento' },
+        ]);
         setDriveFiles([
           {
             id: 'demo-doc1',
             name: 'Benchmark_Lealtad_2026.pdf',
             mimeType: 'application/pdf',
-            url: 'https://drive.google.com',
+            url: DRIVE_ROOT_FOLDER_URL,
             size: 2400000,
             updatedAt: '2026-11-28',
           },
           {
             id: 'demo-doc2',
-            name: 'Propuesta_Comercial_OutsideCo.pdf',
-            mimeType: 'application/pdf',
-            url: 'https://drive.google.com',
+            name: 'Propuesta_Comercial_OutsideCo.docx',
+            mimeType: 'application/vnd.google-apps.document',
+            url: DRIVE_ROOT_FOLDER_URL,
             size: 1850000,
             updatedAt: '2026-11-29',
           },
@@ -316,7 +968,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     setDriveStack([]);
     setDriveQuery('');
     setDriveModalOpen(true);
-    loadDriveFolder('', '');
+    void loadDriveFolder('', '');
   };
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
@@ -342,6 +994,8 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         localPreviewUrl: createForm.localPreviewUrl || undefined,
       });
       setCreateOpen(false);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'No se pudo guardar el entregable.');
     } finally {
       setSaving(false);
     }
@@ -363,108 +1017,541 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         previewUrl: toDrivePreviewUrl(cleanUrl),
       });
       setEditDoc(null);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'No se pudo actualizar el entregable.');
     } finally {
       setSaving(false);
     }
   };
 
+  const handleNavigateBack = () => {
+    if (driveTrail.length > 0) {
+      setDriveTrail((prev) => prev.slice(0, -1));
+      return;
+    }
+    if (activeClienteFolder) {
+      setActiveClienteFolder(null);
+      return;
+    }
+    setActiveSection(null);
+  };
+
+  const isDriveOnlyViewer = viewerDoc?.id === 'DRIVE' || viewerDoc?.id === 'SIN VINCULAR';
+
   return (
     <div className="space-y-4 sm:space-y-5 pb-8">
       {/* Toolbar */}
-      <SemanticCard accent="amber" className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {filterEstadoTabs.map((st) => {
-            const count = st
-              ? baseList.filter((x) => x.estado.toLowerCase() === st.toLowerCase()).length
-              : baseList.length;
-            const active = estadoFilter === st;
-            return (
+      <SemanticCard accent="amber" className="p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          {/* Status filter tabs (apply to Clientes / Root deliverables) */}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {filterEstadoTabs.map((st) => {
+              const count = st
+                ? baseList.filter((x) => x.estado.toLowerCase() === st.toLowerCase()).length
+                : baseList.length;
+              const active = estadoFilter === st;
+              return (
+                <button
+                  key={st || 'all'}
+                  type="button"
+                  onClick={() => setEstadoFilter(st)}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition border cursor-pointer ${
+                    active
+                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
+                      : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {st || 'Todos los estados'} ({count})
+                </button>
+              );
+            })}
+          </div>
+
+          {/* View mode toggle + Sync Drive + Create */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <div
+              className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]"
+              role="group"
+              aria-label="Modo de visualización"
+            >
               <button
-                key={st || 'all'}
                 type="button"
-                onClick={() => setEstadoFilter(st)}
-                className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition border cursor-pointer ${
-                  active
-                    ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
-                    : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
+                onClick={() => setViewMode('grid')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                  viewMode === 'grid'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                 }`}
+                title="Vista en cuadrícula"
               >
-                {st || 'Todos los estados'} ({count})
+                <Grid className="w-3.5 h-3.5" />
+                <span>Cuadrícula</span>
               </button>
-            );
-          })}
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                  viewMode === 'list'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                }`}
+                title="Vista en lista"
+              >
+                <ListUl className="w-3.5 h-3.5" />
+                <span>Lista</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={isSyncing}
+              onClick={() =>
+                void onSyncDriveEntregables(activeSection === 'Clientes' && activeClienteFolder ? activeClienteFolder : undefined)
+              }
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-well)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60 transition"
+              title="Rescatar y sincronizar archivos desde Drive/Clientes/<Cliente>"
+            >
+              <ArrowClockwise
+                className={`w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA] ${isSyncing ? 'animate-spin' : ''}`}
+              />
+              <span>
+                {isSyncing
+                  ? 'Sincronizando...'
+                  : activeClienteFolder
+                  ? `Sincronizar ${activeClienteFolder}`
+                  : 'Sincronizar Drive'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openCreateModal()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Vincular Entregable</span>
+            </button>
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Vincular Entregable</span>
-        </button>
+        {/* Breadcrumb & Google Drive permissions bar */}
+        <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <nav className="flex items-center gap-1 flex-wrap" aria-label="Ruta de Google Drive">
+            {(activeSection || activeClienteFolder || driveTrail.length > 0) && (
+              <button
+                type="button"
+                onClick={handleNavigateBack}
+                className="inline-flex items-center gap-1 px-2 py-1 mr-1 rounded-lg bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] text-[11px] font-semibold cursor-pointer"
+                title="Subir un nivel"
+              >
+                <ArrowLeft className="w-3 h-3" />
+                <span>Volver</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveSection(null);
+                setActiveClienteFolder(null);
+                setDriveTrail([]);
+              }}
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                !activeSection
+                  ? 'bg-indigo-600/12 text-indigo-700 dark:text-[#BFB2EA]'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-well)]'
+              }`}
+            >
+              Drive Outside Co.
+            </button>
+
+            {activeSection && (
+              <>
+                <ChevronRight className="w-3 h-3 text-[var(--ink-muted)] shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveClienteFolder(null);
+                    setDriveTrail([]);
+                  }}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                    activeSection && !activeClienteFolder && driveTrail.length === 0
+                      ? 'bg-indigo-600/12 text-indigo-700 dark:text-[#BFB2EA]'
+                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-well)]'
+                  }`}
+                >
+                  {activeSection}
+                </button>
+              </>
+            )}
+
+            {activeClienteFolder && (
+              <>
+                <ChevronRight className="w-3 h-3 text-[var(--ink-muted)] shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => setDriveTrail([])}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                    driveTrail.length === 0
+                      ? 'bg-indigo-600/12 text-indigo-700 dark:text-[#BFB2EA]'
+                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-well)]'
+                  }`}
+                >
+                  {activeClienteFolder}
+                </button>
+              </>
+            )}
+
+            {driveTrail.map((item, idx) => {
+              const isLast = idx === driveTrail.length - 1;
+              return (
+                <React.Fragment key={item.id}>
+                  <ChevronRight className="w-3 h-3 text-[var(--ink-muted)] shrink-0" />
+                  <button
+                    type="button"
+                    onClick={() => setDriveTrail((prev) => prev.slice(0, idx + 1))}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                      isLast
+                        ? 'bg-indigo-600/12 text-indigo-700 dark:text-[#BFB2EA]'
+                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-well)]'
+                    }`}
+                  >
+                    {item.name}
+                  </button>
+                </React.Fragment>
+              );
+            })}
+          </nav>
+
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <span
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[11px] text-[var(--ink-secondary)]"
+              title="La visibilidad y acceso de carpetas y documentos respetan los permisos configurados en Google Drive"
+            >
+              <ShieldLock className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
+              <span>Permisos según Google Drive</span>
+            </span>
+
+            <a
+              href={liveFolderUrl || DRIVE_ROOT_FOLDER_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-[#BFB2EA] hover:underline"
+            >
+              <ExternalLink className="w-3 h-3" />
+              <span>Abrir carpeta en Drive</span>
+            </a>
+          </div>
+        </div>
       </SemanticCard>
 
-      {/* Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {filteredList.length === 0 ? (
-          <div className="col-span-full py-12 text-center text-xs text-[var(--ink-muted)] rounded-2xl bg-[var(--bg-surface)] border border-dashed border-[var(--border-subtle)]">
-            No hay entregables para los filtros actuales.
+      {/* Drive permission / folder warnings */}
+      {driveWarnings.length > 0 && (
+        <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-200">
+          <ShieldLock className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+          <div className="space-y-0.5">
+            {driveWarnings.map((w, i) => (
+              <p key={i}>{w}</p>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Folders Section */}
+      {(visibleFolders.length > 0 || driveSectionLoading) && (
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+              {!activeSection
+                ? 'Carpetas Principales · Repositorio Outside Co.'
+                : activeSection === 'Clientes' && !activeClienteFolder
+                ? `Carpetas de Clientes (${visibleFolders.length})`
+                : `Subcarpetas (${visibleFolders.length})`}
+            </h2>
+            {driveSectionLoading && (
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--ink-muted)]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600 dark:text-[#BFB2EA]" />
+                <span>Consultando Google Drive...</span>
+              </span>
+            )}
+          </div>
+
+          {viewMode === 'grid' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5">
+              {visibleFolders.map((folder) => (
+                <button
+                  key={folder.key}
+                  type="button"
+                  onClick={folder.onOpen}
+                  className="group text-left p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:-translate-y-0.5 hover:shadow-md transition-all flex items-center gap-3.5 cursor-pointer"
+                >
+                  <ThemedFolderGraphic tone={folder.tone} size="lg" />
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="text-sm font-bold text-[var(--ink-primary)] truncate group-hover:text-indigo-600 dark:group-hover:text-[#BFB2EA] transition-colors">
+                      {folder.name}
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-secondary)] truncate">{folder.subtitle}</div>
+                    {folder.countLabel && (
+                      <div className="text-[10px] font-semibold text-indigo-600 dark:text-[#BFB2EA] pt-0.5">
+                        {folder.countLabel}
+                      </div>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden divide-y divide-[var(--border-subtle)]">
+              {visibleFolders.map((folder) => (
+                <button
+                  key={folder.key}
+                  type="button"
+                  onClick={folder.onOpen}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--bg-well)] transition-colors text-left cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <ThemedFolderGraphic tone={folder.tone} size="sm" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[var(--ink-primary)] truncate">{folder.name}</div>
+                      <div className="text-[11px] text-[var(--ink-muted)] truncate">{folder.subtitle}</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    {folder.countLabel && (
+                      <span className="text-[11px] font-medium text-[var(--ink-secondary)] hidden sm:inline">
+                        {folder.countLabel}
+                      </span>
+                    )}
+                    <ChevronRight className="w-4 h-4 text-[var(--ink-muted)]" />
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Files Section (Grid View OR List View) */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+            {activeSection === 'Legal' || activeSection === 'Biblioteca de Conocimiento'
+              ? `Archivos en ${activeSection} (${visibleFiles.length})`
+              : activeClienteFolder
+              ? `Documentos de ${activeClienteFolder} (${visibleFiles.length})`
+              : `Entregables & Documentos (${visibleFiles.length})`}
+          </h2>
+        </div>
+
+        {visibleFiles.length === 0 ? (
+          <div className="py-12 text-center text-xs text-[var(--ink-muted)] rounded-2xl bg-[var(--bg-surface)] border border-dashed border-[var(--border-subtle)]">
+            {driveSectionLoading
+              ? 'Cargando archivos desde Google Drive...'
+              : 'No hay archivos para esta carpeta o los filtros actuales.'}
+          </div>
+        ) : viewMode === 'grid' ? (
+          /* CUADRÍCULA (GRID VIEW) */
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {visibleFiles.map((row) => (
+              <SemanticCard
+                key={row.key}
+                accent={getStatusAccentTone(row.estado)}
+                hoverable
+                onClick={() => handleRowOpenViewer(row)}
+                className="p-4 sm:p-5 flex flex-col justify-between gap-3.5 text-xs cursor-pointer"
+              >
+                <div className="space-y-3">
+                  {/* Top meta + status */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-bold text-indigo-600 dark:text-[#BFB2EA]">
+                      {row.idLabel} · {row.version}
+                    </span>
+                    <StatusDotBadge label={row.estado} />
+                  </div>
+
+                  {/* File-type icon + Nombre */}
+                  <div className="flex items-start gap-3">
+                    <FileTypeBadgeIcon
+                      name={row.titulo}
+                      driveUrl={row.driveUrl}
+                      mimeType={row.mimeType}
+                      size="md"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <h3 className="text-sm font-bold text-[var(--ink-primary)] leading-snug break-words">
+                        {row.titulo}
+                      </h3>
+                      {(row.cliente || row.proyecto) && (
+                        <div className="text-[11px] text-[var(--ink-secondary)] truncate">
+                          {row.cliente}
+                          {row.proyecto ? ` · ${row.proyecto}` : ''}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Detail block: Categoría, Fecha, Versión, Estado, Notas */}
+                  <div className="p-2.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-1.5 text-[11px]">
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+                      <div>
+                        <span className="text-[var(--ink-muted)]">Categoría: </span>
+                        <span className="font-semibold text-[var(--ink-primary)]">{row.categoria}</span>
+                      </div>
+                      <div>
+                        <span className="text-[var(--ink-muted)]">Fecha: </span>
+                        <span className="font-mono font-medium text-[var(--ink-primary)]">
+                          {formatDateDisplay(row.fecha)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[var(--ink-muted)]">Versión: </span>
+                        <span className="font-mono font-semibold text-[var(--ink-primary)]">{row.version}</span>
+                      </div>
+                      <div>
+                        <span className="text-[var(--ink-muted)]">Estado: </span>
+                        <span className="font-medium text-[var(--ink-primary)]">{row.estado}</span>
+                      </div>
+                    </div>
+                    <div className="pt-1 border-t border-[var(--border-subtle)]">
+                      <span className="text-[var(--ink-muted)]">Notas: </span>
+                      <span className="text-[var(--ink-secondary)] line-clamp-2">
+                        {row.notas || 'Sin notas registradas.'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Action icons: Editar, Abrir en Drive, Abrir Visor */}
+                <div
+                  className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <span className="text-[10px] font-mono text-[var(--ink-muted)]">
+                    {inferFileTypeInfo(row.titulo, row.driveUrl, row.mimeType).label}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {row.canEdit && (
+                      <IconActionBtn
+                        icon={Pencil}
+                        title={row.isDriveOnly ? 'Catalogar / Editar entregable' : 'Editar entregable'}
+                        onClick={() => handleRowEdit(row)}
+                      />
+                    )}
+                    {row.driveUrl && (
+                      <IconActionBtn
+                        icon={ExternalLink}
+                        tone="sky"
+                        title="Abrir en Google Drive"
+                        href={row.driveUrl}
+                      />
+                    )}
+                    <IconActionBtn
+                      icon={Eye}
+                      tone="sky"
+                      title="Abrir Visor"
+                      onClick={() => handleRowOpenViewer(row)}
+                    />
+                  </div>
+                </div>
+              </SemanticCard>
+            ))}
           </div>
         ) : (
-          filteredList.map((d) => (
-            <SemanticCard
-              key={d.id}
-              accent={getStatusAccentTone(d.estado)}
-              hoverable
-              onClick={() => setViewerDoc(d)}
-              className="p-4 sm:p-5 flex flex-col justify-between gap-3 text-xs cursor-pointer"
-            >
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono font-bold text-indigo-600 dark:text-[#BFB2EA]">
-                    {d.id} · {d.version}
-                  </span>
-                  <StatusDotBadge label={d.estado} />
-                </div>
-                <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>{d.categoria}</span>
-                </div>
-                <h3 className="text-sm font-bold text-[var(--ink-primary)]">{d.titulo}</h3>
-                <div className="text-[11px] text-[var(--ink-secondary)]">
-                  {d.cliente} {d.proyecto ? `· ${d.proyecto}` : ''}
-                </div>
-                {d.notas && <p className="text-[11px] text-[var(--ink-muted)] pt-1 line-clamp-2">{d.notas}</p>}
-              </div>
-
-              <div
-                className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <span className="font-mono text-[11px] text-[var(--ink-muted)]">{formatDateDisplay(d.fecha)}</span>
-                <div className="flex items-center gap-1">
-                  <IconActionBtn icon={Pencil} title="Editar entregable" onClick={() => openEditModal(d)} />
-                  {d.driveUrl && (
-                    <IconActionBtn
-                      icon={ExternalLink}
-                      tone="sky"
-                      title="Abrir en Google Drive"
-                      href={d.driveUrl}
-                    />
-                  )}
-                  <IconActionBtn
-                    icon={Eye}
-                    tone="sky"
-                    title="Abrir Visor"
-                    onClick={() => setViewerDoc(d)}
-                  />
-                </div>
-              </div>
-            </SemanticCard>
-          ))
+          /* LISTA (LIST VIEW) */
+          <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden shadow-sm">
+            <div className="overflow-x-auto custom-scrollbar">
+              <table className="w-full text-left border-collapse text-xs min-w-[880px]">
+                <thead>
+                  <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-well)] text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                    <th className="py-3 px-4">Archivo</th>
+                    <th className="py-3 px-3">Categoría</th>
+                    <th className="py-3 px-3 whitespace-nowrap">Fecha</th>
+                    <th className="py-3 px-3 whitespace-nowrap">Versión</th>
+                    <th className="py-3 px-3">Estado</th>
+                    <th className="py-3 px-3">Notas</th>
+                    <th className="py-3 px-4 text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {visibleFiles.map((row) => (
+                    <tr
+                      key={row.key}
+                      onClick={() => handleRowOpenViewer(row)}
+                      className="hover:bg-[var(--bg-well)]/70 transition-colors cursor-pointer"
+                    >
+                      <td className="py-3 px-4 max-w-[280px]">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <FileTypeBadgeIcon
+                            name={row.titulo}
+                            driveUrl={row.driveUrl}
+                            mimeType={row.mimeType}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-[var(--ink-primary)] truncate" title={row.titulo}>
+                              {row.titulo}
+                            </div>
+                            <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                              <span className="font-mono text-indigo-600 dark:text-[#BFB2EA]">{row.idLabel}</span>
+                              {row.cliente ? ` · ${row.cliente}` : ''}
+                              {row.proyecto ? ` · ${row.proyecto}` : ''}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-[var(--ink-secondary)] font-medium whitespace-nowrap">
+                        {row.categoria}
+                      </td>
+                      <td className="py-3 px-3 font-mono text-[11px] text-[var(--ink-secondary)] whitespace-nowrap">
+                        {formatDateDisplay(row.fecha)}
+                      </td>
+                      <td className="py-3 px-3 font-mono text-[11px] font-semibold text-[var(--ink-primary)] whitespace-nowrap">
+                        {row.version}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <StatusDotBadge label={row.estado} />
+                      </td>
+                      <td className="py-3 px-3 max-w-[240px]">
+                        <p className="text-[11px] text-[var(--ink-muted)] line-clamp-2">
+                          {row.notas || '—'}
+                        </p>
+                      </td>
+                      <td
+                        className="py-3 px-4 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center justify-end gap-1">
+                          {row.canEdit && (
+                            <IconActionBtn
+                              icon={Pencil}
+                              title={row.isDriveOnly ? 'Catalogar / Editar entregable' : 'Editar entregable'}
+                              onClick={() => handleRowEdit(row)}
+                            />
+                          )}
+                          {row.driveUrl && (
+                            <IconActionBtn
+                              icon={ExternalLink}
+                              tone="sky"
+                              title="Abrir en Google Drive"
+                              href={row.driveUrl}
+                            />
+                          )}
+                          <IconActionBtn
+                            icon={Eye}
+                            tone="sky"
+                            title="Abrir Visor"
+                            onClick={() => handleRowOpenViewer(row)}
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         )}
-      </div>
+      </section>
 
       {/* CREATE ENTREGABLE MODAL */}
       <ModalShell
@@ -683,6 +1770,11 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         maxWidthClass="max-w-xl"
       >
         <form onSubmit={handleEditSubmit} className="space-y-3 text-xs">
+          {formError && (
+            <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300">
+              {formError}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Cliente</label>
@@ -842,7 +1934,8 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         subtitle={viewerDoc ? `${viewerDoc.id} · ${viewerDoc.cliente} · ${viewerDoc.version}` : ''}
         maxWidthClass="max-w-3xl"
         headerActions={
-          viewerDoc && (
+          viewerDoc &&
+          !isDriveOnlyViewer && (
             <button
               type="button"
               onClick={() => {
@@ -881,8 +1974,15 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                 className="w-full h-80 rounded-xl border border-[var(--border-subtle)] bg-white"
               />
             ) : (
-              <div className="p-8 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-center space-y-2">
-                <FileText className="w-10 h-10 text-amber-500 mx-auto" />
+              <div className="p-8 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-center space-y-2.5">
+                <div className="flex justify-center">
+                  <FileTypeBadgeIcon
+                    name={viewerDoc.titulo}
+                    driveUrl={viewerDoc.driveUrl}
+                    mimeType={viewerDoc.mimeType}
+                    size="md"
+                  />
+                </div>
                 <p className="font-bold text-[var(--ink-primary)]">{viewerDoc.titulo}</p>
                 <p className="text-[var(--ink-secondary)] max-w-md mx-auto">
                   {viewerDoc.notas || 'Documento respaldado en Google Drive Outside Co.'}
@@ -905,26 +2005,30 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                 <span />
               )}
               <div className="flex items-center gap-2 flex-wrap justify-end">
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(viewerDoc)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Eliminar</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const doc = viewerDoc;
-                    setViewerDoc(null);
-                    openEditModal(doc);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                  <span>Editar</span>
-                </button>
+                {!isDriveOnlyViewer && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(viewerDoc)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Eliminar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const doc = viewerDoc;
+                        setViewerDoc(null);
+                        openEditModal(doc);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Editar</span>
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => setViewerDoc(null)}
@@ -943,7 +2047,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         open={driveModalOpen}
         onClose={() => setDriveModalOpen(false)}
         title={`Explorar Google Drive · ${driveFolderName}`}
-        subtitle="Selecciona un archivo existente"
+        subtitle="Carpeta raíz Outside Co. (Permisos según Google Drive)"
         maxWidthClass="max-w-xl"
       >
         <div className="space-y-3 text-xs">
@@ -956,7 +2060,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                   next.pop();
                   const prevFolder = next[next.length - 1];
                   setDriveStack(next);
-                  loadDriveFolder(prevFolder?.id || '', '');
+                  void loadDriveFolder(prevFolder?.id || '', '');
                 }}
                 className="p-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] cursor-pointer"
                 title="Volver"
@@ -973,7 +2077,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    loadDriveFolder('', driveQuery);
+                    void loadDriveFolder('', driveQuery);
                   }
                 }}
                 placeholder="Buscar archivo en Drive..."
@@ -983,7 +2087,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
             <button
               type="button"
               disabled={driveLoading}
-              onClick={() => loadDriveFolder('', driveQuery)}
+              onClick={() => void loadDriveFolder('', driveQuery)}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-semibold cursor-pointer"
             >
               {driveLoading && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
@@ -1005,11 +2109,11 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                     type="button"
                     onClick={() => {
                       setDriveStack((s) => [...s, { id: f.id, name: f.name }]);
-                      loadDriveFolder(f.id, '');
+                      void loadDriveFolder(f.id, '');
                     }}
-                    className="w-full flex items-center gap-2 p-2.5 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-left cursor-pointer"
+                    className="w-full flex items-center gap-2.5 p-2.5 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-left cursor-pointer"
                   >
-                    <FolderOpen className="w-4 h-4 text-amber-500 shrink-0" />
+                    <ThemedFolderGraphic tone={getFolderToneForSection(f.name)} size="sm" />
                     <span className="font-semibold truncate">{f.name}</span>
                   </button>
                 ))}
@@ -1022,6 +2126,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                         ...prev,
                         driveUrl: file.url,
                         fileName: file.name,
+                        fileMimeType: file.mimeType,
                         titulo: prev.titulo.trim() ? prev.titulo : file.name,
                       }));
                       setDriveModalOpen(false);
@@ -1029,7 +2134,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                     className="w-full flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-left cursor-pointer"
                   >
                     <span className="flex items-center gap-2 min-w-0">
-                      <FileText className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <FileTypeBadgeIcon name={file.name} driveUrl={file.url} mimeType={file.mimeType} size="sm" />
                       <span className="font-medium truncate">{file.name}</span>
                     </span>
                     <span className="text-[10px] font-mono text-[var(--ink-muted)] shrink-0">

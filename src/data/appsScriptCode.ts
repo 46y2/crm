@@ -1,11 +1,14 @@
 export const FULL_APPS_SCRIPT_CODE = `/**
- * API_WEBAPP.gs — Control de Proyectos Outside Co. (v2.2 Completo)
+ * API_WEBAPP.gs — Control de Proyectos Outside Co. (v2.3 Completo)
  * Backend bidireccional completo (POST con autenticación por token firmado HMAC-SHA256)
  * para Google Sheets (incluye Contactos, Tesorería, Sentido en Comunicaciones y Roadmap),
- * Gmail, Drive y Calendar.
+ * Gmail, Drive (carpeta raíz Outside Co.: Clientes, Legal, Biblioteca de Conocimiento) y Calendar.
  *
  * Auto-repara pestañas y columnas faltantes en Google Sheets al sincronizar o escribir.
  */
+
+const DRIVE_ROOT_FOLDER_ID = '1IuifGGgeLQR44UhD0bNin6gvJj4caBku';
+const DRIVE_TOP_SECTIONS = ['Clientes', 'Legal', 'Biblioteca de Conocimiento'];
 
 const AUTH_CONFIG = {
   SECRET_PROP: 'OUTSIDE_AUTH_SECRET',
@@ -148,6 +151,16 @@ function doPost(e) {
     if (action === 'changePassword') return jsonResponse_(handleChangePassword_(authUser, data));
     if (action === 'updateProfile') return jsonResponse_(handleUpdateProfile_(authUser, data));
     if (action === 'listDriveFiles') return jsonResponse_(handleListDriveFiles_(data));
+    if (action === 'syncDriveEntregables') {
+      const syncResult = handleSyncDriveEntregables_(data, authUser);
+      return jsonResponse_({
+        status: 'ok',
+        message: syncResult.message,
+        syncSummary: syncResult.syncSummary,
+        user: authUser,
+        ...buildFullPayload_()
+      });
+    }
 
     let message = 'Operación completada en Google Sheets.';
     switch (action) {
@@ -538,9 +551,13 @@ function handleCreateEntregable_(d, authUser) {
     const bytes = Utilities.base64Decode(String(d.fileBase64));
     const mime = String(d.fileMimeType || 'application/octet-stream');
     const blob = Utilities.newBlob(bytes, mime, String(d.fileName));
-    const folder = getOrCreateEntregablesFolder_();
-    const createdFile = folder.createFile(blob);
-    driveUrl = createdFile.getUrl();
+    const folder = getOrCreateEntregablesFolder_(d.cliente || '');
+    try {
+      const createdFile = folder.createFile(blob);
+      driveUrl = createdFile.getUrl();
+    } catch (err) {
+      throw translateDriveError_(err, 'subir el archivo a Google Drive');
+    }
   }
 
   appendRecord_(sheet, {
@@ -576,72 +593,444 @@ function handleUpdateEntregable_(d) {
   return 'Entregable ' + d.id + ' actualizado en Google Sheets.';
 }
 
-function getOrCreateEntregablesFolder_() {
-  const folderName = 'Outside Co. Entregables';
-  const iter = DriveApp.getFoldersByName(folderName);
-  if (iter.hasNext()) return iter.next();
-  return DriveApp.createFolder(folderName);
+function normalizeDriveName_(str) {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/\\s+/g, ' ')
+    .trim();
+}
+
+function extractDriveFileId_(url) {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  const m =
+    s.match(/\\/file\\/d\\/([a-zA-Z0-9_-]{10,})/) ||
+    s.match(/\\/document\\/d\\/([a-zA-Z0-9_-]{10,})/) ||
+    s.match(/\\/spreadsheets\\/d\\/([a-zA-Z0-9_-]{10,})/) ||
+    s.match(/\\/presentation\\/d\\/([a-zA-Z0-9_-]{10,})/) ||
+    s.match(/\\/folders\\/([a-zA-Z0-9_-]{10,})/) ||
+    s.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+  return (m && m[1]) ? m[1] : '';
+}
+
+function isDrivePermissionError_(err) {
+  const msg = String((err && err.message) || err || '').toLowerCase();
+  return (
+    msg.indexOf('permission') >= 0 ||
+    msg.indexOf('permiso') >= 0 ||
+    msg.indexOf('autoriz') >= 0 ||
+    msg.indexOf('access') >= 0 ||
+    msg.indexOf('denied') >= 0 ||
+    msg.indexOf('no tiene') >= 0 ||
+    msg.indexOf('not found') >= 0 ||
+    msg.indexOf('no encontrada') >= 0 ||
+    msg.indexOf('no se encontró') >= 0
+  );
+}
+
+function translateDriveError_(err, actionLabel) {
+  const raw = String((err && err.message) || err || 'Error desconocido');
+  if (isDrivePermissionError_(err)) {
+    const out = new Error(
+      'Permisos de Google Drive insuficientes para ' + actionLabel +
+      '. El acceso y edición siguen estrictamente los permisos configurados en Google Drive.'
+    );
+    out.code = 'DRIVE_PERMISSION_DENIED';
+    return out;
+  }
+  return new Error('Error en Google Drive al ' + actionLabel + ': ' + raw);
+}
+
+function getDriveRootFolder_() {
+  try {
+    return DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
+  } catch (err) {
+    throw translateDriveError_(err, 'acceder a la carpeta raíz de Outside Co.');
+  }
+}
+
+function findDriveSubfolderByName_(parentFolder, targetName) {
+  const targetNorm = normalizeDriveName_(targetName);
+  if (!parentFolder || !targetNorm) return null;
+  const iter = parentFolder.getFolders();
+  while (iter.hasNext()) {
+    const sf = iter.next();
+    if (normalizeDriveName_(sf.getName()) === targetNorm) {
+      return sf;
+    }
+  }
+  return null;
+}
+
+function getOrCreateEntregablesFolder_(clienteName) {
+  const rootFolder = getDriveRootFolder_();
+  let clientesFolder = null;
+  try {
+    clientesFolder = findDriveSubfolderByName_(rootFolder, 'Clientes');
+    if (!clientesFolder) {
+      clientesFolder = rootFolder.createFolder('Clientes');
+    }
+  } catch (err) {
+    throw translateDriveError_(err, 'acceder o crear la carpeta "Clientes"');
+  }
+
+  const cleanCli = String(clienteName || '').trim();
+  if (!cleanCli) return clientesFolder;
+
+  try {
+    const existingCliFolder = findDriveSubfolderByName_(clientesFolder, cleanCli);
+    if (existingCliFolder) return existingCliFolder;
+    return clientesFolder.createFolder(cleanCli);
+  } catch (err) {
+    throw translateDriveError_(err, 'acceder o crear la carpeta del cliente "' + cleanCli + '"');
+  }
+}
+
+function inferDriveSyncCategory_(fileName, mimeType, allowedList) {
+  const lower = normalizeDriveName_(fileName);
+  const mime = String(mimeType || '').toLowerCase();
+  let candidate = 'Entregable Final';
+  if (lower.indexOf('benchmark') >= 0) candidate = 'Benchmark Report';
+  else if (lower.indexOf('propuesta') >= 0 || lower.indexOf('cotizacion') >= 0) candidate = 'Propuesta Comercial';
+  else if (lower.indexOf('minuta') >= 0 || lower.indexOf('acta') >= 0) candidate = 'Minuta / Acta';
+  else if (lower.indexOf('modelo') >= 0 || lower.indexOf('pricing') >= 0 || mime.indexOf('spreadsheet') >= 0 || mime.indexOf('excel') >= 0) candidate = 'Modelo Financiero';
+  else if (lower.indexOf('insumo') >= 0 || lower.indexOf('brief') >= 0) candidate = 'Insumo Cliente';
+
+  if (allowedList && allowedList.length > 0) {
+    const candLow = candidate.toLowerCase();
+    for (let i = 0; i < allowedList.length; i++) {
+      if (allowedList[i].toLowerCase() === candLow) return allowedList[i];
+    }
+    for (let i = 0; i < allowedList.length; i++) {
+      if (allowedList[i].toLowerCase().indexOf(candLow.split(' ')[0]) >= 0) return allowedList[i];
+    }
+    return allowedList[0];
+  }
+  return candidate;
+}
+
+function collectFilesInClientTree_(folder, relPath, visitedFolders, outFiles, warnings) {
+  const folderId = folder.getId();
+  if (visitedFolders[folderId]) return;
+  visitedFolders[folderId] = true;
+
+  try {
+    const fIter = folder.getFiles();
+    while (fIter.hasNext()) {
+      const f = fIter.next();
+      try {
+        if (f.isTrashed && f.isTrashed()) continue;
+        let fileId = f.getId();
+        let fileName = f.getName();
+        let mimeType = f.getMimeType();
+        let fileUrl = f.getUrl();
+        let updated = f.getLastUpdated();
+
+        if (mimeType === 'application/vnd.google-apps.shortcut') {
+          try {
+            const targetId = f.getTargetId ? f.getTargetId() : '';
+            if (targetId) {
+              const targetFile = DriveApp.getFileById(targetId);
+              fileId = targetFile.getId();
+              mimeType = targetFile.getMimeType();
+              fileUrl = targetFile.getUrl();
+              updated = targetFile.getLastUpdated();
+            }
+          } catch (scErr) {
+            warnings.push('Acceso restringido por Drive al acceso directo "' + fileName + '".');
+            continue;
+          }
+        }
+
+        outFiles.push({
+          id: fileId,
+          name: fileName,
+          mimeType: mimeType,
+          url: fileUrl,
+          updatedAt: Utilities.formatDate(updated, getSpreadsheetTimeZone_(), 'yyyy-MM-dd'),
+          relPath: relPath
+        });
+      } catch (fileErr) {
+        warnings.push('Archivo omitido en "' + relPath + '" por permisos de Drive.');
+      }
+    }
+  } catch (listErr) {
+    warnings.push('Sin permiso en Google Drive para listar archivos de "' + relPath + '".');
+  }
+
+  try {
+    const sfIter = folder.getFolders();
+    while (sfIter.hasNext()) {
+      const sf = sfIter.next();
+      collectFilesInClientTree_(sf, relPath + '/' + sf.getName(), visitedFolders, outFiles, warnings);
+    }
+  } catch (subErr) {
+    warnings.push('Sin permiso en Google Drive para abrir subcarpetas de "' + relPath + '".');
+  }
+}
+
+function handleSyncDriveEntregables_(d, authUser) {
+  const rootFolder = getDriveRootFolder_();
+  let clientesFolder = null;
+  try {
+    clientesFolder = findDriveSubfolderByName_(rootFolder, 'Clientes');
+  } catch (err) {
+    throw translateDriveError_(err, 'acceder a la carpeta "Clientes"');
+  }
+  if (!clientesFolder) {
+    throw new Error('No se encontró la subcarpeta "Clientes" dentro de la carpeta raíz de Google Drive.');
+  }
+
+  const cliObjects = readSheetObjects_('clientes');
+  const clientCanonicalMap = {};
+  cliObjects.forEach(function (c) {
+    const emp = String(c['Empresa'] || c['empresa'] || '').trim();
+    if (emp) clientCanonicalMap[normalizeDriveName_(emp)] = emp;
+  });
+
+  const entSheet = getOrCreateSheet_('entregables');
+  const existingEnts = readSheetObjects_('entregables');
+  const seenFileIds = {};
+  const seenClientTitles = {};
+  existingEnts.forEach(function (row) {
+    const url = String(row['Enlace / Ubicación Drive'] || row['driveUrl'] || '').trim();
+    const fid = extractDriveFileId_(url);
+    if (fid) seenFileIds[fid] = true;
+    const cliNorm = normalizeDriveName_(row['Cliente'] || row['cliente'] || '');
+    const titNorm = normalizeDriveName_(row['Nombre Documento'] || row['titulo'] || '');
+    if (cliNorm && titNorm) seenClientTitles[cliNorm + '::' + titNorm] = true;
+  });
+
+  // Leer validaciones opcionales de Categoría y Estado en Entregables
+  const entHeadersLow = getSheetHeadersLow_(entSheet);
+  const catColIdx = resolveHeaderIndex_(entHeadersLow, 'Categoría');
+  const estColIdx = resolveHeaderIndex_(entHeadersLow, 'Estado');
+  const catAllowed = catColIdx >= 0 && entSheet.getLastRow() >= 2
+    ? getAllowedListFromValidation_(entSheet.getRange(2, catColIdx + 1).getDataValidation())
+    : null;
+  const estAllowed = estColIdx >= 0 && entSheet.getLastRow() >= 2
+    ? getAllowedListFromValidation_(entSheet.getRange(2, estColIdx + 1).getDataValidation())
+    : null;
+  let defaultEstado = 'Borrador';
+  if (estAllowed && estAllowed.length > 0) {
+    const draftOpt = estAllowed.filter(function (v) { return v.toLowerCase().indexOf('borrador') >= 0; })[0];
+    defaultEstado = draftOpt || estAllowed[0];
+  }
+
+  const nextIdSeed = nextPrefixedId_(entSheet, SHEET_SCHEMAS.entregables.idHeaders, 'DOC');
+  let nextSeq = parseInt((nextIdSeed.match(/(\\d+)$/) || ['0', '1'])[1], 10) || 1;
+
+  const filterClienteNorm = d && d.cliente ? normalizeDriveName_(d.cliente) : '';
+  const warnings = [];
+  let foldersScanned = 0;
+  let addedCount = 0;
+  let existingCount = 0;
+
+  let clientFolderIter;
+  try {
+    clientFolderIter = clientesFolder.getFolders();
+  } catch (err) {
+    throw translateDriveError_(err, 'listar las carpetas dentro de "Clientes"');
+  }
+
+  const visited = {};
+  while (clientFolderIter.hasNext()) {
+    const cf = clientFolderIter.next();
+    const folderTitle = String(cf.getName() || '').trim();
+    const folderNorm = normalizeDriveName_(folderTitle);
+    if (filterClienteNorm && folderNorm !== filterClienteNorm) continue;
+
+    foldersScanned++;
+    const canonicalCliente = clientCanonicalMap[folderNorm] || folderTitle;
+    const foundFiles = [];
+    collectFilesInClientTree_(cf, 'Clientes/' + folderTitle, visited, foundFiles, warnings);
+
+    foundFiles.forEach(function (fileObj) {
+      const titleNorm = normalizeDriveName_(fileObj.name);
+      const pairKey = normalizeDriveName_(canonicalCliente) + '::' + titleNorm;
+      if (seenFileIds[fileObj.id] || seenClientTitles[pairKey]) {
+        existingCount++;
+        return;
+      }
+
+      const docId = 'DOC-' + ('000' + nextSeq).slice(-3);
+      nextSeq++;
+      const categoria = inferDriveSyncCategory_(fileObj.name, fileObj.mimeType, catAllowed);
+
+      appendRecord_(entSheet, {
+        'ID Doc': docId,
+        'Cliente': canonicalCliente,
+        'Proyecto': '',
+        'Categoría': categoria,
+        'Nombre Documento': fileObj.name,
+        'Versión': 'v1.0',
+        'Estado': defaultEstado,
+        'Fecha': fileObj.updatedAt || todayIso_(),
+        'Enlace / Ubicación Drive': fileObj.url,
+        'Responsable': authUser ? authUser.nombre : '',
+        'Notas de Respaldo': 'Sincronizado desde Drive (' + fileObj.relPath + ')'
+      });
+
+      seenFileIds[fileObj.id] = true;
+      seenClientTitles[pairKey] = true;
+      addedCount++;
+    });
+  }
+
+  const summaryMsg = addedCount > 0
+    ? addedCount + ' archivo' + (addedCount === 1 ? '' : 's') + ' rescatado' + (addedCount === 1 ? '' : 's') + ' desde Drive/Clientes (' + foldersScanned + ' carpetas revisadas).'
+    : 'Drive/Clientes sincronizado (' + foldersScanned + ' carpetas revisadas, sin archivos nuevos por agregar).';
+
+  return {
+    message: summaryMsg,
+    syncSummary: {
+      addedCount: addedCount,
+      existingCount: existingCount,
+      foldersScanned: foldersScanned,
+      warnings: warnings
+    }
+  };
 }
 
 function handleListDriveFiles_(d) {
-  const limit = Math.min(50, Math.max(5, Number(d.limit || 30)));
+  const limit = Math.min(100, Math.max(5, Number(d.limit || 80)));
   const query = String(d.query || '').trim();
   let folderId = String(d.folderId || '').trim();
+  const section = String(d.section || '').trim();
+  const clienteFilter = String(d.cliente || '').trim();
+  const warnings = [];
 
   if (!folderId && d.projectDriveUrl && !d.ignoreProjectFolder) {
     const m = String(d.projectDriveUrl).match(/folders\\/([a-zA-Z0-9_-]+)/);
     if (m && m[1]) folderId = m[1];
   }
 
-  let folderName = 'Mi Drive';
-  let folders = [];
-  let files = [];
+  const folders = [];
+  const files = [];
 
   if (query) {
-    const safeQ = query.replace(/'/g, "\\\\'");
-    const fIter = DriveApp.searchFiles("trashed = false and title contains '" + safeQ + "'");
-    while (fIter.hasNext() && files.length < limit) {
-      const f = fIter.next();
-      files.push({
-        id: f.getId(),
-        name: f.getName(),
-        mimeType: f.getMimeType(),
-        url: f.getUrl(),
-        size: f.getSize(),
-        updatedAt: Utilities.formatDate(f.getLastUpdated(), Session.getScriptTimeZone(), 'yyyy-MM-dd')
-      });
+    try {
+      const safeQ = query.replace(/'/g, "\\\\'");
+      const fIter = DriveApp.searchFiles("trashed = false and title contains '" + safeQ + "'");
+      while (fIter.hasNext() && files.length < limit) {
+        const f = fIter.next();
+        files.push({
+          id: f.getId(),
+          name: f.getName(),
+          mimeType: f.getMimeType(),
+          url: f.getUrl(),
+          size: f.getSize(),
+          updatedAt: Utilities.formatDate(f.getLastUpdated(), getSpreadsheetTimeZone_(), 'yyyy-MM-dd'),
+          canEdit: true,
+          accessRole: 'Google Drive'
+        });
+      }
+    } catch (err) {
+      throw translateDriveError_(err, 'buscar archivos en Google Drive');
     }
-    return { status: 'ok', folderId: '', folderName: 'Resultados: ' + query, folders: folders, files: files };
+    return {
+      status: 'ok',
+      folderId: DRIVE_ROOT_FOLDER_ID,
+      rootFolderId: DRIVE_ROOT_FOLDER_ID,
+      folderName: 'Resultados: ' + query,
+      folderUrl: 'https://drive.google.com/drive/folders/' + DRIVE_ROOT_FOLDER_ID,
+      folders: folders,
+      files: files,
+      warnings: warnings
+    };
   }
 
-  const targetFolder = folderId ? DriveApp.getFolderById(folderId) : DriveApp.getRootFolder();
-  folderName = folderId ? targetFolder.getName() : 'Mi Drive';
-
-  const subFolders = targetFolder.getFolders();
-  while (subFolders.hasNext() && folders.length < limit) {
-    const sf = subFolders.next();
-    folders.push({ id: sf.getId(), name: sf.getName() });
+  let targetFolder = null;
+  try {
+    targetFolder = folderId ? DriveApp.getFolderById(folderId) : getDriveRootFolder_();
+    if (!folderId && section) {
+      const secFolder = findDriveSubfolderByName_(targetFolder, section);
+      if (!secFolder) {
+        return {
+          status: 'ok',
+          folderId: '',
+          rootFolderId: DRIVE_ROOT_FOLDER_ID,
+          folderName: section,
+          folderUrl: targetFolder.getUrl(),
+          folders: [],
+          files: [],
+          warnings: ['La carpeta "' + section + '" aún no existe en la raíz de Google Drive.']
+        };
+      }
+      targetFolder = secFolder;
+      if (clienteFilter && normalizeDriveName_(section) === 'clientes') {
+        const cliFolder = findDriveSubfolderByName_(secFolder, clienteFilter);
+        if (!cliFolder) {
+          return {
+            status: 'ok',
+            folderId: '',
+            rootFolderId: DRIVE_ROOT_FOLDER_ID,
+            folderName: clienteFilter,
+            folderUrl: secFolder.getUrl(),
+            folders: [],
+            files: [],
+            warnings: ['Aún no existe la subcarpeta "' + clienteFilter + '" dentro de Clientes en Drive.']
+          };
+        }
+        targetFolder = cliFolder;
+      }
+    }
+  } catch (err) {
+    throw translateDriveError_(err, 'abrir la carpeta de Google Drive');
   }
 
-  const fileIter = targetFolder.getFiles();
-  while (fileIter.hasNext() && files.length < limit) {
-    const f = fileIter.next();
-    files.push({
-      id: f.getId(),
-      name: f.getName(),
-      mimeType: f.getMimeType(),
-      url: f.getUrl(),
-      size: f.getSize(),
-      updatedAt: Utilities.formatDate(f.getLastUpdated(), Session.getScriptTimeZone(), 'yyyy-MM-dd')
-    });
+  const folderName = targetFolder.getName() || 'Repositorio Outside Co.';
+  const folderUrl = targetFolder.getUrl();
+
+  try {
+    const subFolders = targetFolder.getFolders();
+    while (subFolders.hasNext() && folders.length < limit) {
+      const sf = subFolders.next();
+      try {
+        folders.push({ id: sf.getId(), name: sf.getName(), url: sf.getUrl() });
+      } catch (sfErr) {
+        warnings.push('Subcarpeta omitida por permisos de Google Drive.');
+      }
+    }
+  } catch (err) {
+    warnings.push(translateDriveError_(err, 'listar subcarpetas en "' + folderName + '"').message);
+  }
+
+  try {
+    const fileIter = targetFolder.getFiles();
+    while (fileIter.hasNext() && files.length < limit) {
+      const f = fileIter.next();
+      try {
+        if (f.isTrashed && f.isTrashed()) continue;
+        files.push({
+          id: f.getId(),
+          name: f.getName(),
+          mimeType: f.getMimeType(),
+          url: f.getUrl(),
+          size: f.getSize(),
+          updatedAt: Utilities.formatDate(f.getLastUpdated(), getSpreadsheetTimeZone_(), 'yyyy-MM-dd'),
+          canEdit: true,
+          accessRole: 'Google Drive'
+        });
+      } catch (fErr) {
+        warnings.push('Archivo omitido en "' + folderName + '" por permisos de Google Drive.');
+      }
+    }
+  } catch (err) {
+    warnings.push(translateDriveError_(err, 'listar archivos en "' + folderName + '"').message);
   }
 
   return {
     status: 'ok',
     folderId: targetFolder.getId(),
+    rootFolderId: DRIVE_ROOT_FOLDER_ID,
     folderName: folderName,
+    folderUrl: folderUrl,
     folders: folders,
-    files: files
+    files: files,
+    warnings: warnings
   };
 }
 

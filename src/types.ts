@@ -98,6 +98,9 @@ export interface Entregable {
   localPreviewUrl?: string;
   responsable: string;
   notas: string;
+  mimeType?: string;
+  driveFileId?: string;
+  folderPath?: string;
 }
 
 export interface Hito {
@@ -213,6 +216,8 @@ export interface GlobalFilters {
 export interface DriveItemFolder {
   id: string;
   name: string;
+  url?: string;
+  itemCount?: number;
 }
 
 export interface DriveItemFile {
@@ -222,6 +227,17 @@ export interface DriveItemFile {
   url: string;
   size: number;
   updatedAt: string;
+  previewUrl?: string;
+  canEdit?: boolean;
+  accessRole?: string;
+  folderPath?: string;
+}
+
+export interface DriveSyncResult {
+  addedCount: number;
+  existingCount: number;
+  foldersScanned: number;
+  warnings: string[];
 }
 
 export interface ToastItem {

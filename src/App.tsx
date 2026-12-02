@@ -36,6 +36,7 @@ import {
   normalizeLivePayload,
   sanitizeHttpsUrl,
   STORAGE_KEYS,
+  syncDriveEntregables,
   toDrivePreviewUrl,
 } from './services/api';
 import { LayoutShell } from './components/LayoutShell';
@@ -859,6 +860,47 @@ export default function App() {
     );
   };
 
+  const handleSyncDriveEntregables = useCallback(
+    async (clienteFilter?: string) => {
+      if (!scriptUrl || !authToken) {
+        pushToast(
+          'Modo Demo: carpetas Clientes, Legal y Biblioteca de Conocimiento activas. Conecta Apps Script v2.3 para rescatar archivos reales de Google Drive.',
+          'info'
+        );
+        return;
+      }
+      setIsSyncing(true);
+      try {
+        const res = await syncDriveEntregables(scriptUrl, authToken, { cliente: clienteFilter });
+        setData(res.data);
+        persistCache(res.data);
+        pushToast(res.message, res.syncSummary.addedCount > 0 ? 'success' : 'info');
+        if (res.syncSummary.warnings.length > 0) {
+          pushToast(res.syncSummary.warnings[0], 'warning');
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Error al sincronizar Google Drive.';
+        if (msg.toLowerCase().includes('no soportada')) {
+          pushToast(
+            'Actualiza tu código de Apps Script (v2.3) desde Configuración para habilitar el rescate automático desde Drive/Clientes.',
+            'warning'
+          );
+        } else if (msg.toLowerCase().includes('autorizado') || msg.toLowerCase().includes('token')) {
+          setAuthToken('');
+          setAuthUser(null);
+          persistAuth('', null, true);
+          setLoginModalOpen(true);
+          pushToast('Tu sesión expiró. Inicia sesión nuevamente.', 'warning');
+        } else {
+          pushToast(msg, 'error');
+        }
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [scriptUrl, authToken, persistAuth, persistCache, pushToast]
+  );
+
   const handleCreateHito = async (payload: Omit<Hito, 'id'>) => {
     const nextId = generateNextId(data.calendario, 'HIT');
     const newHito: Hito = {
@@ -1178,11 +1220,13 @@ export default function App() {
             filters={filters}
             scriptUrl={scriptUrl}
             authToken={authToken}
+            isSyncing={isSyncing}
             externalViewerDoc={externalViewerDoc}
             onClearExternalViewer={() => setExternalViewerDoc(null)}
             onCreateEntregable={handleCreateEntregable}
             onUpdateEntregable={handleUpdateEntregable}
             onDeleteEntregable={handleDeleteEntregable}
+            onSyncDriveEntregables={handleSyncDriveEntregables}
           />
         )}
 
