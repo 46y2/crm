@@ -28,9 +28,11 @@ import {
   ArrowsAngleExpand as Maximize2,
   ArrowsAngleContract as Minimize2,
   XLg as X,
+  ArrowLeftRight,
 } from 'react-bootstrap-icons';
 import { AppData, Comunicacion, GlobalFilters, Hito, Proyecto } from '../../types';
 import {
+  extractProjectKey,
   formatCLP,
   formatDateDisplay,
   formatShortCLP,
@@ -328,7 +330,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   } | null>(null);
 
   const [detailActivity, setDetailActivity] = useState<Comunicacion | null>(null);
-  const [expandedPanel, setExpandedPanel] = useState<'followup' | 'activity' | 'engagement' | null>(null);
+  const [expandedPanel, setExpandedPanel] = useState<'followup' | 'activity' | 'engagement' | 'pipeline' | null>(null);
+  const [pipelineFlipped, setPipelineFlipped] = useState(false);
+  const [pipelineStageFilter, setPipelineStageFilter] = useState<'all' | 'lead' | 'open_deal' | 'won'>('all');
   const expandBackdropDownRef = React.useRef(false);
 
   useEffect(() => {
@@ -498,6 +502,85 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       topB3Win: toPctTop((y2HotTop + y2ColdBot) / 2),
     };
   }, [filteredProyectos]);
+
+  const pipelineRows = useMemo(() => {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+    return filteredProyectos
+      .map((p) => {
+        const bucket = getPipelineBucket(p);
+        const stageLabel =
+          bucket === 'lead'
+            ? 'Leads Calificados'
+            : bucket === 'open_deal'
+            ? 'Propuesta'
+            : 'Cierre';
+        const stageOrder = bucket === 'lead' ? 1 : bucket === 'open_deal' ? 2 : 3;
+        const temp = getTemperature(p);
+        const tempLabel = temp === 'hot' ? 'Hot' : temp === 'warm' ? 'Warm' : 'Exploración';
+
+        const pIdLow = p.id.trim().toLowerCase();
+        const pIniLow = p.iniciativa.trim().toLowerCase();
+        const pCliLow = p.cliente.trim().toLowerCase();
+
+        const directComs = data.comunicaciones.filter((c) => {
+          const comProjKey = extractProjectKey(c.proyecto).toLowerCase();
+          const comProjLow = String(c.proyecto || '').trim().toLowerCase();
+          return (
+            (pIdLow && (comProjKey === pIdLow || comProjLow.includes(pIdLow))) ||
+            (pIniLow.length > 2 && comProjLow.includes(pIniLow))
+          );
+        });
+
+        const matchingComs =
+          directComs.length > 0
+            ? directComs
+            : data.comunicaciones.filter(
+                (c) => c.cliente.trim().toLowerCase() === pCliLow && !String(c.proyecto || '').trim()
+              );
+
+        let daysSinceCom: number | null = null;
+        let lastComDate = '';
+        if (matchingComs.length > 0) {
+          let bestDays = Infinity;
+          let bestDate = '';
+          matchingComs.forEach((c) => {
+            const d = parseLocalDate(c.fecha);
+            if (!d) return;
+            const diff = Math.max(0, Math.round((today.getTime() - d.getTime()) / 86400000));
+            if (diff < bestDays) {
+              bestDays = diff;
+              bestDate = c.fecha;
+            }
+          });
+          if (Number.isFinite(bestDays)) {
+            daysSinceCom = bestDays;
+            lastComDate = bestDate;
+          }
+        }
+
+        return {
+          proyecto: p,
+          bucket,
+          stageLabel,
+          stageOrder,
+          temp,
+          tempLabel,
+          daysSinceCom,
+          lastComDate,
+        };
+      })
+      .sort((a, b) => a.stageOrder - b.stageOrder || b.proyecto.honorarios - a.proyecto.honorarios);
+  }, [filteredProyectos, data.comunicaciones]);
+
+  const visiblePipelineRows = useMemo(
+    () =>
+      pipelineStageFilter === 'all'
+        ? pipelineRows
+        : pipelineRows.filter((row) => row.bucket === pipelineStageFilter),
+    [pipelineRows, pipelineStageFilter]
+  );
 
   // 2. Follow Ups from Hitos + Comunicaciones Próxima Acción (upcoming only)
   const followUpItems = useMemo(() => {
@@ -900,134 +983,359 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </SemanticCard>
           </div>
 
-          {/* Pipeline Visual Orgánico (homologado con tema claro/oscuro SaaS) */}
-          <SemanticCard accent="indigo" className="p-4 sm:p-5 flex-1 flex flex-col relative overflow-hidden">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
-                    Pipeline Comercial &amp; Conversión
-                  </h2>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-well)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA]">
-                    Flujo Activo
-                  </span>
-                </div>
-                <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
-                  Conversión de valor ($) desde Leads hasta Cierre Ganado
-                </p>
+          {/* Pipeline Comercial Flip Card (Front: Sankey | Back: Listado Proyectos) */}
+          <div className="flex-1 flex flex-col" style={{ perspective: '1400px' }}>
+            <div
+              className="relative flex-1 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              style={{
+                transformStyle: 'preserve-3d',
+                transform: pipelineFlipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
+              }}
+            >
+              {/* FRONT FACE: SANKEY FLOW */}
+              <div
+                aria-hidden={pipelineFlipped}
+                className={`relative h-full flex flex-col ${
+                  pipelineFlipped ? 'pointer-events-none' : 'pointer-events-auto'
+                }`}
+                style={{ backfaceVisibility: 'hidden' }}
+              >
+                <SemanticCard accent="indigo" className="p-4 sm:p-5 flex-1 flex flex-col relative overflow-hidden">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
+                          Pipeline Comercial &amp; Conversión
+                        </h2>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-well)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA]">
+                          Flujo Activo
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
+                        Conversión de valor ($) desde Leads hasta Cierre Ganado
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 text-[10px] sm:text-xs shrink-0">
+                      <div className="flex items-center gap-2.5 mr-1">
+                        <span className="inline-flex items-center gap-1 text-[var(--ink-secondary)]">
+                          <span className="w-2 h-2 rounded-full bg-[#4f46e5]" /> Hot
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[var(--ink-secondary)]">
+                          <span className="w-2 h-2 rounded-full bg-[#7e6bc4]" /> Warm
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[var(--ink-secondary)]">
+                          <span className="w-2 h-2 rounded-full bg-slate-500" /> Exploración
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPipelineFlipped(true)}
+                        title="Voltear tarjeta para ver listado de proyectos"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-bold text-[var(--ink-primary)] transition cursor-pointer whitespace-nowrap"
+                      >
+                        <ArrowLeftRight className="w-3 h-3 text-indigo-600 dark:text-[#BFB2EA]" />
+                        <span>Listado</span>
+                      </button>
+                      <IconActionBtn
+                        icon={Maximize2}
+                        title="Expandir al 50% de pantalla"
+                        onClick={() => setExpandedPanel('pipeline')}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 sm:gap-3 mt-4 mb-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPipelineStageFilter('lead');
+                        setPipelineFlipped(true);
+                      }}
+                      title="Ver proyectos en Leads Calificados"
+                      className="text-left bg-[var(--bg-well)] hover:border-[var(--border-strong)] rounded-xl p-2.5 sm:p-3 border border-[var(--border-subtle)] min-w-0 transition cursor-pointer"
+                    >
+                      <div className="text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] truncate">
+                        1. Leads Calificados
+                      </div>
+                      <div className="text-sm sm:text-lg font-extrabold text-[var(--ink-primary)] mt-0.5 truncate tabular-nums">
+                        {formatShortCLP(pipelineMetrics.stage1Total)}
+                      </div>
+                      <div className="text-[9px] sm:text-[11px] text-indigo-600 dark:text-[#BFB2EA] font-semibold mt-0.5 truncate">
+                        {pipelineMetrics.leads.length} lead{pipelineMetrics.leads.length === 1 ? '' : 's'} · {filteredProyectos.length} total
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPipelineStageFilter('open_deal');
+                        setPipelineFlipped(true);
+                      }}
+                      title="Ver proyectos en Propuesta"
+                      className="text-left bg-[var(--bg-well)] hover:border-[var(--border-strong)] rounded-xl p-2.5 sm:p-3 border border-[var(--border-subtle)] min-w-0 transition cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] truncate">
+                          2. Propuesta
+                        </span>
+                        <span className="text-[9px] sm:text-[10px] font-bold text-indigo-600 dark:text-[#BFB2EA] bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-1.5 py-0.5 rounded tabular-nums">
+                          {pipelineMetrics.conv1to2}%
+                        </span>
+                      </div>
+                      <div className="text-sm sm:text-lg font-extrabold text-[var(--ink-primary)] mt-0.5 truncate tabular-nums">
+                        {formatShortCLP(pipelineMetrics.stage2Total)}
+                      </div>
+                      <div className="text-[9px] sm:text-[11px] text-[var(--ink-secondary)] font-medium mt-0.5 truncate">
+                        {pipelineMetrics.openDeals.length} en negociación/ejec.
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPipelineStageFilter('won');
+                        setPipelineFlipped(true);
+                      }}
+                      title="Ver proyectos en Cierre"
+                      className="text-left bg-[var(--bg-well)] hover:border-[var(--border-strong)] rounded-xl p-2.5 sm:p-3 border border-[var(--border-subtle)] min-w-0 transition cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] truncate">
+                          3. Cierre
+                        </span>
+                        <span className="text-[9px] sm:text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-1.5 py-0.5 rounded tabular-nums">
+                          {pipelineMetrics.conv2to3}%
+                        </span>
+                      </div>
+                      <div className="text-sm sm:text-lg font-extrabold text-indigo-600 dark:text-[#BFB2EA] mt-0.5 truncate tabular-nums">
+                        {formatShortCLP(pipelineMetrics.stage3Total)}
+                      </div>
+                      <div className="text-[9px] sm:text-[11px] text-[var(--ink-secondary)] font-medium mt-0.5 truncate">
+                        {pipelineMetrics.wonDeals.length} ganado{pipelineMetrics.wonDeals.length === 1 ? '' : 's'}
+                      </div>
+                    </button>
+                  </div>
+
+                  <div className="relative w-full h-[180px] sm:h-[215px] mt-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] overflow-hidden select-none">
+                    <svg viewBox="0 0 800 220" preserveAspectRatio="none" className="w-full h-full block">
+                      <line x1="270" y1="6" x2="270" y2="214" stroke="currentColor" className="text-[var(--border-strong)]" strokeDasharray="4 4" strokeWidth="1" />
+                      <line x1="540" y1="6" x2="540" y2="214" stroke="currentColor" className="text-[var(--border-strong)]" strokeDasharray="4 4" strokeWidth="1" />
+                      <path className="ribbon-path" fill="#64748b" fillOpacity="0.38" d={pipelineMetrics.pathCold} />
+                      <path className="ribbon-path" fill="#7e6bc4" fillOpacity="0.68" d={pipelineMetrics.pathWarm} />
+                      <path className="ribbon-path" fill="#4f46e5" fillOpacity="0.88" d={pipelineMetrics.pathHot} />
+                    </svg>
+
+                    <div className="absolute inset-0 pointer-events-none">
+                      <div
+                        style={{ top: pipelineMetrics.topB1Hot, transform: 'translateY(-50%)' }}
+                        className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-indigo-600 dark:text-[#BFB2EA] text-[9px] sm:text-[10px] font-bold border border-[var(--border-strong)] shadow-xs whitespace-nowrap tabular-nums"
+                      >
+                        {pipelineMetrics.pctHot}% · {formatShortCLP(pipelineMetrics.hotVal)}
+                      </div>
+                      <div
+                        style={{ top: pipelineMetrics.topB1Warm, transform: 'translateY(-50%)' }}
+                        className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-[var(--ink-primary)] text-[9px] sm:text-[10px] font-bold border border-[var(--border-subtle)] shadow-xs whitespace-nowrap tabular-nums"
+                      >
+                        {pipelineMetrics.pctWarm}% · {formatShortCLP(pipelineMetrics.warmVal)}
+                      </div>
+                      <div
+                        style={{ top: pipelineMetrics.topB1Cold, transform: 'translateY(-50%)' }}
+                        className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-[var(--ink-secondary)] text-[9px] sm:text-[10px] font-bold border border-[var(--border-subtle)] shadow-xs whitespace-nowrap tabular-nums"
+                      >
+                        {pipelineMetrics.pctCold}% · {formatShortCLP(pipelineMetrics.coldVal)}
+                      </div>
+
+                      <div
+                        style={{ top: pipelineMetrics.topB2Hot, transform: 'translateY(-50%)' }}
+                        className="absolute left-[36%] px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-indigo-600 dark:text-[#BFB2EA] text-[9px] sm:text-[10px] font-bold border border-[var(--border-strong)] shadow-xs whitespace-nowrap tabular-nums"
+                      >
+                        {pipelineMetrics.s2HotPct}% Hot
+                      </div>
+                      <div
+                        style={{ top: pipelineMetrics.topB2Warm, transform: 'translateY(-50%)' }}
+                        className="absolute left-[36%] px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-[var(--ink-primary)] text-[9px] sm:text-[10px] font-bold border border-[var(--border-subtle)] shadow-xs whitespace-nowrap tabular-nums"
+                      >
+                        {pipelineMetrics.s2WarmPct}% Warm
+                      </div>
+
+                      <div
+                        style={{ top: pipelineMetrics.topB3Win, transform: 'translateY(-50%)' }}
+                        className="absolute right-2 sm:right-3 px-2.5 py-0.5 sm:py-1 rounded-full bg-indigo-600 text-white text-[9px] sm:text-[10px] font-extrabold shadow-sm whitespace-nowrap tabular-nums"
+                      >
+                        {formatShortCLP(pipelineMetrics.stage3Total)}
+                      </div>
+                    </div>
+                  </div>
+                </SemanticCard>
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-[10px] sm:text-xs">
-                <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
-                  <span className="w-2 h-2 rounded-full bg-[#4f46e5]" /> Hot
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
-                  <span className="w-2 h-2 rounded-full bg-[#7e6bc4]" /> Warm
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
-                  <span className="w-2 h-2 rounded-full bg-slate-500" /> Exploración
-                </span>
+
+              {/* BACK FACE: LISTADO DE PROYECTOS DEL PIPELINE */}
+              <div
+                aria-hidden={!pipelineFlipped}
+                className={`absolute inset-0 flex flex-col ${
+                  pipelineFlipped ? 'pointer-events-auto' : 'pointer-events-none'
+                }`}
+                style={{ backfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}
+              >
+                <SemanticCard accent="indigo" className="p-4 sm:p-5 h-full flex flex-col overflow-hidden">
+                  {/* Header */}
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 shrink-0">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
+                          Listado de Pipeline
+                        </h2>
+                        <span className="text-[10px] font-bold text-indigo-600 dark:text-[#BFB2EA] tabular-nums">
+                          {visiblePipelineRows.length} proy.
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
+                        Etapa · Cliente · Proyecto · Monto · Días últ. comunicación · Clasificación
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setPipelineFlipped(false)}
+                        title="Volver al gráfico de flujo"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-bold text-[var(--ink-primary)] transition cursor-pointer whitespace-nowrap"
+                      >
+                        <ArrowLeftRight className="w-3 h-3 text-indigo-600 dark:text-[#BFB2EA]" />
+                        <span>Gráfico</span>
+                      </button>
+                      <IconActionBtn
+                        icon={Maximize2}
+                        title="Expandir al 50% de pantalla"
+                        onClick={() => setExpandedPanel('pipeline')}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Stage Filter Switcher */}
+                  <div className="mt-3 mb-2.5 flex items-center gap-1 bg-[var(--bg-well)] p-1 rounded-xl border border-[var(--border-subtle)] overflow-x-auto shrink-0">
+                    {(
+                      [
+                        ['all', 'Todos', pipelineRows.length],
+                        ['lead', 'Leads Calificados', pipelineMetrics.leads.length],
+                        ['open_deal', 'Propuesta', pipelineMetrics.openDeals.length],
+                        ['won', 'Cierre', pipelineMetrics.wonDeals.length],
+                      ] as const
+                    ).map(([key, label, count]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setPipelineStageFilter(key)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                          pipelineStageFilter === key
+                            ? 'bg-indigo-600 text-white shadow-xs'
+                            : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        {label} ({count})
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Scrollable Table */}
+                  <div className="flex-1 min-h-0 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] overflow-hidden flex flex-col">
+                    <div className="flex-1 overflow-auto custom-scrollbar">
+                      <table className="w-full text-left border-collapse min-w-[540px]">
+                        <thead className="sticky top-0 z-10 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                          <tr>
+                            <th className="py-2 px-2.5">Pipeline</th>
+                            <th className="py-2 px-2">Cliente</th>
+                            <th className="py-2 px-2">Proyecto</th>
+                            <th className="py-2 px-2 text-right">Monto</th>
+                            <th className="py-2 px-2 text-right">Últ. Com.</th>
+                            <th className="py-2 px-2.5 text-right">Clasif.</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--border-subtle)] text-[11px]">
+                          {visiblePipelineRows.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="py-8 text-center text-[var(--ink-muted)]">
+                                No hay proyectos en esta etapa para el filtro activo.
+                              </td>
+                            </tr>
+                          ) : (
+                            visiblePipelineRows.map((row) => {
+                              const daysAlert = row.daysSinceCom !== null && row.daysSinceCom > 6;
+                              const tempColor =
+                                row.temp === 'hot'
+                                  ? 'text-indigo-600 dark:text-[#BFB2EA]'
+                                  : row.temp === 'warm'
+                                  ? 'text-violet-600 dark:text-violet-300'
+                                  : 'text-[var(--ink-secondary)]';
+                              const dotBg =
+                                row.temp === 'hot'
+                                  ? 'bg-[#4f46e5]'
+                                  : row.temp === 'warm'
+                                  ? 'bg-[#7e6bc4]'
+                                  : 'bg-slate-500';
+                              const stageColor =
+                                row.bucket === 'won'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : row.bucket === 'open_deal'
+                                  ? 'text-indigo-600 dark:text-[#BFB2EA]'
+                                  : 'text-sky-600 dark:text-sky-400';
+
+                              return (
+                                <tr
+                                  key={row.proyecto.id}
+                                  onClick={() => onEditProyecto(row.proyecto.id)}
+                                  className="hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+                                  title="Clic para abrir/editar proyecto"
+                                >
+                                  <td className={`py-2 px-2.5 font-bold whitespace-nowrap ${stageColor}`}>
+                                    {row.stageLabel}
+                                  </td>
+                                  <td className="py-2 px-2 font-semibold text-[var(--ink-primary)] max-w-[110px] truncate">
+                                    {row.proyecto.cliente}
+                                  </td>
+                                  <td className="py-2 px-2 text-[var(--ink-secondary)] max-w-[155px] truncate">
+                                    {row.proyecto.iniciativa}
+                                  </td>
+                                  <td className="py-2 px-2 text-right font-bold text-[var(--ink-primary)] whitespace-nowrap tabular-nums">
+                                    {formatShortCLP(row.proyecto.honorarios)}
+                                  </td>
+                                  <td
+                                    className={`py-2 px-2 text-right whitespace-nowrap tabular-nums ${
+                                      daysAlert
+                                        ? 'font-extrabold text-amber-600 dark:text-amber-400'
+                                        : 'font-semibold text-[var(--ink-secondary)]'
+                                    }`}
+                                    title={row.lastComDate ? `Última com: ${formatDateDisplay(row.lastComDate)}` : 'Sin comunicaciones'}
+                                  >
+                                    {row.daysSinceCom !== null ? `${row.daysSinceCom}d` : '—'}
+                                  </td>
+                                  <td className="py-2 px-2.5 text-right whitespace-nowrap">
+                                    <span className={`inline-flex items-center gap-1.5 font-bold ${tempColor}`}>
+                                      <span className={`w-1.5 h-1.5 rounded-full ${dotBg}`} />
+                                      <span>{row.tempLabel}</span>
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Back Footer */}
+                  <div className="mt-2.5 pt-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] shrink-0">
+                    <span className="text-[var(--ink-secondary)]">
+                      Toca una fila para editar proyecto
+                    </span>
+                    <span className="font-extrabold text-[var(--ink-primary)] tabular-nums">
+                      {formatCLP(visiblePipelineRows.reduce((acc, r) => acc + r.proyecto.honorarios, 0))}
+                    </span>
+                  </div>
+                </SemanticCard>
               </div>
             </div>
-
-            <div className="grid grid-cols-3 gap-2 sm:gap-3 mt-4 mb-3">
-              <div className="bg-[var(--bg-well)] rounded-xl p-2.5 sm:p-3 border border-[var(--border-subtle)] min-w-0">
-                <div className="text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] truncate">
-                  1. Leads Calificados
-                </div>
-                <div className="text-sm sm:text-lg font-extrabold text-[var(--ink-primary)] mt-0.5 truncate tabular-nums">
-                  {formatShortCLP(pipelineMetrics.stage1Total)}
-                </div>
-                <div className="text-[9px] sm:text-[11px] text-indigo-600 dark:text-[#BFB2EA] font-semibold mt-0.5 truncate">
-                  {filteredProyectos.length} oport.
-                </div>
-              </div>
-
-              <div className="bg-[var(--bg-well)] rounded-xl p-2.5 sm:p-3 border border-[var(--border-subtle)] min-w-0">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] truncate">
-                    2. Propuesta
-                  </span>
-                  <span className="text-[9px] sm:text-[10px] font-bold text-indigo-600 dark:text-[#BFB2EA] bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-1.5 py-0.5 rounded tabular-nums">
-                    {pipelineMetrics.conv1to2}%
-                  </span>
-                </div>
-                <div className="text-sm sm:text-lg font-extrabold text-[var(--ink-primary)] mt-0.5 truncate tabular-nums">
-                  {formatShortCLP(pipelineMetrics.stage2Total)}
-                </div>
-                <div className="text-[9px] sm:text-[11px] text-[var(--ink-secondary)] font-medium mt-0.5 truncate">
-                  Negociación &amp; Ejecución
-                </div>
-              </div>
-
-              <div className="bg-[var(--bg-well)] rounded-xl p-2.5 sm:p-3 border border-[var(--border-subtle)] min-w-0">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] truncate">
-                    3. Cierre
-                  </span>
-                  <span className="text-[9px] sm:text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-1.5 py-0.5 rounded tabular-nums">
-                    {pipelineMetrics.conv2to3}%
-                  </span>
-                </div>
-                <div className="text-sm sm:text-lg font-extrabold text-indigo-600 dark:text-[#BFB2EA] mt-0.5 truncate tabular-nums">
-                  {formatShortCLP(pipelineMetrics.stage3Total)}
-                </div>
-                <div className="text-[9px] sm:text-[11px] text-[var(--ink-secondary)] font-medium mt-0.5 truncate">
-                  Ganado
-                </div>
-              </div>
-            </div>
-
-            <div className="relative w-full h-[180px] sm:h-[215px] mt-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] overflow-hidden select-none">
-              <svg viewBox="0 0 800 220" preserveAspectRatio="none" className="w-full h-full block">
-                <line x1="270" y1="6" x2="270" y2="214" stroke="currentColor" className="text-[var(--border-strong)]" strokeDasharray="4 4" strokeWidth="1" />
-                <line x1="540" y1="6" x2="540" y2="214" stroke="currentColor" className="text-[var(--border-strong)]" strokeDasharray="4 4" strokeWidth="1" />
-                <path className="ribbon-path" fill="#64748b" fillOpacity="0.38" d={pipelineMetrics.pathCold} />
-                <path className="ribbon-path" fill="#7e6bc4" fillOpacity="0.68" d={pipelineMetrics.pathWarm} />
-                <path className="ribbon-path" fill="#4f46e5" fillOpacity="0.88" d={pipelineMetrics.pathHot} />
-              </svg>
-
-              <div className="absolute inset-0 pointer-events-none">
-                <div
-                  style={{ top: pipelineMetrics.topB1Hot, transform: 'translateY(-50%)' }}
-                  className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-indigo-600 dark:text-[#BFB2EA] text-[9px] sm:text-[10px] font-bold border border-[var(--border-strong)] shadow-xs whitespace-nowrap tabular-nums"
-                >
-                  {pipelineMetrics.pctHot}% · {formatShortCLP(pipelineMetrics.hotVal)}
-                </div>
-                <div
-                  style={{ top: pipelineMetrics.topB1Warm, transform: 'translateY(-50%)' }}
-                  className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-[var(--ink-primary)] text-[9px] sm:text-[10px] font-bold border border-[var(--border-subtle)] shadow-xs whitespace-nowrap tabular-nums"
-                >
-                  {pipelineMetrics.pctWarm}% · {formatShortCLP(pipelineMetrics.warmVal)}
-                </div>
-                <div
-                  style={{ top: pipelineMetrics.topB1Cold, transform: 'translateY(-50%)' }}
-                  className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-[var(--ink-secondary)] text-[9px] sm:text-[10px] font-bold border border-[var(--border-subtle)] shadow-xs whitespace-nowrap tabular-nums"
-                >
-                  {pipelineMetrics.pctCold}% · {formatShortCLP(pipelineMetrics.coldVal)}
-                </div>
-
-                <div
-                  style={{ top: pipelineMetrics.topB2Hot, transform: 'translateY(-50%)' }}
-                  className="absolute left-[36%] px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-indigo-600 dark:text-[#BFB2EA] text-[9px] sm:text-[10px] font-bold border border-[var(--border-strong)] shadow-xs whitespace-nowrap tabular-nums"
-                >
-                  {pipelineMetrics.s2HotPct}% Hot
-                </div>
-                <div
-                  style={{ top: pipelineMetrics.topB2Warm, transform: 'translateY(-50%)' }}
-                  className="absolute left-[36%] px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-[var(--ink-primary)] text-[9px] sm:text-[10px] font-bold border border-[var(--border-subtle)] shadow-xs whitespace-nowrap tabular-nums"
-                >
-                  {pipelineMetrics.s2WarmPct}% Warm
-                </div>
-
-                <div
-                  style={{ top: pipelineMetrics.topB3Win, transform: 'translateY(-50%)' }}
-                  className="absolute right-2 sm:right-3 px-2.5 py-0.5 sm:py-1 rounded-full bg-indigo-600 text-white text-[9px] sm:text-[10px] font-extrabold shadow-sm whitespace-nowrap tabular-nums"
-                >
-                  {formatShortCLP(pipelineMetrics.stage3Total)}
-                </div>
-              </div>
-            </div>
-          </SemanticCard>
+          </div>
         </section>
 
         {/* RIGHT 4/12: FOLLOW UP */}
@@ -2344,7 +2652,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         )}
       </ModalShell>
-      {/* EXPANDED 50% SCREEN PANEL FOR FOLLOW UP, ACTIVITY OR ENGAGEMENT */}
+      {/* EXPANDED 50% SCREEN PANEL FOR FOLLOW UP, ACTIVITY, ENGAGEMENT OR PIPELINE */}
       {expandedPanel && (
         <div
           className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex justify-end"
@@ -2366,7 +2674,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 ? 'Follow Up Expandido'
                 : expandedPanel === 'activity'
                 ? 'Activity Expandido'
-                : 'Engagement Expandido'
+                : expandedPanel === 'engagement'
+                ? 'Engagement Expandido'
+                : 'Pipeline Comercial Expandido'
             }
             className="w-full md:w-[50vw] h-full bg-[var(--bg-surface)] border-l border-[var(--border-strong)] p-5 sm:p-6 flex flex-col justify-between shadow-2xl overflow-hidden"
           >
@@ -2378,14 +2688,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     ? `Agenda Comercial · ${followUpItems.length} seguimientos`
                     : expandedPanel === 'activity'
                     ? `Bitácora Reciente · ${activityStats.items.length} registros`
-                    : `Interacción Multicanal · ${engagementStats.total} comunicaciones`}
+                    : expandedPanel === 'engagement'
+                    ? `Interacción Multicanal · ${engagementStats.total} comunicaciones`
+                    : `Pipeline Comercial · ${filteredProyectos.length} proyectos · ${formatShortCLP(pipelineMetrics.stage1Total)}`}
                 </span>
                 <h3 className="text-base sm:text-lg font-extrabold text-[var(--ink-primary)] tracking-tight mt-0.5">
                   {expandedPanel === 'followup'
                     ? 'Follow Up'
                     : expandedPanel === 'activity'
                     ? 'Activity · Última Semana'
-                    : 'Engagement & Origen de Contactos'}
+                    : expandedPanel === 'engagement'
+                    ? 'Engagement & Origen de Contactos'
+                    : 'Pipeline Comercial & Conversión'}
                 </h3>
               </div>
 
@@ -2441,6 +2755,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </button>
                     ))}
                   </div>
+                )}
+                {expandedPanel === 'pipeline' && (
+                  <button
+                    type="button"
+                    onClick={() => setPipelineFlipped((f) => !f)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-bold text-[var(--ink-primary)] mr-1 cursor-pointer whitespace-nowrap"
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
+                    <span>{pipelineFlipped ? 'Ver Flujo' : 'Ver Listado'}</span>
+                  </button>
                 )}
                 <IconActionBtn
                   icon={Minimize2}
@@ -2767,7 +3091,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     })
                   )}
                 </div>
-              ) : (
+              ) : expandedPanel === 'engagement' ? (
                 <div className="space-y-4">
                   {/* Legend row */}
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -3111,6 +3435,262 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     })}
                   </div>
                 </div>
+              ) : (
+                <div className="space-y-4">
+                  {/* 3 Stage Summary Boxes */}
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setPipelineStageFilter((f) => (f === 'lead' ? 'all' : 'lead'))}
+                      className={`text-left rounded-xl p-3 border transition cursor-pointer ${
+                        pipelineStageFilter === 'lead'
+                          ? 'bg-indigo-600/10 border-indigo-500'
+                          : 'bg-[var(--bg-well)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                        1. Leads Calificados
+                      </div>
+                      <div className="text-base sm:text-lg font-extrabold text-[var(--ink-primary)] mt-0.5 tabular-nums">
+                        {formatShortCLP(pipelineMetrics.stage1Total)}
+                      </div>
+                      <div className="text-[11px] text-indigo-600 dark:text-[#BFB2EA] font-semibold mt-0.5">
+                        {pipelineMetrics.leads.length} lead{pipelineMetrics.leads.length === 1 ? '' : 's'}
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setPipelineStageFilter((f) => (f === 'open_deal' ? 'all' : 'open_deal'))}
+                      className={`text-left rounded-xl p-3 border transition cursor-pointer ${
+                        pipelineStageFilter === 'open_deal'
+                          ? 'bg-indigo-600/10 border-indigo-500'
+                          : 'bg-[var(--bg-well)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                          2. Propuesta
+                        </span>
+                        <span className="text-[10px] font-bold text-indigo-600 dark:text-[#BFB2EA] tabular-nums">
+                          {pipelineMetrics.conv1to2}%
+                        </span>
+                      </div>
+                      <div className="text-base sm:text-lg font-extrabold text-[var(--ink-primary)] mt-0.5 tabular-nums">
+                        {formatShortCLP(pipelineMetrics.stage2Total)}
+                      </div>
+                      <div className="text-[11px] text-[var(--ink-secondary)] font-medium mt-0.5">
+                        {pipelineMetrics.openDeals.length} activas
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setPipelineStageFilter((f) => (f === 'won' ? 'all' : 'won'))}
+                      className={`text-left rounded-xl p-3 border transition cursor-pointer ${
+                        pipelineStageFilter === 'won'
+                          ? 'bg-indigo-600/10 border-indigo-500'
+                          : 'bg-[var(--bg-well)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                          3. Cierre
+                        </span>
+                        <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                          {pipelineMetrics.conv2to3}%
+                        </span>
+                      </div>
+                      <div className="text-base sm:text-lg font-extrabold text-indigo-600 dark:text-[#BFB2EA] mt-0.5 tabular-nums">
+                        {formatShortCLP(pipelineMetrics.stage3Total)}
+                      </div>
+                      <div className="text-[11px] text-[var(--ink-secondary)] font-medium mt-0.5">
+                        {pipelineMetrics.wonDeals.length} ganado{pipelineMetrics.wonDeals.length === 1 ? '' : 's'}
+                      </div>
+                    </button>
+                  </div>
+
+                  {/* Sankey Visual */}
+                  {!pipelineFlipped && (
+                    <div className="relative w-full h-[185px] rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] overflow-hidden select-none">
+                      <svg viewBox="0 0 800 220" preserveAspectRatio="none" className="w-full h-full block">
+                        <line x1="270" y1="6" x2="270" y2="214" stroke="currentColor" className="text-[var(--border-strong)]" strokeDasharray="4 4" strokeWidth="1" />
+                        <line x1="540" y1="6" x2="540" y2="214" stroke="currentColor" className="text-[var(--border-strong)]" strokeDasharray="4 4" strokeWidth="1" />
+                        <path className="ribbon-path" fill="#64748b" fillOpacity="0.38" d={pipelineMetrics.pathCold} />
+                        <path className="ribbon-path" fill="#7e6bc4" fillOpacity="0.68" d={pipelineMetrics.pathWarm} />
+                        <path className="ribbon-path" fill="#4f46e5" fillOpacity="0.88" d={pipelineMetrics.pathHot} />
+                      </svg>
+                      <div className="absolute inset-0 pointer-events-none">
+                        <div
+                          style={{ top: pipelineMetrics.topB1Hot, transform: 'translateY(-50%)' }}
+                          className="absolute left-3 px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-indigo-600 dark:text-[#BFB2EA] text-[10px] font-bold border border-[var(--border-strong)] shadow-xs whitespace-nowrap tabular-nums"
+                        >
+                          {pipelineMetrics.pctHot}% Hot · {formatShortCLP(pipelineMetrics.hotVal)}
+                        </div>
+                        <div
+                          style={{ top: pipelineMetrics.topB1Warm, transform: 'translateY(-50%)' }}
+                          className="absolute left-3 px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-[var(--ink-primary)] text-[10px] font-bold border border-[var(--border-subtle)] shadow-xs whitespace-nowrap tabular-nums"
+                        >
+                          {pipelineMetrics.pctWarm}% Warm · {formatShortCLP(pipelineMetrics.warmVal)}
+                        </div>
+                        <div
+                          style={{ top: pipelineMetrics.topB1Cold, transform: 'translateY(-50%)' }}
+                          className="absolute left-3 px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-[var(--ink-secondary)] text-[10px] font-bold border border-[var(--border-subtle)] shadow-xs whitespace-nowrap tabular-nums"
+                        >
+                          {pipelineMetrics.pctCold}% Exploración · {formatShortCLP(pipelineMetrics.coldVal)}
+                        </div>
+                        <div
+                          style={{ top: pipelineMetrics.topB3Win, transform: 'translateY(-50%)' }}
+                          className="absolute right-3 px-2.5 py-1 rounded-full bg-indigo-600 text-white text-[10px] font-extrabold shadow-sm whitespace-nowrap tabular-nums"
+                        >
+                          {formatShortCLP(pipelineMetrics.stage3Total)}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Stage Filter Tabs */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+                      {(
+                        [
+                          ['all', 'Todos', pipelineRows.length],
+                          ['lead', 'Leads Calificados', pipelineMetrics.leads.length],
+                          ['open_deal', 'Propuesta', pipelineMetrics.openDeals.length],
+                          ['won', 'Cierre', pipelineMetrics.wonDeals.length],
+                        ] as const
+                      ).map(([key, label, count]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setPipelineStageFilter(key)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap tabular-nums ${
+                            pipelineStageFilter === key
+                              ? 'bg-indigo-600 text-white shadow-xs'
+                              : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                          }`}
+                        >
+                          {label} ({count})
+                        </button>
+                      ))}
+                    </div>
+                    <span className="text-[11px] text-[var(--ink-muted)] font-medium">
+                      {visiblePipelineRows.length} proyectos listados
+                    </span>
+                  </div>
+
+                  {/* Full Pipeline Project Table */}
+                  <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                            <th className="py-2.5 px-3">Pipeline</th>
+                            <th className="py-2.5 px-2.5">Cliente</th>
+                            <th className="py-2.5 px-2.5">Proyecto</th>
+                            <th className="py-2.5 px-2.5 text-right">Monto</th>
+                            <th className="py-2.5 px-2.5 text-right">Días últ. com.</th>
+                            <th className="py-2.5 px-2.5 text-right">Estado Temp.</th>
+                            <th className="py-2.5 px-2.5 text-right" aria-label="Editar" />
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--border-subtle)] text-xs">
+                          {visiblePipelineRows.length === 0 ? (
+                            <tr>
+                              <td colSpan={7} className="py-8 text-center text-[var(--ink-muted)]">
+                                No hay proyectos en esta etapa del Pipeline.
+                              </td>
+                            </tr>
+                          ) : (
+                            visiblePipelineRows.map((row) => {
+                              const daysAlert = row.daysSinceCom !== null && row.daysSinceCom > 6;
+                              const tempColor =
+                                row.temp === 'hot'
+                                  ? 'text-indigo-600 dark:text-[#BFB2EA]'
+                                  : row.temp === 'warm'
+                                  ? 'text-violet-600 dark:text-violet-300'
+                                  : 'text-[var(--ink-secondary)]';
+                              const dotBg =
+                                row.temp === 'hot'
+                                  ? 'bg-[#4f46e5]'
+                                  : row.temp === 'warm'
+                                  ? 'bg-[#7e6bc4]'
+                                  : 'bg-slate-500';
+                              const stageColor =
+                                row.bucket === 'won'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : row.bucket === 'open_deal'
+                                  ? 'text-indigo-600 dark:text-[#BFB2EA]'
+                                  : 'text-sky-600 dark:text-sky-400';
+
+                              return (
+                                <tr
+                                  key={`exp-pipe-${row.proyecto.id}`}
+                                  onClick={() => {
+                                    setExpandedPanel(null);
+                                    onEditProyecto(row.proyecto.id);
+                                  }}
+                                  className="hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+                                >
+                                  <td className={`py-2.5 px-3 font-bold whitespace-nowrap text-[11px] ${stageColor}`}>
+                                    {row.stageLabel}
+                                  </td>
+                                  <td className="py-2.5 px-2.5 font-semibold text-[var(--ink-primary)] whitespace-nowrap">
+                                    {row.proyecto.cliente}
+                                  </td>
+                                  <td className="py-2.5 px-2.5 min-w-[160px] max-w-[220px]">
+                                    <div className="font-semibold text-[var(--ink-primary)] truncate">
+                                      {row.proyecto.iniciativa}
+                                    </div>
+                                    <div className="text-[10px] font-mono text-[var(--ink-muted)]">
+                                      {row.proyecto.id} · {row.proyecto.estado}
+                                    </div>
+                                  </td>
+                                  <td className="py-2.5 px-2.5 text-right font-bold text-[var(--ink-primary)] whitespace-nowrap tabular-nums">
+                                    {formatCLP(row.proyecto.honorarios)}
+                                  </td>
+                                  <td className="py-2.5 px-2.5 text-right whitespace-nowrap tabular-nums">
+                                    <span
+                                      className={`font-bold ${
+                                        daysAlert
+                                          ? 'text-amber-600 dark:text-amber-400'
+                                          : 'text-[var(--ink-primary)]'
+                                      }`}
+                                    >
+                                      {row.daysSinceCom !== null ? `${row.daysSinceCom}d` : 'Sin reg.'}
+                                    </span>
+                                    {row.lastComDate && (
+                                      <span className="block text-[10px] font-mono text-[var(--ink-muted)]">
+                                        {formatDateDisplay(row.lastComDate)}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                                    <span className={`inline-flex items-center gap-1.5 font-bold text-[11px] ${tempColor}`}>
+                                      <span className={`w-2 h-2 rounded-full ${dotBg}`} />
+                                      <span>{row.tempLabel}</span>
+                                    </span>
+                                  </td>
+                                  <td className="py-2.5 px-2.5 text-right">
+                                    <IconActionBtn
+                                      icon={Pencil}
+                                      title="Editar proyecto"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setExpandedPanel(null);
+                                        onEditProyecto(row.proyecto.id);
+                                      }}
+                                    />
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
               )}
             </div>
 
@@ -3129,7 +3709,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <span className="text-[11px] text-[var(--ink-secondary)]">
                   Mostrando {activityStats.items.length} interacciones recientes
                 </span>
-              ) : (
+              ) : expandedPanel === 'engagement' ? (
                 <span className="text-[11px] text-[var(--ink-secondary)]">
                   Canal líder:{' '}
                   <strong className="text-[var(--ink-primary)]">
@@ -3137,6 +3717,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </strong>
                   {' · '}Último contacto hace {engagementStats.minDays}{' '}
                   {engagementStats.minDays === 1 ? 'día' : 'días'}
+                </span>
+              ) : (
+                <span className="text-[11px] text-[var(--ink-secondary)] tabular-nums">
+                  Total filtrado:{' '}
+                  <strong className="text-[var(--ink-primary)]">
+                    {formatCLP(visiblePipelineRows.reduce((acc, r) => acc + r.proyecto.honorarios, 0))}
+                  </strong>
                 </span>
               )}
               <button
