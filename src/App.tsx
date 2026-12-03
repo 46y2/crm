@@ -39,6 +39,7 @@ import {
   sanitizeHttpsUrl,
   STORAGE_KEYS,
   syncDriveEntregables,
+  syncGmailInbox,
   toDrivePreviewUrl,
 } from './services/api';
 import { LayoutShell } from './components/LayoutShell';
@@ -712,12 +713,19 @@ export default function App() {
 
   const handleCreateComunicacion = async (payload: Omit<Comunicacion, 'id'>) => {
     const nextId = generateNextId(data.comunicaciones, 'COM');
-    const newCom: Comunicacion = { id: nextId, ...payload };
+    const newCom: Comunicacion = {
+      id: nextId,
+      estadoRevision: 'aprobado',
+      origenIngesta: 'manual',
+      ...payload,
+    };
     await runMutation(
       'createComunicacion',
       newCom,
       (prev) => ({ ...prev, comunicaciones: [newCom, ...prev.comunicaciones] }),
-      'Registro guardado en Bitácora.'
+      payload.estadoRevision === 'por_revisar'
+        ? 'Comunicación ingresada a bandeja "A revisar".'
+        : 'Registro guardado en Bitácora.'
     );
   };
 
@@ -733,6 +741,131 @@ export default function App() {
       }),
       `Registro ${id} actualizado.`
     );
+  };
+
+  const handleApproveComunicacion = async (
+    id: string,
+    updates: Partial<Comunicacion>,
+    newProspecto?: { empresa: string; contacto?: string; email?: string }
+  ) => {
+    if (newProspecto && newProspecto.empresa.trim()) {
+      const exists = data.clientes.some(
+        (c) => c.empresa.trim().toLowerCase() === newProspecto.empresa.trim().toLowerCase()
+      );
+      if (!exists) {
+        await handleCreateCliente({
+          empresa: newProspecto.empresa.trim(),
+          industria: 'Por definir',
+          tipoRelacion: 'Prospecto',
+          contacto: newProspecto.contacto || '',
+          cargo: '',
+          email: newProspecto.email || '',
+          telefono: '',
+          direccion: '',
+          etiquetaGmail: '',
+          syncContactos: 'Pendiente',
+          sponsor: authUser?.nombre || demoProfile.nombre,
+          responsable: updates.responsable || authUser?.nombre || demoProfile.nombre,
+          estadoCuenta: 'En Prospección',
+          notas: 'Prospecto creado desde bandeja "A revisar" de Comunicaciones.',
+        });
+      }
+    }
+
+    const current = data.comunicaciones.find((c) => c.id === id);
+    const merged: Partial<Comunicacion> & { id: string } = {
+      ...current,
+      ...updates,
+      id,
+      estadoRevision: 'aprobado',
+    };
+    await runMutation(
+      'updateComunicacion',
+      merged,
+      (prev) => ({
+        ...prev,
+        comunicaciones: prev.comunicaciones.map((c) =>
+          c.id === id ? { ...c, ...updates, estadoRevision: 'aprobado' } : c
+        ),
+      }),
+      `Comunicación ${id} agregada a Bitácora CRM.`
+    );
+  };
+
+  const handleDiscardComunicacion = async (id: string) => {
+    const current = data.comunicaciones.find((c) => c.id === id);
+    const merged = { ...current, id, estadoRevision: 'descartado' as const };
+    await runMutation(
+      'updateComunicacion',
+      merged,
+      (prev) => ({
+        ...prev,
+        comunicaciones: prev.comunicaciones.map((c) =>
+          c.id === id ? { ...c, estadoRevision: 'descartado' } : c
+        ),
+      }),
+      `Comunicación ${id} descartada (no volverá a reingresar).`,
+      current
+        ? () => {
+            void runMutation(
+              'updateComunicacion',
+              { ...current, id, estadoRevision: 'por_revisar' },
+              (prev) => ({
+                ...prev,
+                comunicaciones: prev.comunicaciones.map((c) =>
+                  c.id === id ? { ...c, estadoRevision: 'por_revisar' } : c
+                ),
+              }),
+              `Comunicación ${id} devuelta a "A revisar".`
+            );
+          }
+        : undefined
+    );
+  };
+
+  const handleRestoreComunicacion = async (id: string) => {
+    const current = data.comunicaciones.find((c) => c.id === id);
+    const merged = { ...current, id, estadoRevision: 'por_revisar' as const };
+    await runMutation(
+      'updateComunicacion',
+      merged,
+      (prev) => ({
+        ...prev,
+        comunicaciones: prev.comunicaciones.map((c) =>
+          c.id === id ? { ...c, estadoRevision: 'por_revisar' } : c
+        ),
+      }),
+      `Comunicación ${id} restaurada a "A revisar".`
+    );
+  };
+
+  const handleSyncGmailInbox = async () => {
+    if (!scriptUrl || !authToken) {
+      pushToast(
+        'Modo Demo: en vivo, Apps Script lee Gmail por etiqueta/dominio y envía los correos nuevos a "A revisar".',
+        'info'
+      );
+      return;
+    }
+    setIsSyncing(true);
+    try {
+      const res = await syncGmailInbox(scriptUrl, authToken, { daysBack: 14, maxThreads: 25 });
+      setData(res.data);
+      persistCache(res.data);
+      pushToast(res.message, res.addedCount > 0 ? 'success' : 'info');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo sincronizar Gmail.';
+      if (msg.toLowerCase().includes('no soportada')) {
+        pushToast(
+          'Actualiza tu código de Apps Script (v2.4) desde Configuración para activar Sync Gmail y Webhook Web.',
+          'warning'
+        );
+      } else {
+        pushToast(msg, 'error');
+      }
+    } finally {
+      setIsSyncing(false);
+    }
   };
 
   const handleDeleteComunicacion = async (id: string) => {
@@ -1259,13 +1392,21 @@ export default function App() {
           <ComunicacionesView
             data={data}
             filters={filters}
+            scriptUrl={scriptUrl}
+            isLiveConnected={isLiveConnected}
+            isSyncing={isSyncing}
             externalEditCom={externalEditCom}
             onClearExternalEdit={() => setExternalEditCom(null)}
             onCreateComunicacion={handleCreateComunicacion}
             onUpdateComunicacion={handleUpdateComunicacion}
+            onApproveComunicacion={handleApproveComunicacion}
+            onDiscardComunicacion={handleDiscardComunicacion}
+            onRestoreComunicacion={handleRestoreComunicacion}
+            onSyncGmailInbox={handleSyncGmailInbox}
             onDeleteComunicacion={handleDeleteComunicacion}
             onCreateHito={handleCreateHito}
             onSendToRoadmap={setRoadmapPreset}
+            onOpenConfig={() => setConfigModalOpen(true)}
           />
         )}
 

@@ -483,7 +483,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
             <div className="flex items-center gap-2">
               <Database className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
               <span className="font-bold text-[var(--ink-primary)]">
-                Código Apps Script v2.2 Completo (Parámetros A–L, Contactos, Tesorería, Hitos, Drive y Gmail)
+                Código Apps Script v2.4 Completo (Bandeja "A revisar", Sync Gmail, Webhook Web, Drive, Tesorería y Roadmap)
               </span>
             </div>
             <button
@@ -505,7 +505,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
             </button>
           </div>
           <p className="text-[11px] text-[var(--ink-secondary)] leading-relaxed">
-            Pega este código completo en <span className="font-mono">Extensiones &gt; Apps Script</span> de tu Google Sheet y publica una <span className="font-semibold text-[var(--ink-primary)]">Nueva implementación</span> (Aplicación Web) para activar todas las hojas y columnas automáticas (<span className="font-mono">Contactos</span>, <span className="font-mono">Tesorería</span>, <span className="font-mono">Sentido</span>, <span className="font-mono">Temperatura</span>).
+            Pega este código completo en <span className="font-mono">Extensiones &gt; Apps Script</span> de tu Google Sheet y publica una <span className="font-semibold text-[var(--ink-primary)]">Nueva implementación</span> (Aplicación Web) para activar todas las hojas y columnas automáticas (<span className="font-mono">Contactos</span>, <span className="font-mono">Tesorería</span>, <span className="font-mono">Estado Revisión</span>, <span className="font-mono">Origen Ingesta</span>).
           </p>
         </div>
 

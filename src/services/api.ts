@@ -4,6 +4,7 @@ import {
   CatalogColumn,
   Cliente,
   Comunicacion,
+  ComunicacionEstadoRevision,
   Contacto,
   DriveItemFile,
   DriveItemFolder,
@@ -978,6 +979,33 @@ export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
     ) {
       sentido = 'recibido';
     }
+    const rawRev = String(
+      pickField(m, ['Estado Revisión', 'Estado Revision', 'estadoRevision'], 'aprobado')
+    )
+      .trim()
+      .toLowerCase();
+    const estadoRevision: ComunicacionEstadoRevision =
+      rawRev === 'por_revisar' || rawRev === 'por revisar' || rawRev === 'pendiente'
+        ? 'por_revisar'
+        : rawRev === 'descartado'
+        ? 'descartado'
+        : 'aprobado';
+    const origenIngesta = String(
+      pickField(m, ['Origen Ingesta', 'origenIngesta'], 'manual')
+    ).trim();
+    const externalId = String(
+      pickField(m, ['ID Externo', 'externalId'], '')
+    ).trim();
+    const remitente = String(
+      pickField(m, ['Remitente / Email', 'Remitente', 'remitente'], '')
+    ).trim();
+    const asunto = String(
+      pickField(m, ['Asunto', 'asunto'], '')
+    ).trim();
+    const urlOrigen = sanitizeHttpsUrl(
+      pickField(m, ['Enlace Origen', 'urlOrigen'], '')
+    );
+
     return {
       id: String(pickField(m, ['ID Com', 'id'], `COM-${idx + 1}`)).trim(),
       fecha: String(pickField(m, ['Fecha', 'fecha'], '')).slice(0, 10),
@@ -991,6 +1019,12 @@ export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
       proximaAccion: String(pickField(m, ['Próxima Acción', 'proximaAccion'], '')).trim(),
       responsable: normalizeRespName(String(pickField(m, ['Responsable Seguimiento', 'responsable'], ''))),
       fechaLimite: String(pickField(m, ['Fecha Límite', 'fechaLimite'], '')).slice(0, 10),
+      estadoRevision,
+      origenIngesta: origenIngesta || 'manual',
+      externalId: externalId || undefined,
+      remitente: remitente || undefined,
+      asunto: asunto || undefined,
+      urlOrigen: urlOrigen || undefined,
     };
   });
 
@@ -1454,3 +1488,47 @@ export async function syncDriveEntregables(
     message: String(json.message || 'Sincronización con Google Drive completada.'),
   };
 }
+
+export function isApprovedComunicacion(c: Comunicacion): boolean {
+  return !c.estadoRevision || c.estadoRevision === 'aprobado';
+}
+
+export function isPendingReviewComunicacion(c: Comunicacion): boolean {
+  return c.estadoRevision === 'por_revisar';
+}
+
+export function isDiscardedComunicacion(c: Comunicacion): boolean {
+  return c.estadoRevision === 'descartado';
+}
+
+export async function syncGmailInbox(
+  scriptUrl: string,
+  token: string,
+  opts?: { daysBack?: number; maxThreads?: number }
+): Promise<{
+  data: AppData;
+  addedCount: number;
+  skippedCount: number;
+  message: string;
+}> {
+  const json = await callAppsScript(scriptUrl, 'syncGmailInbox', token, {
+    daysBack: opts?.daysBack ?? 14,
+    maxThreads: opts?.maxThreads ?? 25,
+  });
+  if (json.status === 'error') {
+    const err = new Error(String(json.message || 'No se pudo sincronizar Gmail.')) as Error & {
+      code?: string;
+    };
+    err.code = String(json.code || '');
+    throw err;
+  }
+  const rawPayload = (json.data as Record<string, unknown>) || json;
+  const data = normalizeLivePayload(rawPayload);
+  return {
+    data,
+    addedCount: Number(json.addedCount || 0),
+    skippedCount: Number(json.skippedCount || 0),
+    message: String(json.message || 'Sincronización con Gmail completada.'),
+  };
+}
+

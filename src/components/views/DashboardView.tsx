@@ -36,6 +36,7 @@ import {
   formatCLP,
   formatDateDisplay,
   formatShortCLP,
+  isApprovedComunicacion,
   matchesCommonFilters,
   normalizeRespName,
   parseLocalDate,
@@ -361,13 +362,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const filteredComs = useMemo(
     () =>
-      data.comunicaciones.filter((m) =>
-        matchesCommonFilters(
-          m as unknown as Record<string, unknown>,
-          filters,
-          data.proyectos,
-          `${m.id} ${m.cliente} ${m.proyecto} ${m.canal} ${m.resumen} ${m.proximaAccion}`
-        )
+      data.comunicaciones.filter(
+        (m) =>
+          isApprovedComunicacion(m) &&
+          matchesCommonFilters(
+            m as unknown as Record<string, unknown>,
+            filters,
+            data.proyectos,
+            `${m.id} ${m.cliente} ${m.proyecto} ${m.canal} ${m.resumen} ${m.proximaAccion}`
+          )
       ),
     [data.comunicaciones, data.proyectos, filters]
   );
@@ -524,7 +527,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         const pIniLow = p.iniciativa.trim().toLowerCase();
         const pCliLow = p.cliente.trim().toLowerCase();
 
-        const directComs = data.comunicaciones.filter((c) => {
+        const approvedComs = data.comunicaciones.filter(isApprovedComunicacion);
+        const directComs = approvedComs.filter((c) => {
           const comProjKey = extractProjectKey(c.proyecto).toLowerCase();
           const comProjLow = String(c.proyecto || '').trim().toLowerCase();
           return (
@@ -536,7 +540,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         const matchingComs =
           directComs.length > 0
             ? directComs
-            : data.comunicaciones.filter(
+            : approvedComs.filter(
                 (c) => c.cliente.trim().toLowerCase() === pCliLow && !String(c.proyecto || '').trim()
               );
 

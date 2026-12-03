@@ -69,6 +69,9 @@ export interface Contacto {
   notas?: string;
 }
 
+export type ComunicacionEstadoRevision = 'por_revisar' | 'aprobado' | 'descartado';
+export type ComunicacionOrigenIngesta = 'manual' | 'gmail' | 'web' | string;
+
 export interface Comunicacion {
   id: string;
   fecha: string;
@@ -82,6 +85,12 @@ export interface Comunicacion {
   proximaAccion: string;
   responsable: string;
   fechaLimite: string;
+  estadoRevision?: ComunicacionEstadoRevision;
+  origenIngesta?: ComunicacionOrigenIngesta;
+  externalId?: string;
+  remitente?: string;
+  asunto?: string;
+  urlOrigen?: string;
 }
 
 export interface Entregable {

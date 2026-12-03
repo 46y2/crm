@@ -17,6 +17,14 @@ import {
   Trash as Trash2,
   ArrowRepeat as Loader2,
   CalendarPlus,
+  Inbox,
+  CheckCircle,
+  XCircle,
+  BoxArrowUpRight,
+  Diagram3,
+  Clipboard,
+  Check,
+  ArrowCounterclockwise,
 } from 'react-bootstrap-icons';
 import { AppData, Comunicacion, GlobalFilters, Hito, RoadmapLaneId, RoadmapPreset } from '../../types';
 import {
@@ -27,24 +35,53 @@ import {
   DEFAULT_CATALOG_FALLBACKS,
   extractProjectKey,
   formatDateDisplay,
+  isApprovedComunicacion,
+  isDiscardedComunicacion,
+  isPendingReviewComunicacion,
   matchOptionByNormalized,
   matchesCommonFilters,
   mergeSelectOptions,
   ROADMAP_LANE_OPTIONS,
+  sanitizeHttpsUrl,
 } from '../../services/api';
 import { AccentTone, ConfirmDeleteModal, IconActionBtn, ModalShell, SemanticCard } from '../ui/CardPrimitives';
 
 interface ComunicacionesViewProps {
   data: AppData;
   filters: GlobalFilters;
+  scriptUrl: string;
+  isLiveConnected: boolean;
+  isSyncing: boolean;
   externalEditCom?: Comunicacion | null;
   onClearExternalEdit?: () => void;
   onCreateComunicacion: (payload: Omit<Comunicacion, 'id'>) => Promise<void>;
   onUpdateComunicacion: (id: string, updates: Partial<Comunicacion>) => Promise<void>;
+  onApproveComunicacion: (
+    id: string,
+    updates: Partial<Comunicacion>,
+    newProspecto?: { empresa: string; contacto?: string; email?: string }
+  ) => Promise<void>;
+  onDiscardComunicacion: (id: string) => Promise<void>;
+  onRestoreComunicacion: (id: string) => Promise<void>;
+  onSyncGmailInbox: () => Promise<void>;
   onDeleteComunicacion: (id: string) => Promise<void>;
   onCreateHito: (payload: Omit<Hito, 'id'>) => Promise<void>;
   onSendToRoadmap: (preset: RoadmapPreset) => void;
+  onOpenConfig: () => void;
 }
+
+type ComunicacionesTab = 'bitacora' | 'revisar' | 'descartados';
+type TriageOriginFilter = 'all' | 'gmail' | 'web';
+
+interface TriageDraft {
+  cliente: string;
+  newEmpresa: string;
+  proyecto: string;
+  responsable: string;
+  proximaAccion: string;
+}
+
+const NEW_PROSPECT_SENTINEL = '__NEW_PROSPECT__';
 
 function canalMatchesFilter(itemCanal: string, filterCanal: string): boolean {
   if (!filterCanal) return true;
@@ -93,17 +130,75 @@ function getCanalMeta(canal: string, resumen: string) {
   return { icon: Mail, accent: 'sky' as AccentTone, color: 'text-sky-600 dark:text-sky-400' };
 }
 
+function getOriginLabel(origen?: string, canal?: string): string {
+  const low = String(origen || '').trim().toLowerCase();
+  if (low === 'gmail') return 'Gmail Auto';
+  if (low === 'web') return 'Formulario Web';
+  if (low === 'whatsapp') return 'WhatsApp';
+  if (low === 'instagram') return 'Instagram';
+  if (low === 'linkedin') return 'LinkedIn';
+  if (canal && canal.toLowerCase() === 'web') return 'Formulario Web';
+  if (canal && (canal.toLowerCase().includes('mail') || canal.toLowerCase().includes('correo'))) {
+    return 'Gmail Auto';
+  }
+  return 'Captura CRM';
+}
+
+function extractEmailFromText(raw: string): string {
+  const m = String(raw || '').match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+  return m ? m[0].toLowerCase() : '';
+}
+
+function extractNameFromText(raw: string): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const beforeAngle = s.split('<')[0].split('·')[0].trim();
+  return beforeAngle || s;
+}
+
+function suggestCompanyFromSender(raw: string): string {
+  const s = String(raw || '').trim();
+  if (s.includes('·')) {
+    const parts = s.split('·').map((p) => p.trim()).filter(Boolean);
+    if (parts.length > 1) return parts[parts.length - 1];
+  }
+  const email = extractEmailFromText(s);
+  if (email && email.includes('@')) {
+    const dom = email.split('@')[1].split('.')[0];
+    if (dom && !['gmail', 'hotmail', 'outlook', 'yahoo', 'icloud'].includes(dom)) {
+      return dom.charAt(0).toUpperCase() + dom.slice(1);
+    }
+  }
+  return '';
+}
+
 export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
   data,
   filters,
+  scriptUrl,
+  isLiveConnected,
+  isSyncing,
   externalEditCom,
   onClearExternalEdit,
   onCreateComunicacion,
   onUpdateComunicacion,
+  onApproveComunicacion,
+  onDiscardComunicacion,
+  onRestoreComunicacion,
+  onSyncGmailInbox,
   onDeleteComunicacion,
   onCreateHito,
   onSendToRoadmap,
+  onOpenConfig,
 }) => {
+  const [activeTab, setActiveTab] = useState<ComunicacionesTab>('bitacora');
+  const [triageOriginFilter, setTriageOriginFilter] = useState<TriageOriginFilter>('all');
+  const [triageDrafts, setTriageDrafts] = useState<Record<string, TriageDraft>>({});
+  const [triageBusyId, setTriageBusyId] = useState<string | null>(null);
+  const [flowModalOpen, setFlowModalOpen] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<'payload' | 'snippet' | null>(null);
+  const [simulatingSource, setSimulatingSource] = useState<'gmail' | 'web' | null>(null);
+
   const [canalFilter, setCanalFilter] = useState('');
   const [detailCom, setDetailCom] = useState<Comunicacion | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Comunicacion | null>(null);
@@ -158,20 +253,26 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
     [data, formState.cliente, editingId]
   );
 
+  const allClienteOptions = useMemo(() => buildClienteSelectOptions(data), [data]);
+  const allRespOptions = useMemo(() => buildResponsableOptions(data), [data]);
+
   const formProyectoOptions = useMemo(
     () => buildProyectoSelectOptions(data, formState.cliente, formState.proyecto, Boolean(editingId)),
     [data, formState.cliente, formState.proyecto, editingId]
   );
 
+  // Active CRM feed (only approved)
   const baseList = useMemo(
     () =>
-      data.comunicaciones.filter((m) =>
-        matchesCommonFilters(
-          m as unknown as Record<string, unknown>,
-          filters,
-          data.proyectos,
-          `${m.id} ${m.cliente} ${m.proyecto} ${m.canal} ${m.resumen} ${m.acuerdos} ${m.proximaAccion}`
-        )
+      data.comunicaciones.filter(
+        (m) =>
+          isApprovedComunicacion(m) &&
+          matchesCommonFilters(
+            m as unknown as Record<string, unknown>,
+            filters,
+            data.proyectos,
+            `${m.id} ${m.cliente} ${m.proyecto} ${m.canal} ${m.resumen} ${m.acuerdos} ${m.proximaAccion}`
+          )
       ),
     [data.comunicaciones, data.proyectos, filters]
   );
@@ -180,6 +281,80 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
     if (!canalFilter) return baseList;
     return baseList.filter((m) => canalMatchesFilter(m.canal, canalFilter));
   }, [baseList, canalFilter]);
+
+  // Pending review queue ("A revisar")
+  const pendingList = useMemo(() => {
+    const items = data.comunicaciones.filter((m) => {
+      if (!isPendingReviewComunicacion(m)) return false;
+      if (filters.search) {
+        const hay = `${m.id} ${m.cliente} ${m.proyecto} ${m.canal} ${m.asunto || ''} ${m.remitente || ''} ${m.participantes} ${m.resumen}`.toLowerCase();
+        if (!hay.includes(filters.search.toLowerCase())) return false;
+      }
+      if (filters.cliente && m.cliente && m.cliente.toLowerCase() !== filters.cliente.toLowerCase()) {
+        return false;
+      }
+      return true;
+    });
+    return items.sort((a, b) => b.fecha.localeCompare(a.fecha));
+  }, [data.comunicaciones, filters.search, filters.cliente]);
+
+  const filteredPendingList = useMemo(() => {
+    if (triageOriginFilter === 'all') return pendingList;
+    return pendingList.filter((m) => {
+      const origin = String(m.origenIngesta || '').toLowerCase();
+      const canalLow = String(m.canal || '').toLowerCase();
+      if (triageOriginFilter === 'gmail') return origin === 'gmail' || canalLow.includes('mail');
+      return origin === 'web' || canalLow.includes('web');
+    });
+  }, [pendingList, triageOriginFilter]);
+
+  const discardedList = useMemo(
+    () =>
+      data.comunicaciones
+        .filter((m) => isDiscardedComunicacion(m))
+        .sort((a, b) => b.fecha.localeCompare(a.fecha)),
+    [data.comunicaciones]
+  );
+
+  const getDraft = (m: Comunicacion): TriageDraft => {
+    const existing = triageDrafts[m.id];
+    if (existing) return existing;
+    const matchedClient = m.cliente
+      ? matchOptionByNormalized(allClienteOptions, m.cliente)
+      : '';
+    const clientValid = allClienteOptions.some(
+      (c) => c.toLowerCase() === matchedClient.toLowerCase()
+    );
+    const defaultResp =
+      m.responsable
+        ? matchOptionByNormalized(allRespOptions, m.responsable)
+        : allRespOptions[0] || 'Christian Díaz';
+    const rawProyKey = extractProjectKey(m.proyecto || '').toLowerCase();
+    const matchedProy = rawProyKey
+      ? data.proyectos.find(
+          (p) =>
+            p.id.toLowerCase() === rawProyKey ||
+            p.iniciativa.toLowerCase() === (m.proyecto || '').trim().toLowerCase()
+        )
+      : null;
+
+    return {
+      cliente: clientValid ? matchedClient : m.cliente ? NEW_PROSPECT_SENTINEL : '',
+      newEmpresa: clientValid
+        ? ''
+        : m.cliente || suggestCompanyFromSender(m.remitente || m.participantes),
+      proyecto: matchedProy ? matchedProy.id : '',
+      responsable: defaultResp,
+      proximaAccion: m.proximaAccion || '',
+    };
+  };
+
+  const patchDraft = (id: string, m: Comunicacion, patch: Partial<TriageDraft>) => {
+    setTriageDrafts((prev) => ({
+      ...prev,
+      [id]: { ...getDraft(m), ...patch },
+    }));
+  };
 
   const openCreate = () => {
     const defaultCanal =
@@ -254,7 +429,11 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
       if (editingId) {
         await onUpdateComunicacion(editingId, formState);
       } else {
-        await onCreateComunicacion(formState);
+        await onCreateComunicacion({
+          ...formState,
+          estadoRevision: 'aprobado',
+          origenIngesta: 'manual',
+        });
         if (sendToRoadmap) {
           const preset = buildHitoPresetFromComunicacion(formState, data.sheetOptions);
           await onCreateHito({
@@ -281,125 +460,887 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
     }
   };
 
+  const handleApproveItem = async (m: Comunicacion) => {
+    const draft = getDraft(m);
+    const isNewProspect = draft.cliente === NEW_PROSPECT_SENTINEL;
+    const finalCliente = isNewProspect ? draft.newEmpresa.trim() : draft.cliente.trim();
+    if (!finalCliente) return;
+
+    setTriageBusyId(m.id);
+    try {
+      const senderRaw = m.remitente || m.participantes;
+      await onApproveComunicacion(
+        m.id,
+        {
+          cliente: finalCliente,
+          proyecto: draft.proyecto,
+          responsable: draft.responsable,
+          proximaAccion: draft.proximaAccion,
+        },
+        isNewProspect
+          ? {
+              empresa: finalCliente,
+              contacto: extractNameFromText(senderRaw),
+              email: extractEmailFromText(senderRaw),
+            }
+          : undefined
+      );
+      setTriageDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[m.id];
+        return copy;
+      });
+    } finally {
+      setTriageBusyId(null);
+    }
+  };
+
+  const handleDiscardItem = async (m: Comunicacion) => {
+    setTriageBusyId(m.id);
+    try {
+      await onDiscardComunicacion(m.id);
+    } finally {
+      setTriageBusyId(null);
+    }
+  };
+
+  const handleSimulateIntake = async (source: 'gmail' | 'web') => {
+    setSimulatingSource(source);
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const stamp = Date.now().toString(36);
+      if (source === 'web') {
+        await onCreateComunicacion({
+          fecha: today,
+          cliente: '',
+          proyecto: '',
+          canal: 'Web',
+          sentido: 'recibido',
+          participantes: 'Camila Navarro <cnavarro@retailnorte.cl> · Retail Norte',
+          asunto: 'Formulario Web · Evaluación Fidelización 2027',
+          resumen:
+            'Consulta enviada desde formulario web outside.cl/contacto: Queremos estructurar un programa de beneficios B2C con app y alianzas.',
+          acuerdos: '',
+          proximaAccion: 'Calificar lead y agendar reunión',
+          responsable: allRespOptions[0] || 'Christian Díaz',
+          fechaLimite: today,
+          estadoRevision: 'por_revisar',
+          origenIngesta: 'web',
+          externalId: `web:sim-${stamp}`,
+          remitente: 'Camila Navarro <cnavarro@retailnorte.cl>',
+          urlOrigen: 'https://outside.cl/contacto',
+        });
+      } else {
+        await onCreateComunicacion({
+          fecha: today,
+          cliente: 'Nuevo Pudahuel',
+          proyecto: 'PRJ-001',
+          canal: 'Mail',
+          sentido: 'recibido',
+          participantes: 'Manuel Rojas <mrojas@nuevopudahuel.cl>',
+          asunto: 'Re: Cronograma validación Fast Track y puntos de contacto',
+          resumen:
+            'Correo detectado automáticamente por etiqueta Outside/Nuevo-Pudahuel: Confirmamos disponibilidad de equipo TI para prueba de flujo el miércoles.',
+          acuerdos: '',
+          proximaAccion: 'Confirmar bloque en Calendario',
+          responsable: allRespOptions[0] || 'Christian Díaz',
+          fechaLimite: today,
+          estadoRevision: 'por_revisar',
+          origenIngesta: 'gmail',
+          externalId: `gmail:sim-${stamp}`,
+          remitente: 'Manuel Rojas <mrojas@nuevopudahuel.cl>',
+          urlOrigen: 'https://mail.google.com/mail/u/0/#inbox',
+        });
+      }
+      setActiveTab('revisar');
+      setFlowModalOpen(false);
+    } finally {
+      setSimulatingSource(null);
+    }
+  };
+
+  const webhookTargetUrl = scriptUrl || 'https://script.google.com/macros/s/TU_WEBAPP_ID/exec';
+  const webWebhookPayloadExample = JSON.stringify(
+    {
+      action: 'ingestWebLead',
+      webhookKey: 'TU_WEBHOOK_KEY_DE_SHEETS',
+      data: {
+        nombre: 'Javiera Lagos',
+        empresa: 'Retail Andes',
+        email: 'jlagos@retailandes.cl',
+        telefono: '+56 9 8234 1122',
+        asunto: 'Diagnóstico Programa de Lealtad',
+        mensaje: 'Buscamos rediseñar el club de beneficios omnicanal para 2027.',
+        origenUrl: 'https://outside.cl/contacto',
+      },
+    },
+    null,
+    2
+  );
+
+  const webFetchSnippet = `await fetch('${webhookTargetUrl}', {
+  method: 'POST',
+  headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+  body: JSON.stringify({
+    action: 'ingestWebLead',
+    webhookKey: process.env.OUTSIDE_WEBHOOK_KEY,
+    data: { nombre, empresa, email, telefono, asunto, mensaje, origenUrl: window.location.href }
+  })
+});`;
+
+  const handleCopyText = (key: 'payload' | 'snippet', text: string) => {
+    void navigator.clipboard.writeText(text);
+    setCopiedKey(key);
+    window.setTimeout(() => setCopiedKey(null), 1800);
+  };
+
   return (
     <div className="space-y-4 sm:space-y-5 pb-8">
-      {/* Filter Toolbar */}
-      <SemanticCard accent="indigo" className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {filterCanalTabs.map((c) => {
-              const count = c
-                ? baseList.filter((x) => canalMatchesFilter(x.canal, c)).length
-                : baseList.length;
-              const active = canalFilter === c;
-              return (
-                <button
-                  key={c || 'all'}
-                  type="button"
-                  onClick={() => setCanalFilter(c)}
-                  className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition border cursor-pointer ${
-                    active
-                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
-                      : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  {c || 'Todos los canales'} ({count})
-                </button>
-              );
-            })}
+      {/* Top Tabs & Intake Toolbar */}
+      <SemanticCard accent="indigo" className="p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          {/* Segmented View Tabs */}
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] self-start overflow-x-auto max-w-full">
+            <button
+              type="button"
+              onClick={() => setActiveTab('bitacora')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                activeTab === 'bitacora'
+                  ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs border border-[var(--border-subtle)]'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              Bitácora CRM ({baseList.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('revisar')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                activeTab === 'revisar'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <Inbox className="w-3.5 h-3.5 shrink-0" />
+              <span>A revisar ({pendingList.length})</span>
+            </button>
+            {discardedList.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('descartados')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                  activeTab === 'descartados'
+                    ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs border border-[var(--border-subtle)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                Descartados ({discardedList.length})
+              </button>
+            )}
           </div>
-          <p className="text-[11px] text-[var(--ink-secondary)]">
-            Haz clic en cualquier tarjeta para ver el detalle completo o editar los acuerdos registrados.
-          </p>
+
+          {/* Primary Actions */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onSyncGmailInbox}
+              disabled={isSyncing}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--ink-primary)] disabled:opacity-60 transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Loader2 className={`w-3.5 h-3.5 text-sky-600 dark:text-sky-400 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar Gmail'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFlowModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--ink-primary)] transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Diagram3 className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
+              <span>Flujo Gmail &amp; Web</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openCreate}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Registrar Bitácora</span>
+            </button>
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Registrar Bitácora</span>
-        </button>
+        {/* Sub-Toolbar specific to Active Tab */}
+        {activeTab === 'bitacora' && (
+          <div className="space-y-1.5 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {filterCanalTabs.map((c) => {
+                const count = c
+                  ? baseList.filter((x) => canalMatchesFilter(x.canal, c)).length
+                  : baseList.length;
+                const active = canalFilter === c;
+                return (
+                  <button
+                    key={c || 'all'}
+                    type="button"
+                    onClick={() => setCanalFilter(c)}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition border cursor-pointer whitespace-nowrap tabular-nums ${
+                      active
+                        ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
+                        : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {c || 'Todos los canales'} ({count})
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-[var(--ink-secondary)]">
+              Historial activo del CRM que alimenta Activity, Engagement y Follow Up.
+            </p>
+          </div>
+        )}
+
+        {activeTab === 'revisar' && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] self-start">
+              {(
+                [
+                  ['all', 'Todos', pendingList.length],
+                  [
+                    'gmail',
+                    'Gmail',
+                    pendingList.filter(
+                      (m) =>
+                        String(m.origenIngesta || '').toLowerCase() === 'gmail' ||
+                        m.canal.toLowerCase().includes('mail')
+                    ).length,
+                  ],
+                  [
+                    'web',
+                    'Formulario Web',
+                    pendingList.filter(
+                      (m) =>
+                        String(m.origenIngesta || '').toLowerCase() === 'web' ||
+                        m.canal.toLowerCase().includes('web')
+                    ).length,
+                  ],
+                ] as const
+              ).map(([key, label, count]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTriageOriginFilter(key)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition cursor-pointer whitespace-nowrap tabular-nums ${
+                    triageOriginFilter === key
+                      ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs'
+                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {label} ({count})
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-[var(--ink-secondary)]">
+              Valida cada correo o consulta web antes de ingresarlo al historial y métricas del CRM.
+            </p>
+          </div>
+        )}
+
+        {activeTab === 'descartados' && (
+          <div className="pt-2 border-t border-[var(--border-subtle)]">
+            <p className="text-[11px] text-[var(--ink-secondary)]">
+              Los registros descartados conservan su ID externo para evitar que Gmail o el Webhook Web los vuelvan a ingresar automáticamente.
+            </p>
+          </div>
+        )}
       </SemanticCard>
 
-      {/* Communications Feed */}
-      <div className="space-y-3">
-        {filteredList.length === 0 ? (
-          <div className="rounded-2xl bg-[var(--bg-surface)] border border-dashed border-[var(--border-subtle)] p-10 text-center text-xs text-[var(--ink-muted)]">
-            No hay registros en bitácora para los filtros seleccionados.
-          </div>
-        ) : (
-          filteredList.map((m) => {
-            const meta = getCanalMeta(m.canal, m.resumen);
-            const Icon = meta.icon;
-            return (
-              <SemanticCard
-                key={m.id}
-                accent={meta.accent}
-                hoverable
-                onClick={() => setDetailCom(m)}
-                className="p-4 sm:p-5 space-y-2.5 text-xs cursor-pointer"
+      {/* TAB 1: BITÁCORA CRM (APPROVED) */}
+      {activeTab === 'bitacora' && (
+        <div className="space-y-3">
+          {filteredList.length === 0 ? (
+            <div className="rounded-2xl bg-[var(--bg-surface)] border border-dashed border-[var(--border-subtle)] p-10 text-center space-y-3">
+              <p className="text-xs text-[var(--ink-muted)]">
+                No hay registros activos en bitácora para los filtros seleccionados.
+              </p>
+              <button
+                type="button"
+                onClick={openCreate}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="inline-flex items-center gap-1.5 font-mono font-bold text-indigo-600 dark:text-[#BFB2EA]">
-                      <Icon className={`w-3.5 h-3.5 ${meta.color}`} />
-                      {m.id}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]">
-                      {m.canal}
-                    </span>
-                    <span
-                      className={`text-[10px] font-bold uppercase tracking-wider ${
-                        m.sentido === 'recibido'
-                          ? 'text-indigo-600 dark:text-[#BFB2EA]'
-                          : 'text-sky-600 dark:text-sky-400'
-                      }`}
-                    >
-                      {m.sentido === 'recibido' ? 'Recibido' : 'Generado'}
-                    </span>
-                    <span className="font-bold text-[var(--ink-primary)]">{m.cliente}</span>
-                    {m.proyecto && <span className="text-[var(--ink-muted)]">· {m.proyecto}</span>}
+                <Plus className="w-4 h-4" />
+                <span>Registrar primera comunicación</span>
+              </button>
+            </div>
+          ) : (
+            filteredList.map((m) => {
+              const meta = getCanalMeta(m.canal, m.resumen);
+              const Icon = meta.icon;
+              const safeOrigin = sanitizeHttpsUrl(m.urlOrigen);
+              return (
+                <SemanticCard
+                  key={m.id}
+                  accent={meta.accent}
+                  hoverable
+                  onClick={() => setDetailCom(m)}
+                  className="p-4 sm:p-5 space-y-2.5 text-xs cursor-pointer"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 flex-wrap text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-mono font-bold text-indigo-600 dark:text-[#BFB2EA] tabular-nums">
+                        <Icon className={`w-3.5 h-3.5 ${meta.color}`} />
+                        {m.id}
+                      </span>
+                      <span className="text-[var(--ink-muted)]" aria-hidden="true">·</span>
+                      <span className="font-semibold text-[var(--ink-primary)]">{m.canal}</span>
+                      <span className="text-[var(--ink-muted)]" aria-hidden="true">·</span>
+                      <span
+                        className={`text-[11px] font-bold ${
+                          m.sentido === 'recibido'
+                            ? 'text-indigo-600 dark:text-[#BFB2EA]'
+                            : 'text-sky-600 dark:text-sky-400'
+                        }`}
+                      >
+                        {m.sentido === 'recibido' ? 'Recibido' : 'Generado'}
+                      </span>
+                      <span className="text-[var(--ink-muted)]" aria-hidden="true">·</span>
+                      <span className="font-bold text-[var(--ink-primary)]">{m.cliente || 'Sin cliente'}</span>
+                      {m.proyecto && <span className="text-[var(--ink-muted)]">· {m.proyecto}</span>}
+                    </div>
+
+                    <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                      <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+                        {formatDateDisplay(m.fecha)}
+                      </span>
+                      {safeOrigin && (
+                        <a
+                          href={safeOrigin}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Abrir hilo u origen"
+                          className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-indigo-600 dark:hover:text-[#BFB2EA] hover:bg-[var(--bg-well)] transition"
+                        >
+                          <BoxArrowUpRight className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                      <IconActionBtn icon={Eye} tone="sky" title="Ver detalle" onClick={() => setDetailCom(m)} />
+                      <IconActionBtn icon={Pencil} title="Editar registro" onClick={() => openEdit(m)} />
+                      <IconActionBtn
+                        icon={Trash2}
+                        tone="rose"
+                        title="Eliminar registro"
+                        onClick={() => setDeleteTarget(m)}
+                      />
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                    <span className="font-mono text-[11px] text-[var(--ink-muted)]">{formatDateDisplay(m.fecha)}</span>
-                    <IconActionBtn icon={Eye} tone="sky" title="Ver detalle" onClick={() => setDetailCom(m)} />
-                    <IconActionBtn icon={Pencil} title="Editar registro" onClick={() => openEdit(m)} />
-                    <IconActionBtn
-                      icon={Trash2}
-                      tone="rose"
-                      title="Eliminar registro"
-                      onClick={() => setDeleteTarget(m)}
-                    />
+                  {m.asunto && (
+                    <div className="font-semibold text-[var(--ink-primary)]">{m.asunto}</div>
+                  )}
+
+                  <p className="text-[var(--ink-primary)] leading-relaxed">{m.resumen}</p>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)] text-[11px] text-[var(--ink-secondary)]">
+                    <span>
+                      Participantes: <strong className="text-[var(--ink-primary)]">{m.participantes || '—'}</strong>
+                    </span>
+                    {m.proximaAccion && (
+                      <span>
+                        Próxima acción:{' '}
+                        <strong className="text-emerald-700 dark:text-emerald-400">{m.proximaAccion}</strong>
+                      </span>
+                    )}
                   </div>
+                </SemanticCard>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: BANDEJA "A REVISAR" */}
+      {activeTab === 'revisar' && (
+        <div className="space-y-3">
+          {filteredPendingList.length === 0 ? (
+            <div className="rounded-2xl bg-[var(--bg-surface)] border border-dashed border-[var(--border-subtle)] p-10 text-center space-y-3">
+              <div className="mx-auto w-10 h-10 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] flex items-center justify-center text-indigo-600 dark:text-[#BFB2EA]">
+                <Inbox className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-[var(--ink-primary)]">Bandeja "A revisar" al día</p>
+                <p className="text-xs text-[var(--ink-secondary)] max-w-md mx-auto">
+                  No hay correos ni mensajes web pendientes de validación. Sincroniza Gmail o conecta el formulario web para recibir nuevos registros aquí.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={onSyncGmailInbox}
+                  disabled={isSyncing}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Loader2 className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                  <span>Sincronizar Gmail</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFlowModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--ink-primary)] cursor-pointer"
+                >
+                  <Diagram3 className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
+                  <span>Ver flujo Gmail &amp; Web</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            filteredPendingList.map((m) => {
+              const meta = getCanalMeta(m.canal, m.resumen);
+              const Icon = meta.icon;
+              const draft = getDraft(m);
+              const projectOpts = buildProyectoSelectOptions(
+                data,
+                draft.cliente === NEW_PROSPECT_SENTINEL ? '' : draft.cliente,
+                draft.proyecto,
+                false
+              );
+              const safeOrigin = sanitizeHttpsUrl(m.urlOrigen);
+              const isBusy = triageBusyId === m.id;
+              const canApprove =
+                draft.cliente === NEW_PROSPECT_SENTINEL
+                  ? draft.newEmpresa.trim().length > 0
+                  : draft.cliente.trim().length > 0;
+
+              return (
+                <SemanticCard key={m.id} accent={meta.accent} className="p-4 sm:p-5 space-y-3.5 text-xs">
+                  {/* Top Metadata Line (Zero-Pill clean text with typographic separators) */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-mono font-bold text-indigo-600 dark:text-[#BFB2EA] tabular-nums">
+                        <Icon className={`w-3.5 h-3.5 ${meta.color}`} />
+                        {m.id}
+                      </span>
+                      <span className="text-[var(--ink-muted)]" aria-hidden="true">·</span>
+                      <span className="font-semibold text-[var(--ink-primary)]">{getOriginLabel(m.origenIngesta, m.canal)}</span>
+                      <span className="text-[var(--ink-muted)]" aria-hidden="true">·</span>
+                      <span
+                        className={`font-bold ${
+                          m.sentido === 'recibido'
+                            ? 'text-indigo-600 dark:text-[#BFB2EA]'
+                            : 'text-sky-600 dark:text-sky-400'
+                        }`}
+                      >
+                        {m.sentido === 'recibido' ? 'Entrante' : 'Saliente'}
+                      </span>
+                      <span className="text-[var(--ink-muted)]" aria-hidden="true">·</span>
+                      <span className="text-amber-600 dark:text-amber-400 font-semibold">Pendiente de revisión</span>
+                    </div>
+
+                    <div className="flex items-center gap-2.5">
+                      <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+                        {formatDateDisplay(m.fecha)}
+                      </span>
+                      {safeOrigin && (
+                        <a
+                          href={safeOrigin}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-[#BFB2EA] hover:underline whitespace-nowrap"
+                        >
+                          <span>Abrir origen</span>
+                          <BoxArrowUpRight className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Sender & Content */}
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h3 className="text-sm font-bold text-[var(--ink-primary)]">
+                        {m.asunto || `${m.canal} · ${m.remitente || m.participantes || 'Sin asunto'}`}
+                      </h3>
+                      <span className="text-[11px] text-[var(--ink-secondary)] font-medium">
+                        De: <strong className="text-[var(--ink-primary)]">{m.remitente || m.participantes || '—'}</strong>
+                      </span>
+                    </div>
+                    <p className="p-3 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] leading-relaxed">
+                      {m.resumen}
+                    </p>
+                  </div>
+
+                  {/* Quick Association Controls before Approve */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[var(--ink-secondary)] mb-1">
+                        Cliente asignado
+                      </label>
+                      <select
+                        value={draft.cliente}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          patchDraft(m.id, m, {
+                            cliente: val,
+                            proyecto: '',
+                            newEmpresa:
+                              val === NEW_PROSPECT_SENTINEL && !draft.newEmpresa
+                                ? suggestCompanyFromSender(m.remitente || m.participantes)
+                                : draft.newEmpresa,
+                          });
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] text-xs"
+                      >
+                        <option value="">Selecciona cliente o prospecto...</option>
+                        <option value={NEW_PROSPECT_SENTINEL}>+ Crear Prospecto nuevo...</option>
+                        {allClienteOptions.map((empresa) => (
+                          <option key={empresa} value={empresa}>
+                            {empresa}
+                          </option>
+                        ))}
+                      </select>
+                      {draft.cliente === NEW_PROSPECT_SENTINEL && (
+                        <input
+                          type="text"
+                          value={draft.newEmpresa}
+                          onChange={(e) => patchDraft(m.id, m, { newEmpresa: e.target.value })}
+                          placeholder="Nombre empresa / prospecto..."
+                          className="mt-1.5 w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-indigo-500/40 text-[var(--ink-primary)] text-xs"
+                        />
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[var(--ink-secondary)] mb-1">
+                        Proyecto (opcional)
+                      </label>
+                      <select
+                        value={draft.proyecto}
+                        onChange={(e) => patchDraft(m.id, m, { proyecto: e.target.value })}
+                        disabled={draft.cliente === NEW_PROSPECT_SENTINEL}
+                        className="w-full px-2.5 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] text-xs disabled:opacity-60"
+                      >
+                        <option value="">— Sin proyecto específico —</option>
+                        {projectOpts.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[var(--ink-secondary)] mb-1">
+                        Responsable
+                      </label>
+                      <select
+                        value={draft.responsable}
+                        onChange={(e) => patchDraft(m.id, m, { responsable: e.target.value })}
+                        className="w-full px-2.5 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] text-xs"
+                      >
+                        {allRespOptions.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[var(--ink-secondary)] mb-1">
+                        Próxima acción
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.proximaAccion}
+                        onChange={(e) => patchDraft(m.id, m, { proximaAccion: e.target.value })}
+                        placeholder="Ej. Responder cotización"
+                        className="w-full px-2.5 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Triage Action Row */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[var(--border-subtle)]">
+                    <span className="text-[11px] text-[var(--ink-muted)] font-mono truncate max-w-full sm:max-w-[45%]">
+                      {m.externalId ? `ID externo: ${m.externalId}` : 'Ingreso pendiente de clasificación'}
+                    </span>
+
+                    <div className="flex items-center gap-2 ml-auto">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleDiscardItem(m)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold transition cursor-pointer whitespace-nowrap disabled:opacity-50"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Descartar</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canApprove || isBusy}
+                        onClick={() => handleApproveItem(m)}
+                        title={
+                          canApprove
+                            ? 'Confirmar y mover al historial activo del CRM'
+                            : 'Selecciona un cliente o escribe el nombre del prospecto'
+                        }
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold transition cursor-pointer whitespace-nowrap"
+                      >
+                        {isBusy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <CheckCircle className="w-3.5 h-3.5" />
+                        )}
+                        <span>Agregar a CRM</span>
+                      </button>
+                    </div>
+                  </div>
+                </SemanticCard>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: DESCARTADOS */}
+      {activeTab === 'descartados' && (
+        <div className="space-y-2.5">
+          {discardedList.length === 0 ? (
+            <div className="rounded-2xl bg-[var(--bg-surface)] border border-dashed border-[var(--border-subtle)] p-8 text-center text-xs text-[var(--ink-muted)]">
+              No hay comunicaciones descartadas.
+            </div>
+          ) : (
+            discardedList.map((m) => (
+              <SemanticCard key={m.id} accent="neutral" className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--ink-secondary)]">
+                    <span className="font-mono font-bold text-[var(--ink-muted)] tabular-nums">{m.id}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{getOriginLabel(m.origenIngesta, m.canal)}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums">{formatDateDisplay(m.fecha)}</span>
+                    {m.remitente && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-semibold text-[var(--ink-primary)] truncate">{m.remitente}</span>
+                      </>
+                    )}
+                  </div>
+                  <p className="text-[var(--ink-secondary)] truncate">{m.asunto || m.resumen}</p>
                 </div>
 
-                <p className="text-[var(--ink-primary)] leading-relaxed">{m.resumen}</p>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)] text-[11px] text-[var(--ink-secondary)]">
-                  <span>
-                    Participantes: <strong className="text-[var(--ink-primary)]">{m.participantes || '—'}</strong>
-                  </span>
-                  {m.proximaAccion && (
-                    <span>
-                      Próxima acción:{' '}
-                      <strong className="text-emerald-700 dark:text-emerald-400">{m.proximaAccion}</strong>
-                    </span>
-                  )}
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onRestoreComunicacion(m.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-semibold text-[var(--ink-primary)] cursor-pointer whitespace-nowrap"
+                  >
+                    <ArrowCounterclockwise className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
+                    <span>Devolver a Revisar</span>
+                  </button>
+                  <IconActionBtn
+                    icon={Trash2}
+                    tone="rose"
+                    title="Eliminar definitivamente"
+                    onClick={() => setDeleteTarget(m)}
+                  />
                 </div>
               </SemanticCard>
-            );
-          })
-        )}
-      </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* GMAIL & WEB INTAKE FLOW MODAL */}
+      <ModalShell
+        open={flowModalOpen}
+        onClose={() => setFlowModalOpen(false)}
+        title="Flujo de Entrada Gmail & Formulario Web"
+        subtitle="Ingesta automática sobre Google Sheets & Apps Script v2.4"
+        maxWidthClass="max-w-3xl"
+      >
+        <div className="space-y-4 text-xs">
+          {/* Pipeline Summary Steps */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-1.5">
+              <div className="text-[11px] font-bold text-indigo-600 dark:text-[#BFB2EA]">
+                01. Captura en Origen
+              </div>
+              <p className="text-[var(--ink-secondary)] leading-relaxed">
+                <strong className="text-[var(--ink-primary)]">Gmail:</strong> lee hilos por{' '}
+                <span className="font-mono">Etiqueta Gmail</span> de cada cliente o dominio corporativo (<span className="font-mono">@empresa.cl</span>), filtrando <span className="font-mono">no-reply</span> y boletines.
+              </p>
+              <p className="text-[var(--ink-secondary)] leading-relaxed">
+                <strong className="text-[var(--ink-primary)]">Web:</strong> el formulario envía un <span className="font-mono">POST</span> con <span className="font-mono">action: &quot;ingestWebLead&quot;</span>.
+              </p>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-1.5">
+              <div className="text-[11px] font-bold text-indigo-600 dark:text-[#BFB2EA]">
+                02. Idempotencia &amp; Cruce
+              </div>
+              <p className="text-[var(--ink-secondary)] leading-relaxed">
+                Cada entrada guarda un <span className="font-mono">ID Externo</span> único (<span className="font-mono">gmail:...</span> o <span className="font-mono">web:...</span>) y cruza automáticamente por correo/dominio contra tus fichas de Clientes y Contactos.
+              </p>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-1.5">
+              <div className="text-[11px] font-bold text-indigo-600 dark:text-[#BFB2EA]">
+                03. Bandeja &quot;A revisar&quot;
+              </div>
+              <p className="text-[var(--ink-secondary)] leading-relaxed">
+                Todo entra como <span className="font-mono">por_revisar</span> sin ensuciar tus métricas. Al hacer clic en <strong className="text-[var(--ink-primary)]">Agregar a CRM</strong> pasa a Bitácora; al <strong className="text-[var(--ink-primary)]">Descartar</strong> no vuelve a entrar.
+              </p>
+            </div>
+          </div>
+
+          {/* Gmail Section */}
+          <div className="p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Mail className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                <span className="font-bold text-[var(--ink-primary)]">
+                  Conector Gmail (Apps Script + Trigger automático)
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleSimulateIntake('gmail')}
+                  disabled={simulatingSource !== null}
+                  className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--ink-primary)] cursor-pointer whitespace-nowrap"
+                >
+                  {simulatingSource === 'gmail' ? 'Creando...' : 'Simular correo en "A revisar"'}
+                </button>
+              </div>
+            </div>
+            <ol className="list-decimal list-inside space-y-1 text-[var(--ink-secondary)] leading-relaxed">
+              <li>
+                Actualiza el código de <strong className="text-[var(--ink-primary)]">Apps Script (v2.4)</strong> desde Configuración y publica una Nueva implementación.
+              </li>
+              <li>
+                En cada Cliente, verifica su <span className="font-mono">Etiqueta Gmail</span> (ej. <span className="font-mono">Outside/CD-UC</span>) o su dominio de correo corporativo.
+              </li>
+              <li>
+                Usa el botón <strong className="text-[var(--ink-primary)]">Sincronizar Gmail</strong> en esta pantalla o crea un activador por tiempo en Apps Script cada 10 minutos sobre la función <span className="font-mono">cronSyncGmailComunicaciones</span>.
+              </li>
+            </ol>
+          </div>
+
+          {/* Web Webhook Section */}
+          <div className="p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Globe className="w-4 h-4 text-indigo-600 dark:text-[#BFB2EA]" />
+                <span className="font-bold text-[var(--ink-primary)]">
+                  Webhook Formulario Web (POST → Bandeja &quot;A revisar&quot;)
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleSimulateIntake('web')}
+                disabled={simulatingSource !== null}
+                className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--ink-primary)] cursor-pointer whitespace-nowrap"
+              >
+                {simulatingSource === 'web' ? 'Creando...' : 'Simular lead Web en "A revisar"'}
+              </button>
+            </div>
+
+            <p className="text-[var(--ink-secondary)] leading-relaxed">
+              Obtén tu <span className="font-mono">webhookKey</span> desde tu Google Sheet en el menú{' '}
+              <span className="font-mono">Outside Co. Auth &gt; Ver / Rotar Webhook Web</span> y configura tu formulario web (o Make/n8n) para enviar este JSON a{' '}
+              <span className="font-mono break-all">{webhookTargetUrl}</span>:
+            </p>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-[var(--ink-secondary)]">Payload JSON esperado</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyText('payload', webWebhookPayloadExample)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold cursor-pointer"
+                >
+                  {copiedKey === 'payload' ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-500" />
+                      <span>Copiado</span>
+                    </>
+                  ) : (
+                    <>
+                      <Clipboard className="w-3 h-3 text-indigo-500" />
+                      <span>Copiar JSON</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <pre className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-mono text-[11px] text-[var(--ink-primary)] overflow-x-auto leading-relaxed">
+                {webWebhookPayloadExample}
+              </pre>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-[var(--ink-secondary)]">Ejemplo fetch desde formulario web</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyText('snippet', webFetchSnippet)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold cursor-pointer"
+                >
+                  {copiedKey === 'snippet' ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-500" />
+                      <span>Copiado</span>
+                    </>
+                  ) : (
+                    <>
+                      <Clipboard className="w-3 h-3 text-indigo-500" />
+                      <span>Copiar snippet</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <pre className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-mono text-[11px] text-[var(--ink-primary)] overflow-x-auto leading-relaxed">
+                {webFetchSnippet}
+              </pre>
+            </div>
+          </div>
+
+          {/* Footer */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="text-[11px] text-[var(--ink-muted)]">
+              {isLiveConnected
+                ? 'Conectado a Google Sheets en vivo.'
+                : 'Modo Demo activo · Conecta Apps Script v2.4 para ingesta real.'}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setFlowModalOpen(false);
+                  onOpenConfig();
+                }}
+                className="px-3.5 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-semibold text-[var(--ink-primary)] cursor-pointer"
+              >
+                Abrir Apps Script v2.4
+              </button>
+              <button
+                type="button"
+                onClick={() => setFlowModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+              >
+                Listo
+              </button>
+            </div>
+          </div>
+        </div>
+      </ModalShell>
 
       {/* DETAIL MODAL (WITH EDIT BUTTON) */}
       <ModalShell
         open={Boolean(detailCom)}
         onClose={() => setDetailCom(null)}
-        title={detailCom ? `${detailCom.cliente} · ${detailCom.canal}` : ''}
+        title={detailCom ? `${detailCom.cliente || 'Sin cliente'} · ${detailCom.canal}` : ''}
         subtitle={detailCom ? `${detailCom.id} · ${formatDateDisplay(detailCom.fecha)}` : ''}
         maxWidthClass="max-w-xl"
       >
@@ -415,9 +1356,17 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                 <span className="font-bold text-[var(--ink-primary)]">{detailCom.responsable || '—'}</span>
               </div>
               <div className="col-span-2">
-                <span className="text-[var(--ink-muted)] block">Participantes</span>
-                <span className="font-medium text-[var(--ink-primary)]">{detailCom.participantes || '—'}</span>
+                <span className="text-[var(--ink-muted)] block">Participantes / Remitente</span>
+                <span className="font-medium text-[var(--ink-primary)]">
+                  {detailCom.remitente || detailCom.participantes || '—'}
+                </span>
               </div>
+              {detailCom.asunto && (
+                <div className="col-span-2">
+                  <span className="text-[var(--ink-muted)] block">Asunto</span>
+                  <span className="font-semibold text-[var(--ink-primary)]">{detailCom.asunto}</span>
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -445,7 +1394,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                   <span className="font-semibold text-[var(--ink-primary)]">{detailCom.proximaAccion}</span>
                 </div>
                 {detailCom.fechaLimite && (
-                  <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                  <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
                     {formatDateDisplay(detailCom.fechaLimite)}
                   </span>
                 )}
@@ -462,6 +1411,17 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                 <span>Eliminar</span>
               </button>
               <div className="flex flex-wrap items-center gap-2">
+                {sanitizeHttpsUrl(detailCom.urlOrigen) && (
+                  <a
+                    href={sanitizeHttpsUrl(detailCom.urlOrigen)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-semibold"
+                  >
+                    <BoxArrowUpRight className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
+                    <span>Abrir origen</span>
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={() =>
@@ -757,7 +1717,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
       <ConfirmDeleteModal
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        itemLabel={deleteTarget ? `${deleteTarget.id} · ${deleteTarget.cliente}` : ''}
+        itemLabel={deleteTarget ? `${deleteTarget.id} · ${deleteTarget.cliente || deleteTarget.asunto || 'Registro'}` : ''}
         onConfirm={async () => {
           if (!deleteTarget) return;
           await onDeleteComunicacion(deleteTarget.id);

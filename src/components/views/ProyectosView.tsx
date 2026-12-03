@@ -22,6 +22,7 @@ import {
   formatCLP,
   formatDateDisplay,
   formatShortCLP,
+  isApprovedComunicacion,
   matchOptionByNormalized,
   matchesCommonFilters,
   mergeSelectOptions,
@@ -308,8 +309,9 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   const linkedComs = activeProyecto
     ? data.comunicaciones.filter(
         (c) =>
-          (c.proyecto && c.proyecto.includes(activeProyecto.id)) ||
-          c.cliente === activeProyecto.cliente
+          isApprovedComunicacion(c) &&
+          ((c.proyecto && c.proyecto.includes(activeProyecto.id)) ||
+            c.cliente === activeProyecto.cliente)
       )
     : [];
 

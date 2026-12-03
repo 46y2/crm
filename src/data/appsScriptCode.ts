@@ -1,8 +1,8 @@
 export const FULL_APPS_SCRIPT_CODE = `/**
- * API_WEBAPP.gs — Control de Proyectos Outside Co. (v2.3 Completo)
+ * API_WEBAPP.gs — Control de Proyectos Outside Co. (v2.4 Completo)
  * Backend bidireccional completo (POST con autenticación por token firmado HMAC-SHA256)
- * para Google Sheets (incluye Contactos, Tesorería, Sentido en Comunicaciones y Roadmap),
- * Gmail, Drive (carpeta raíz Outside Co.: Clientes, Legal, Biblioteca de Conocimiento) y Calendar.
+ * para Google Sheets (incluye Contactos, Tesorería, Bandeja "A revisar" de Comunicaciones y Roadmap),
+ * Ingesta automática Gmail (etiquetas/dominios), Webhook Formulario Web, Drive y Calendar.
  *
  * Auto-repara pestañas y columnas faltantes en Google Sheets al sincronizar o escribir.
  */
@@ -12,6 +12,7 @@ const DRIVE_TOP_SECTIONS = ['Clientes', 'Legal', 'Biblioteca de Conocimiento'];
 
 const AUTH_CONFIG = {
   SECRET_PROP: 'OUTSIDE_AUTH_SECRET',
+  WEBHOOK_SECRET_PROP: 'OUTSIDE_WEBHOOK_SECRET',
   TTL_HOURS_PROP: 'OUTSIDE_TOKEN_TTL_HOURS',
   DEFAULT_TTL_HOURS: 168,
   MAX_LOGIN_ATTEMPTS: 5,
@@ -60,7 +61,8 @@ const SHEET_SCHEMAS = {
     headers: [
       'ID Com', 'Fecha', 'Cliente', 'Proyecto', 'Canal', 'Sentido', 'Participantes',
       'Resumen Ejecutivo', 'Acuerdos / Compromisos', 'Próxima Acción',
-      'Responsable Seguimiento', 'Fecha Límite'
+      'Responsable Seguimiento', 'Fecha Límite',
+      'Estado Revisión', 'Origen Ingesta', 'ID Externo', 'Remitente / Email', 'Asunto', 'Enlace Origen'
     ]
   },
   entregables: {
@@ -122,6 +124,9 @@ function onOpen() {
     .addItem('➕ Crear / Actualizar Usuario', 'uiCrearOActualizarUsuario')
     .addItem('🔑 Resetear Clave de Usuario', 'uiResetearClaveUsuario')
     .addSeparator()
+    .addItem('📧 Sincronizar Gmail → A revisar', 'cronSyncGmailComunicaciones')
+    .addItem('🌐 Ver / Rotar Webhook Web', 'uiConfigurarWebhookWeb')
+    .addSeparator()
     .addItem('🛡️ Rotar Secreto (Cerrar todas las sesiones)', 'uiRotarSecretoSesiones')
     .addToUi();
 }
@@ -142,6 +147,7 @@ function doPost(e) {
     const data = body.data || {};
 
     if (action === 'login') return jsonResponse_(handleLogin_(data));
+    if (action === 'ingestWebLead') return jsonResponse_(handleIngestWebLead_(body));
 
     const authUser = verifyToken_(body.token);
 
@@ -157,6 +163,17 @@ function doPost(e) {
         status: 'ok',
         message: syncResult.message,
         syncSummary: syncResult.syncSummary,
+        user: authUser,
+        ...buildFullPayload_()
+      });
+    }
+    if (action === 'syncGmailInbox') {
+      const gmailRes = handleSyncGmailInbox_(data, authUser);
+      return jsonResponse_({
+        status: 'ok',
+        message: gmailRes.message,
+        addedCount: gmailRes.addedCount,
+        skippedCount: gmailRes.skippedCount,
         user: authUser,
         ...buildFullPayload_()
       });
@@ -471,7 +488,7 @@ function clearSiblingPrimaryContactos_(sheet, clienteId, empresa, excludeId) {
 }
 
 /* ============================================================================
-   CRUD HANDLERS: COMUNICACIONES & GMAIL
+   CRUD HANDLERS: COMUNICACIONES, BANDEJA "A REVISAR", GMAIL & WEBHOOK WEB
 ============================================================================ */
 function handleCreateComunicacion_(d, authUser) {
   const sheet = getOrCreateSheet_('comunicaciones');
@@ -488,7 +505,13 @@ function handleCreateComunicacion_(d, authUser) {
     'Acuerdos / Compromisos': d.acuerdos || '',
     'Próxima Acción': d.proximaAccion || '',
     'Responsable Seguimiento': d.responsable || (authUser ? authUser.nombre : ''),
-    'Fecha Límite': d.fechaLimite || ''
+    'Fecha Límite': d.fechaLimite || '',
+    'Estado Revisión': d.estadoRevision || 'aprobado',
+    'Origen Ingesta': d.origenIngesta || 'manual',
+    'ID Externo': d.externalId || '',
+    'Remitente / Email': d.remitente || '',
+    'Asunto': d.asunto || '',
+    'Enlace Origen': d.urlOrigen || ''
   });
   return 'Comunicación ' + nextId + ' registrada en Google Sheets.';
 }
@@ -506,9 +529,263 @@ function handleUpdateComunicacion_(d) {
     'Acuerdos / Compromisos': d.acuerdos,
     'Próxima Acción': d.proximaAccion,
     'Responsable Seguimiento': d.responsable,
-    'Fecha Límite': d.fechaLimite
+    'Fecha Límite': d.fechaLimite,
+    'Estado Revisión': d.estadoRevision,
+    'Origen Ingesta': d.origenIngesta,
+    'ID Externo': d.externalId,
+    'Remitente / Email': d.remitente,
+    'Asunto': d.asunto,
+    'Enlace Origen': d.urlOrigen
   });
   return 'Comunicación ' + d.id + ' actualizada en bitácora.';
+}
+
+function getWebhookSecret_() {
+  const props = PropertiesService.getScriptProperties();
+  let secret = props.getProperty(AUTH_CONFIG.WEBHOOK_SECRET_PROP);
+  if (!secret) {
+    secret = 'wh_' + Utilities.getUuid().replace(/-/g, '').slice(0, 24);
+    props.setProperty(AUTH_CONFIG.WEBHOOK_SECRET_PROP, secret);
+  }
+  return secret;
+}
+
+function uiConfigurarWebhookWeb() {
+  const ui = SpreadsheetApp.getUi();
+  const current = getWebhookSecret_();
+  const resp = ui.alert(
+    'Webhook Formulario Web (Outside Co.)',
+    'Tu webhookKey actual es:\\n\\n' + current + '\\n\\nEnvía un POST a tu URL /exec con:\\n' +
+    '{"action":"ingestWebLead","webhookKey":"' + current + '","data":{"nombre":"...","empresa":"...","email":"...","mensaje":"...","origenUrl":"https://..."}}\\n\\n¿Deseas rotar (generar nueva) webhookKey?',
+    ui.ButtonSet.YES_NO
+  );
+  if (resp === ui.Button.YES) {
+    const next = 'wh_' + Utilities.getUuid().replace(/-/g, '').slice(0, 24);
+    PropertiesService.getScriptProperties().setProperty(AUTH_CONFIG.WEBHOOK_SECRET_PROP, next);
+    ui.alert('Nueva webhookKey generada: ' + next);
+  }
+}
+
+function buildClientIdentityIndex_() {
+  const cliObjects = readSheetObjects_('clientes');
+  const conObjects = readSheetObjects_('contactos');
+  const byEmail = {};
+  const byDomain = {};
+  const byEmpresa = {};
+  const gmailLabels = [];
+  const PUBLIC_DOMAINS = {
+    'gmail.com': true, 'hotmail.com': true, 'outlook.com': true, 'yahoo.com': true,
+    'icloud.com': true, 'live.com': true, 'me.com': true, 'proton.me': true
+  };
+
+  cliObjects.forEach(function (c) {
+    const empresa = String(c['Empresa'] || c['empresa'] || '').trim();
+    if (!empresa) return;
+    byEmpresa[empresa.toLowerCase()] = empresa;
+    const email = String(c['Email'] || c['email'] || '').trim().toLowerCase();
+    if (email && email.indexOf('@') > 0) {
+      byEmail[email] = empresa;
+      const dom = email.split('@')[1];
+      if (dom && !PUBLIC_DOMAINS[dom]) byDomain[dom] = empresa;
+    }
+    const label = String(c['Etiqueta Gmail'] || c['etiquetaGmail'] || '').trim();
+    if (label) gmailLabels.push({ label: label, empresa: empresa });
+  });
+
+  conObjects.forEach(function (ct) {
+    const empresa = String(ct['Empresa'] || ct['empresa'] || '').trim();
+    const email = String(ct['Email'] || ct['email'] || '').trim().toLowerCase();
+    if (!empresa || !email || email.indexOf('@') < 0) return;
+    byEmail[email] = empresa;
+    const dom = email.split('@')[1];
+    if (dom && !PUBLIC_DOMAINS[dom] && !byDomain[dom]) byDomain[dom] = empresa;
+  });
+
+  return { byEmail: byEmail, byDomain: byDomain, byEmpresa: byEmpresa, gmailLabels: gmailLabels };
+}
+
+function matchClienteFromEmailOrCompany_(idx, emailStr, empresaStr) {
+  const emailLow = String(emailStr || '').trim().toLowerCase();
+  const empLow = String(empresaStr || '').trim().toLowerCase();
+  if (empLow && idx.byEmpresa[empLow]) return idx.byEmpresa[empLow];
+  if (emailLow && idx.byEmail[emailLow]) return idx.byEmail[emailLow];
+  if (emailLow && emailLow.indexOf('@') > 0) {
+    const dom = emailLow.split('@')[1];
+    if (dom && idx.byDomain[dom]) return idx.byDomain[dom];
+  }
+  return '';
+}
+
+function extractCleanEmail_(rawFrom) {
+  const m = String(rawFrom || '').match(/<([^>]+)>/);
+  return (m ? m[1] : String(rawFrom || '')).trim().toLowerCase();
+}
+
+function handleIngestWebLead_(body) {
+  const expected = getWebhookSecret_();
+  const provided = String(body.webhookKey || (body.data && body.data.webhookKey) || '').trim();
+  if (!provided || provided !== expected) {
+    const err = new Error('webhookKey inválida o ausente.');
+    err.code = 'WEBHOOK_UNAUTHORIZED';
+    throw err;
+  }
+  const d = body.data || {};
+  const nombre = String(d.nombre || d.name || '').trim();
+  const empresa = String(d.empresa || d.company || '').trim();
+  const email = String(d.email || '').trim().toLowerCase();
+  const telefono = String(d.telefono || d.phone || '').trim();
+  const mensaje = String(d.mensaje || d.message || d.resumen || '').trim();
+  const origenUrl = String(d.origenUrl || d.url || '').trim();
+  if (!mensaje && !nombre && !email) {
+    throw new Error('Payload Web vacío: se requiere al menos nombre, email o mensaje.');
+  }
+
+  const rawExt = String(d.externalId || '').trim();
+  const digestSeed = (email || nombre) + '|' + todayIso_() + '|' + mensaje.slice(0, 80);
+  const extId = rawExt ? ('web:' + rawExt) : ('web:' + bytesToHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, digestSeed)).slice(0, 16));
+
+  const comSheet = getOrCreateSheet_('comunicaciones');
+  const existing = readSheetObjects_('comunicaciones');
+  for (let i = 0; i < existing.length; i++) {
+    if (String(existing[i]['ID Externo'] || '').trim() === extId) {
+      return { status: 'ok', duplicated: true, externalId: extId, message: 'Registro Web ya existía (omitido por idempotencia).' };
+    }
+  }
+
+  const identityIdx = buildClientIdentityIndex_();
+  const matchedCliente = matchClienteFromEmailOrCompany_(identityIdx, email, empresa);
+  const nextId = nextPrefixedId_(comSheet, SHEET_SCHEMAS.comunicaciones.idHeaders, 'COM');
+  const remitenteDisplay = [nombre, email ? '<' + email + '>' : '', telefono, empresa ? '(' + empresa + ')' : ''].filter(Boolean).join(' ');
+
+  appendRecord_(comSheet, {
+    'ID Com': nextId,
+    'Fecha': todayIso_(),
+    'Cliente': matchedCliente || empresa,
+    'Proyecto': String(d.proyecto || '').trim(),
+    'Canal': 'Web',
+    'Sentido': 'recibido',
+    'Participantes': remitenteDisplay || 'Formulario Web',
+    'Resumen Ejecutivo': mensaje.slice(0, 400),
+    'Acuerdos / Compromisos': '',
+    'Próxima Acción': String(d.proximaAccion || 'Calificar consulta web').trim(),
+    'Responsable Seguimiento': String(d.responsable || '').trim(),
+    'Fecha Límite': todayIso_(),
+    'Estado Revisión': 'por_revisar',
+    'Origen Ingesta': 'web',
+    'ID Externo': extId,
+    'Remitente / Email': remitenteDisplay,
+    'Asunto': String(d.asunto || 'Formulario Web Outside Co.').trim(),
+    'Enlace Origen': origenUrl
+  });
+
+  return { status: 'ok', id: nextId, externalId: extId, estadoRevision: 'por_revisar', message: 'Lead Web ingresado en bandeja "A revisar".' };
+}
+
+function handleSyncGmailInbox_(d, authUser) {
+  const daysBack = Math.min(30, Math.max(1, Number((d && d.daysBack) || 14)));
+  const maxThreads = Math.min(40, Math.max(5, Number((d && d.maxThreads) || 25)));
+  const identityIdx = buildClientIdentityIndex_();
+  const comSheet = getOrCreateSheet_('comunicaciones');
+  const existingRows = readSheetObjects_('comunicaciones');
+  const seenExt = {};
+  existingRows.forEach(function (r) {
+    const ext = String(r['ID Externo'] || '').trim();
+    if (ext) seenExt[ext] = true;
+  });
+
+  const labelQueries = identityIdx.gmailLabels.map(function (item) {
+    return 'label:"' + item.label.replace(/"/g, '') + '"';
+  });
+  const domainQueries = Object.keys(identityIdx.byDomain).map(function (dom) {
+    return 'from:@' + dom + ' OR to:@' + dom;
+  });
+  const baseQuery = (labelQueries.length > 0 || domainQueries.length > 0)
+    ? '(' + labelQueries.concat(domainQueries).join(' OR ') + ') newer_than:' + daysBack + 'd -category:promotions -category:social'
+    : 'in:inbox newer_than:' + Math.min(daysBack, 7) + 'd -category:promotions -category:social -category:updates -from:noreply -from:no-reply';
+
+  const threads = GmailApp.search(baseQuery, 0, maxThreads);
+  const myEmail = String((authUser && authUser.email) || Session.getActiveUser().getEmail() || '').trim().toLowerCase();
+  const tz = getSpreadsheetTimeZone_();
+  let addedCount = 0;
+  let skippedCount = 0;
+  let nextSeq = parseInt((nextPrefixedId_(comSheet, SHEET_SCHEMAS.comunicaciones.idHeaders, 'COM').match(/(\\d+)$/) || ['0', '1'])[1], 10) || 1;
+
+  threads.forEach(function (thread) {
+    const threadLabels = thread.getLabels().map(function (l) { return l.getName().toLowerCase(); });
+    let labelCliente = '';
+    for (let i = 0; i < identityIdx.gmailLabels.length; i++) {
+      if (threadLabels.indexOf(identityIdx.gmailLabels[i].label.toLowerCase()) >= 0) {
+        labelCliente = identityIdx.gmailLabels[i].empresa;
+        break;
+      }
+    }
+
+    const messages = thread.getMessages();
+    const lastMsg = messages[messages.length - 1];
+    if (!lastMsg) return;
+    const extId = 'gmail:' + lastMsg.getId();
+    if (seenExt[extId]) {
+      skippedCount++;
+      return;
+    }
+
+    const fromRaw = String(lastMsg.getFrom() || '').trim();
+    const fromEmail = extractCleanEmail_(fromRaw);
+    if (fromEmail.indexOf('noreply') >= 0 || fromEmail.indexOf('no-reply') >= 0 || fromEmail.indexOf('mailer-daemon') >= 0) {
+      skippedCount++;
+      return;
+    }
+    try {
+      const unsub = lastMsg.getHeader ? lastMsg.getHeader('List-Unsubscribe') : '';
+      if (unsub) {
+        skippedCount++;
+        return;
+      }
+    } catch (hdrErr) {}
+
+    const isOutbound = Boolean(myEmail && fromEmail === myEmail);
+    const toRaw = String(lastMsg.getTo() || '').trim();
+    const counterEmail = isOutbound ? extractCleanEmail_(toRaw) : fromEmail;
+    const matchedCliente = labelCliente || matchClienteFromEmailOrCompany_(identityIdx, counterEmail, '');
+    const subject = String(lastMsg.getSubject() || thread.getFirstMessageSubject() || 'Correo Gmail').trim();
+    const plainBody = String(lastMsg.getPlainBody() || '').replace(/\\s+/g, ' ').trim();
+    const comId = 'COM-' + ('000' + nextSeq).slice(-3);
+    nextSeq++;
+
+    appendRecord_(comSheet, {
+      'ID Com': comId,
+      'Fecha': Utilities.formatDate(lastMsg.getDate(), tz, 'yyyy-MM-dd'),
+      'Cliente': matchedCliente,
+      'Proyecto': '',
+      'Canal': 'Mail',
+      'Sentido': isOutbound ? 'generado' : 'recibido',
+      'Participantes': isOutbound ? toRaw : fromRaw,
+      'Resumen Ejecutivo': plainBody.slice(0, 320) || subject,
+      'Acuerdos / Compromisos': '',
+      'Próxima Acción': isOutbound ? 'Esperar respuesta' : 'Responder / revisar correo',
+      'Responsable Seguimiento': authUser ? authUser.nombre : '',
+      'Fecha Límite': todayIso_(),
+      'Estado Revisión': 'por_revisar',
+      'Origen Ingesta': 'gmail',
+      'ID Externo': extId,
+      'Remitente / Email': isOutbound ? toRaw : fromRaw,
+      'Asunto': subject,
+      'Enlace Origen': 'https://mail.google.com/mail/u/0/#all/' + thread.getId()
+    });
+
+    seenExt[extId] = true;
+    addedCount++;
+  });
+
+  const msg = addedCount > 0
+    ? addedCount + ' correo(s) nuevo(s) enviado(s) a la bandeja "A revisar".'
+    : 'Gmail sincronizado sin mensajes nuevos pendientes (' + skippedCount + ' ya procesados).';
+  return { addedCount: addedCount, skippedCount: skippedCount, message: msg };
+}
+
+function cronSyncGmailComunicaciones() {
+  const res = handleSyncGmailInbox_({ daysBack: 14, maxThreads: 25 }, { email: Session.getActiveUser().getEmail(), nombre: '' });
+  Logger.log(res.message);
 }
 
 function handleSendEmailProyecto_(d, authUser) {
@@ -533,7 +810,11 @@ function handleSendEmailProyecto_(d, authUser) {
     acuerdos: 'Correo enviado vía Gmail desde CRM Outside Co.',
     proximaAccion: d.proximaAccion || '',
     responsable: authUser ? authUser.nombre : '',
-    fechaLimite: todayIso_()
+    fechaLimite: todayIso_(),
+    estadoRevision: 'aprobado',
+    origenIngesta: 'manual',
+    asunto: subject,
+    remitente: to
   }, authUser);
 
   return 'Correo enviado a ' + to + ' y registrado en Bitácora.';

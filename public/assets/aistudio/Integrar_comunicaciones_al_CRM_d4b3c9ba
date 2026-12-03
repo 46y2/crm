@@ -1,0 +1,877 @@
+﻿Integrar comunicaciones al CRM
+https://gemini.google.com/app/26433ceb27eb52e5
+
+
+User prompt: Quiero rastrear comunicaciones desde distintas fuentes como mail web, instagram, linkedin, whatsapp. Las quiero llevar a mi CRM. Cuál es la mejor alternativa? Python? Api?
+Response: La respuesta corta: no es "Python o API", sino APIs (o conectores unificados) + Python como pegamento/backend para normalizar y guardar esos mensajes en tu CRM (46y2/control_de_proyectos para Outside Co.).
+Python por sí solo no "lee" WhatsApp, Instagram o LinkedIn de forma mágica y estable sin APIs o integraciones que expongan esos eventos: hacer scraping directo de esas plataformas rompe rápido o expone cuentas a bloqueos. En cambio, usar APIs/webhooks para recibir los eventos y Python para limpiar el texto, vincularlo al cliente/proyecto correcto y escribirlo en tu CRM te da control total sin depender de un CRM comercial inflado.
+1. Qué conviene según cada canal
+
+
+Canal
+	Vía más limpia para tu CRM
+	Qué te entrega
+	Web
+	Formulario/endpoint propio (POST /webhook/web) + eventos en tu sitio
+	Nombre, empresa, correo, motivo de contacto y URL/campaña de origen al instante.
+	Mail (Gmail / Google Workspace)
+	Gmail API o Apps Script / webhook de correo
+	Asunto, remitente, hilo, cuerpo y adjuntos asociados al contacto o cuenta.
+	Instagram
+	Meta Graph API (cuenta profesional/creador) o API unificada
+	Mensajes directos (DM) y comentarios relevantes ligados a la conversación.
+	WhatsApp
+	WhatsApp Cloud API (Meta) o proveedor BSP / API unificada
+	Mensajes entrantes/salientes, teléfono normalizado (formato E.164) y estados de lectura.
+	LinkedIn
+	API unificada de mensajería (ej. Unipile) o registro manual/asistido
+	La API oficial de LinkedIn es muy restrictiva para mensajería general; una API unificada centraliza hilos y respuestas vía webhooks.
+	2. Arquitectura práctica para tu CRM actual
+Dado que operas con pocos clientes y proyectos y un volumen acotado de comunicaciones en Outside Co., te conviene evitar arquitecturas pesadas y montar un flujo simple en 3 piezas:
+1. Entrada (APIs / Webhooks / Formularios): cada canal dispara un evento o consulta cuando llega un mensaje o correo.
+2. Procesamiento en Python: un pequeño servicio o script (por ejemplo en FastAPI/Flask o tareas programadas) que:
+   * Normaliza todos los eventos a un mismo esquema (canal, fecha, contacto, empresa, resumen, enlace_hilo, estado).
+   * Cruza por correo, teléfono o nombre de empresa/proyecto (por ejemplo CD UC, Club Metro / Metro MUV, Iplacex, Aeropuerto de Santiago Pudahuel o nuevos prospectos) para no duplicar fichas.
+3. Persistencia en tu CRM: guarda el registro en tu backend actual (Google Sheets o la base de datos hacia la que escales) y muestra el historial cronológico dentro del cliente o deal.
+3. Por qué no conviene hacerlo 100% a mano ni 100% con Python puro
+* Solo Python sin APIs: depender de automatizaciones de navegador o scraping en LinkedIn, Instagram o WhatsApp es frágil y arriesgado para cuentas de trabajo.
+* Solo APIs sin código/orquestación: cada plataforma manda datos con formatos distintos; necesitas una capa en Python (o automatización ligera) que unifique campos y asocie cada mensaje al cliente y proyecto correcto.
+* Empezar por todos los canales a la vez: conecta primero Web + Mail + WhatsApp, y suma Instagram y LinkedIn en una segunda pasada.
+Sources
+1. Integra la mensajería de LinkedIn y WhatsApp en tu CRM a ... - Unipile
+2. Integrar WhatsApp Business API con tu CRM - Chattigo
+________________
+
+
+User prompt: Diseña el esquema de datos y el flujo en Python para unificar mensajes de web, mail, WhatsApp, Instagram y LinkedIn en mi CRM.
+Response: Para alimentar la vista de Activity, Engagement y Follow Up de 46y2/control_de_proyectos sin duplicar contactos ni saturar la base de datos de Outside Co., el diseño debe desacoplar la captura por canal (webhooks o consultas periódicas) de un modelo único de interacciones en el CRM.
+1. Esquema de datos unificado (tablas / pestañas en el CRM)
+En lugar de crear una tabla distinta por canal, usa dos estructuras centrales: una para resolver la identidad del interlocutor y otra para el registro cronológico de comunicaciones.
+A. contactos (resolución de identidad multicanal)
+Permite que un mensaje por LinkedIn, un correo y un WhatsApp de la misma persona caigan bajo la misma ficha y cliente.
+
+
+Campo
+	Tipo
+	Descripción / Ejemplo
+	contacto_id
+	string (PK)
+	ID único interno (CNT-001).
+	cliente_id
+	string (FK)
+	Vínculo al cliente/cuenta (CLI-CDUC, CLI-METRO, CLI-IPLACEX, CLI-SCL, etc.).
+	proyecto_id
+	string (FK, opcional)
+	Vínculo directo si el contacto pertenece a un proyecto o deal activo.
+	nombre_completo
+	string
+	Nombre normalizado del contacto.
+	cargo
+	string
+	Rol o área (ej. Gerente Comercial).
+	email_principal
+	string
+	En minúsculas y sin espacios (nombre@empresa.cl).
+	telefono_e164
+	string
+	Formato internacional limpio (+56912345678) para cruzar WhatsApp.
+	linkedin_url
+	string
+	Slug o URL limpia del perfil de LinkedIn.
+	instagram_handle
+	string
+	Usuario sin @ (usuario_ig).
+	owner
+	string
+	Responsable interno en Outside Co.
+	B. comunicaciones (log unificado para Activity y Follow Up)
+
+
+Campo
+	Tipo
+	Descripción / Ejemplo
+	comm_id
+	string (PK)
+	Hash determinista (sha256 de canal + external_msg_id) para evitar duplicados (idempotencia).
+	timestamp_utc
+	datetime (ISO 8601)
+	Fecha y hora exacta del mensaje (2026-12-03T15:30:00Z).
+	canal
+	enum
+	web | email | whatsapp | instagram | linkedin
+	direccion
+	enum
+	inbound (entrante) | outbound (saliente)
+	contacto_id
+	string (FK)
+	Contacto resuelto (o UNASSIGNED si es un lead nuevo por clasificar).
+	cliente_id
+	string (FK)
+	Cuenta asociada (derivada del contacto o dominio del correo).
+	proyecto_id
+	string (FK, opcional)
+	Deal o proyecto asociado.
+	thread_id
+	string
+	ID de conversación/hilo original para agrupar respuestas.
+	asunto_o_contexto
+	string
+	Asunto del mail, formulario web de origen o primer fragmento del chat.
+	resumen
+	string
+	Primeros 280 caracteres limpios del mensaje (para mostrar en tarjetas Activity).
+	contenido_completo
+	text
+	Cuerpo completo en texto plano (sin HTML ni firmas repetidas).
+	url_origen
+	string
+	Enlace directo al hilo en Gmail, LinkedIn, Meta Business o CRM.
+	requiere_followup
+	boolean
+	true si es inbound sin respuesta posterior del owner.
+	fecha_followup
+	date
+	Fecha sugerida o comprometida para el próximo paso.
+	estado
+	enum
+	pendiente | respondido | archivado
+	2. Flujo de ingesta y normalización en Python
+La arquitectura recomendada es un microservicio ligero en FastAPI con dos modos de entrada: Webhooks en tiempo real (Web, WhatsApp, Instagram, API unificada de LinkedIn) y un worker programado (cada 5–10 min para Gmail o canales sin webhook activo).
+[Web Form / Gmail / WhatsApp / IG / LinkedIn]
+                    │
+                    ▼  (Payloads heterogéneos)
+      ┌───────────────────────────┐
+      │  1. Adaptadores de Canal  │  -> Traducen cada JSON a CanonicalMessage
+      └───────────────────────────┘
+                    │
+                    ▼
+      ┌───────────────────────────┐
+      │  2. Normalizador & Hash   │  -> Limpia teléfonos (+569...), emails y texto
+      └───────────────────────────┘
+                    │
+                    ▼
+      ┌───────────────────────────┐
+      │  3. Resolución Identidad  │  -> Busca en `contactos` (email -> tel -> handle -> dominio)
+      └───────────────────────────┘
+                    │
+                    ▼
+      ┌───────────────────────────┐
+      │  4. Persistencia & Rules  │  -> Upsert en `comunicaciones` + marca Follow Up
+      └───────────────────────────┘
+
+Implementación base en Python (Pydantic + FastAPI)
+Este patrón permite agregar o cambiar proveedores sin tocar la lógica central del CRM:
+from datetime import datetime, timezone
+from enum import Enum
+import hashlib
+import re
+from typing import Optional
+from pydantic import BaseModel, Field
+
+
+class Canal(str, Enum):
+   WEB = "web"
+   EMAIL = "email"
+   WHATSAPP = "whatsapp"
+   INSTAGRAM = "instagram"
+   LINKEDIN = "linkedin"
+
+
+class Direccion(str, Enum):
+   INBOUND = "inbound"
+   OUTBOUND = "outbound"
+
+
+class CanonicalMessage(BaseModel):
+   external_id: str
+   canal: Canal
+   direccion: Direccion
+   timestamp_utc: datetime
+   thread_id: str
+   # Identificadores crudos disponibles según el canal
+   nombre_remitente: Optional[str] = None
+   empresa_remitente: Optional[str] = None
+   email: Optional[str] = None
+   telefono: Optional[str] = None
+   linkedin_url: Optional[str] = None
+   instagram_handle: Optional[str] = None
+   # Contenido
+   asunto: Optional[str] = None
+   texto: str
+   url_origen: Optional[str] = None
+
+
+def generar_comm_id(canal: Canal, external_id: str) -> str:
+   raw = f"{canal.value}:{external_id}".encode("utf-8")
+   return hashlib.sha256(raw).hexdigest()[:16]
+
+
+def normalizar_telefono_cl(telefono: Optional[str]) -> Optional[str]:
+   if not telefono:
+       return None
+   digitos = re.sub(r"\D", "", telefono)
+   if digitos.startswith("56") and len(digitos) == 11:
+       return f"+{digitos}"
+   if len(digitos) == 9 and digitos.startswith("9"):
+       return f"+56{digitos}"
+   return f"+{digitos}" if digitos else None
+
+
+def limpiar_texto(texto: str, max_len: int = 280) -> str:
+   limpio = re.sub(r"\s+", " ", texto).strip()
+   return limpio[:max_len] + ("…" if len(limpio) > max_len else "")
+
+3. Reglas de cruce (Identity Resolution) y Follow Up
+Para que tu CRM no se llene de basura ni requiera carga manual constante, aplica estas reglas en el paso 3 y 4 del pipeline:
+1. Orden de prioridad para vincular el contacto:
+   * Exacto por canal: email_principal → telefono_e164 → linkedin_url → instagram_handle.
+   * Por dominio corporativo (si es correo nuevo): si llega un correo de @uc.cl o @metro.cl, se asocia automáticamente al cliente_id correspondiente y crea el contacto nuevo bajo esa cuenta.
+   * Lead nuevo (ej. formulario web o DM frío): si no hay coincidencia, crea un registro en leads / contactos con estado nuevo y cliente_id = None para que aparezca en la tarjeta Leads del dashboard.
+2. Automatización del estado Follow Up:
+   * Cuando entra un mensaje inbound de un contacto vinculado a un deal o cliente activo, el sistema marca requiere_followup = True y actualiza ultima_actividad en la ficha del proyecto.
+   * Cuando detecta un mensaje outbound tuyo en el mismo thread_id con timestamp_utc posterior, cierra automáticamente el pendiente (requiere_followup = False, estado = "respondido").
+3. Filtros anti-ruido (clave en Gmail e Instagram):
+   * Ignorar correos de listas, newsletters o notificaciones automáticas (List-Unsubscribe en headers o remitentes no-reply@).
+   * En Instagram, ingestar únicamente mensajes directos (messages) y descartar reacciones rápidas (emojis aislados) o menciones en historias salvo que incluyan texto.
+¿Quieres que prepare los adaptadores concretos para los primeros canales (por ejemplo, el endpoint para el formulario web de Outside Co. + el conector de Gmail API hacia Google Sheets/PostgreSQL)?
+________________
+
+
+User prompt: Quiero hacer un par de precisiones antes: este esl elistado de canales actuales: Reunión Presencial Videollamada Email WhatsApp Workshop Linkedin Web Instagram Tik Tok Facebook
+Response: Con esos 10 canales, conviene dividir el modelo en dos:
+1. Canales digitales con evento o hilo (email, whatsapp, linkedin, web, instagram, tiktok, facebook): pueden llegar vía API, webhook, formulario o conector/registro rápido.
+2. Instancias presenciales o sincrónicas (reunion_presencial, videollamada, workshop): no tienen "webhook automático de chat", pero son clave en consultoría para Activity, Roadmap/Journey y Follow Up (por ejemplo, una reunión o workshop de diseño o descubrimiento con un cliente).
+1. Ajuste del enum de Canal en Python y en el CRM
+class Canal(str, Enum):
+   REUNION_PRESENCIAL = "reunion_presencial"
+   VIDEOLLAMADA = "videollamada"
+   EMAIL = "email"
+   WHATSAPP = "whatsapp"
+   WORKSHOP = "workshop"
+   LINKEDIN = "linkedin"
+   WEB = "web"
+   INSTAGRAM = "instagram"
+   TIKTOK = "tiktok"
+   FACEBOOK = "facebook"
+
+2. Cómo tratar cada grupo sin ensuciar el flujo
+A. Sincrónicos y presenciales (reunion_presencial, videollamada, workshop)
+* Cómo entran: desde un registro rápido en el CRM (al cerrar la sesión o al agendar), o mediante una integración ligera con calendario/notas de reunión.
+* Qué campos cobran más valor:
+   * duracion_min (opcional, útil en workshops o sesiones de trabajo).
+   * participantes (lista o texto de asistentes del cliente y de Outside Co.).
+   * acuerdos_o_hitos / resumen: decisiones, entregables comprometidos o hitos que alimentan el Roadmap / Journey y disparan requiere_followup = True si queda una acción pendiente.
+B. Digitales / sociales (email, whatsapp, linkedin, web, instagram, tiktok, facebook)
+* Alta prioridad / interacción directa: web, email, whatsapp, linkedin, instagram y facebook (mensajes directos o comentarios relevantes).
+* TikTok: la API oficial es más acotada para mensajería directa comercial que Meta/WhatsApp; si el volumen es bajo, conviene combinar captura de leads/comentarios o registro rápido cuando una conversación pasa de TikTok a WhatsApp, correo o reunión.
+3. Campos extra útiles en comunicaciones para tu listado
+
+
+Campo
+	Uso con estos 10 canales
+	modalidad
+	asincronico (mail, web, redes, WhatsApp) vs. sincronico (reunión presencial, videollamada, workshop).
+	duracion_min
+	Entero opcional; práctico para reunion_presencial, videollamada y workshop.
+	asistentes
+	Útil cuando hay varias personas en una reunión o workshop (más allá de un solo contacto_id).
+	tiktok_handle
+	Campo opcional en contactos para completar la identidad social junto a linkedin_url e instagram_handle.
+	¿Quieres que ajustemos el código base con estos 10 canales o que definamos primero cómo registrar rápido una reunión presencial, videollamada o workshop para que quede ligada al proyecto y al follow up?
+________________
+
+
+User prompt: Probablemente no vamos a tener todos los canales activos por un tiempo. Me gustaría comenzar por Reunión Presencial Videollamada Email WhatsApp Workshop Linkedin Web Instagram
+Response: Para arrancar con esos 8 canales activos (dejando TikTok y Facebook fuera por ahora) en 46y2/control_de_proyectos para Outside Co., conviene dividirlos según cómo entran y qué peso tienen en el día a día:
+1. Captura automática o semi-automática (web, email, whatsapp, instagram): traen leads, consultas y seguimiento continuo sin tipeo manual repetitivo.
+2. Registro rápido o conector asistido (reunion_presencial, videollamada, workshop, linkedin): son clave para el avance del proyecto, acuerdos y relaciones ejecutivas, sin exigir integraciones pesadas desde el día uno.
+1. enum de canales activos en Python
+from datetime import datetime, timezone
+from enum import Enum
+import hashlib
+import re
+from typing import Optional
+from pydantic import BaseModel
+
+
+class Canal(str, Enum):
+   REUNION_PRESENCIAL = "reunion_presencial"
+   VIDEOLLAMADA = "videollamada"
+   EMAIL = "email"
+   WHATSAPP = "whatsapp"
+   WORKSHOP = "workshop"
+   LINKEDIN = "linkedin"
+   WEB = "web"
+   INSTAGRAM = "instagram"
+
+
+class Modalidad(str, Enum):
+   SINCRONICO = "sincronico"
+   ASINCRONICO = "asincronico"
+
+
+class Direccion(str, Enum):
+   INBOUND = "inbound"
+   OUTBOUND = "outbound"
+
+2. Esquema unificado para los 8 canales
+Mantiene la misma base en contactos y comunicaciones, agregando solo lo necesario para sesiones sincrónicas y perfiles sociales activos:
+Tabla contactos
+* contacto_id (string, PK)
+* cliente_id (string, FK opcional — ej. CLI-CDUC, CLI-METRO, CLI-IPLACEX, CLI-SCL, CLI-WELLNESS)
+* proyecto_id (string, FK opcional)
+* nombre_completo (string)
+* cargo (string)
+* email_principal (string)
+* telefono_e164 (string)
+* linkedin_url (string)
+* instagram_handle (string)
+* owner (string)
+Tabla comunicaciones
+* comm_id (string, PK — hash sha256 de canal + external_id)
+* timestamp_utc (datetime, ISO 8601)
+* canal (enum de los 8 canales activos)
+* modalidad (sincronico para reunión presencial, videollamada y workshop; asincronico para email, WhatsApp, LinkedIn, web e Instagram)
+* direccion (inbound | outbound | bidireccional para sesiones con el cliente)
+* contacto_id (string, FK)
+* cliente_id (string, FK)
+* proyecto_id (string, FK opcional)
+* thread_id (string)
+* asunto_o_contexto (string)
+* resumen (string)
+* contenido_completo (text)
+* duracion_min (integer, opcional — útil en reuniones, videollamadas y workshops)
+* asistentes (string, opcional — útil en reuniones y workshops con varias contrapartes)
+* url_origen (string, opcional)
+* requiere_followup (boolean)
+* fecha_followup (date, opcional)
+* estado (pendiente | respondido | archivado)
+3. Modelo canónico y helpers en Python (listos para conectar)
+CANALES_SINCRONICOS = {
+   Canal.REUNION_PRESENCIAL,
+   Canal.VIDEOLLAMADA,
+   Canal.WORKSHOP,
+}
+
+
+class CanonicalMessage(BaseModel):
+   external_id: str
+   canal: Canal
+   direccion: Direccion = Direccion.INBOUND
+   timestamp_utc: datetime
+   thread_id: str
+   nombre_remitente: Optional[str] = None
+   empresa_remitente: Optional[str] = None
+   email: Optional[str] = None
+   telefono: Optional[str] = None
+   linkedin_url: Optional[str] = None
+   instagram_handle: Optional[str] = None
+   asunto: Optional[str] = None
+   texto: str
+   duracion_min: Optional[int] = None
+   asistentes: Optional[str] = None
+   url_origen: Optional[str] = None
+
+   @property
+   def modalidad(self) -> Modalidad:
+       if self.canal in CANALES_SINCRONICOS:
+           return Modalidad.SINCRONICO
+       return Modalidad.ASINCRONICO
+
+
+def generar_comm_id(canal: Canal, external_id: str) -> str:
+   raw = f"{canal.value}:{external_id}".encode("utf-8")
+   return hashlib.sha256(raw).hexdigest()[:16]
+
+
+def normalizar_telefono_cl(telefono: Optional[str]) -> Optional[str]:
+   if not telefono:
+       return None
+   digitos = re.sub(r"\D", "", telefono)
+   if digitos.startswith("56") and len(digitos) == 11:
+       return f"+{digitos}"
+   if len(digitos) == 9 and digitos.startswith("9"):
+       return f"+56{digitos}"
+   return f"+{digitos}" if digitos else None
+
+
+def limpiar_texto(texto: str, max_len: int = 280) -> str:
+   limpio = re.sub(r"\s+", " ", texto).strip()
+   return limpio[:max_len] + ("…" if len(limpio) > max_len else "")
+
+4. Orden sugerido para activar estos 8 canales
+* Fase 1 (base operativa): web + email + registro rápido de reunion_presencial, videollamada y workshop (asegura captura de prospectos y trazabilidad de hitos/acuerdos del proyecto).
+* Fase 2 (mensajería directa): whatsapp + instagram (centraliza conversaciones activas con clientes y leads).
+* Fase 3 (prospección y red): linkedin (conecta cuando quieras automatizar o registrar hilos de prospección y contacto ejecutivo).
+________________
+
+
+User prompt: Segundo, antes de inyectar automáticamente los elementos, me gustaría una lista "a revisar" (puede ser en la misma página de "Comunicaciones"), con opciones "Agregar a CRM" y "Descartar". Esto independiente de las reglas para no tener basura en las comunicaciones
+Response: Incorporar una bandeja de triage ("A revisar") dentro de la página de Comunicaciones es una excelente decisión: evita contaminar el historial de clientes, proyectos y métricas de Engagement / Follow Up con spam, cotizaciones irrelevantes o mensajes fuera de foco, incluso cuando pasen los filtros técnicos.
+1. Ajuste al flujo de ingestión (Staging → CRM)
+En lugar de escribir directo en el historial activo del CRM, todo evento entrante pasa primero por un estado de revisión:
+[8 Canales Activos]
+       │
+       ▼  (Filtros técnicos anti-spam + Normalización Python)
+┌───────────────────────────┐
+│   Bandeja "A revisar"     │  (estado_revision = "por_revisar")
+│  • Agregar a CRM          │ ──► Promueve a Comunicaciones + vincula Cliente/Proyecto/Lead
+│  • Descartar              │ ──► Marca "descartado" (no se vuelve a reingestar por comm_id)
+└───────────────────────────┘
+
+Ventaja clave del comm_id al descartar: al guardar el registro descartado con su comm_id (hash del mensaje original), si el conector vuelve a leer Gmail o un webhook reintenta el envío, el sistema reconoce que ya fue descartado y no lo vuelve a mostrar en "A revisar".
+2. Cambios mínimos en el esquema de comunicaciones
+Solo necesitas sumar 3 campos de control a la estructura que ya definimos (así no duplicas tablas si usas Google Sheets o una base relacional simple):
+
+
+Campo
+	Tipo
+	Valores / Uso
+	estado_revision
+	enum
+	por_revisar | aprobado | descartado
+	origen_ingesta
+	enum
+	automatico (Web, Email, WhatsApp, IG, LinkedIn) | manual (Reunión, Videollamada, Workshop)
+	revisado_por
+	string (opcional)
+	Quién aprobó o descartó el ítem y timestamp de revisión (revisado_at).
+	* Regla de visibilidad:
+   * La vista "A revisar" filtra únicamente estado_revision == "por_revisar".
+   * El historial del CRM, Activity, Engagement y Follow Up filtran únicamente estado_revision == "aprobado".
+   * Los registros creados desde el botón de carga manual de Reunión Presencial, Videollamada o Workshop entran directo con estado_revision = "aprobado", ya que los estás cargando tú mismo.
+3. Lógica de las dos acciones en el backend (Python / FastAPI)
+Acción A: Agregar a CRM (POST /comunicaciones/{comm_id}/aprobar)
+Permite confirmar o corregir el vínculo antes de inyectar al CRM:
+1. Recibe el comm_id junto con la asignación confirmada en la UI (cliente_id, proyecto_id opcional, contacto_id o flag crear_como_lead = True).
+2. Si el remitente no existía en contactos, crea la ficha de contacto o el registro en leads.
+3. Actualiza la fila en comunicaciones:
+   * estado_revision = "aprobado"
+   * Asigna cliente_id, proyecto_id y contacto_id
+   * Si es inbound, activa requiere_followup = True para que aparezca en el radar de pendientes.
+Acción B: Descartar (POST /comunicaciones/{comm_id}/descartar)
+1. Actualiza la fila en comunicaciones:
+   * estado_revision = "descartado"
+   * requiere_followup = False
+2. Opcionalmente guarda el dominio/remitente en una lista de exclusión si marcas "Ignorar futuros mensajes de este remitente".
+class EstadoRevision(str, Enum):
+   POR_REVISAR = "por_revisar"
+   APROBADO = "aprobado"
+   DESCARTADO = "descartado"
+
+
+class AprobarComunicacionRequest(BaseModel):
+   cliente_id: Optional[str] = None
+   proyecto_id: Optional[str] = None
+   contacto_id: Optional[str] = None
+   crear_como_lead: bool = False
+   requiere_followup: bool = True
+   fecha_followup: Optional[str] = None
+
+4. Cómo se ve en la página de "Comunicaciones" del CRM
+En la misma vista de Comunicaciones, puedes poner una sección superior colapsable (o una pestaña con contador: A revisar (4) | Historial CRM):
+* Cada fila o tarjeta en "A revisar" muestra:
+   * Badge del canal (Email, Web, WhatsApp, Instagram, LinkedIn) + fecha/hora.
+   * Remitente detectado (nombre, correo/teléfono/handle y empresa sugerida si hizo match por dominio).
+   * Asunto y resumen de 2 líneas (expandible para ver el texto completo).
+   * Selector rápido pre-llenado si el sistema encontró coincidencia (Cliente / Proyecto o Nuevo Lead).
+   * Dos botones directos: Agregar a CRM y Descartar.
+¿Quieres que armemos el código completo del endpoint en Python + el bloque UI para integrarlo directo en 46y2/control_de_proyectos?
+________________
+
+
+User prompt: Genera los endpoints en Python (FastAPI) para listar, aprobar y descartar comunicaciones 'a revisar', conectados al esquema unificado.
+Response: Aquí tienes la implementación en FastAPI conectada al esquema unificado (contactos, comunicaciones, leads) para 46y2/control_de_proyectos. El código usa una interfaz de repositorio (ComunicacionesStore) desacoplada para que puedas conectarlo tanto a Google Sheets (como en tu setup actual) como a una base SQL/JSON sin reescribir las rutas.
+1. Modelos y contratos de datos (models.py)
+from datetime import date, datetime, timezone
+from enum import Enum
+from typing import Optional
+from pydantic import BaseModel, Field
+
+
+class Canal(str, Enum):
+   REUNION_PRESENCIAL = "reunion_presencial"
+   VIDEOLLAMADA = "videollamada"
+   EMAIL = "email"
+   WHATSAPP = "whatsapp"
+   WORKSHOP = "workshop"
+   LINKEDIN = "linkedin"
+   WEB = "web"
+   INSTAGRAM = "instagram"
+
+
+class Modalidad(str, Enum):
+   SINCRONICO = "sincronico"
+   ASINCRONICO = "asincronico"
+
+
+class Direccion(str, Enum):
+   INBOUND = "inbound"
+   OUTBOUND = "outbound"
+   BIDIRECCIONAL = "bidireccional"
+
+
+class EstadoRevision(str, Enum):
+   POR_REVISAR = "por_revisar"
+   APROBADO = "aprobado"
+   DESCARTADO = "descartado"
+
+
+class EstadoSeguimiento(str, Enum):
+   PENDIENTE = "pendiente"
+   RESPONDIDO = "respondido"
+   ARCHIVADO = "archivado"
+
+
+class ComunicacionRecord(BaseModel):
+   comm_id: str
+   timestamp_utc: datetime
+   canal: Canal
+   modalidad: Modalidad
+   direccion: Direccion
+   contacto_id: Optional[str] = None
+   cliente_id: Optional[str] = None
+   proyecto_id: Optional[str] = None
+   thread_id: str
+   asunto_o_contexto: Optional[str] = None
+   resumen: str
+   contenido_completo: str
+   duracion_min: Optional[int] = None
+   asistentes: Optional[str] = None
+   url_origen: Optional[str] = None
+   requiere_followup: bool = False
+   fecha_followup: Optional[date] = None
+   estado: EstadoSeguimiento = EstadoSeguimiento.PENDIENTE
+   estado_revision: EstadoRevision = EstadoRevision.POR_REVISAR
+   origen_ingesta: str = "automatico"
+   revisado_por: Optional[str] = None
+   revisado_at: Optional[datetime] = None
+   # Metadatos auxiliares para la UI de revisión (no rompen el esquema base)
+   remitente_display: Optional[str] = None
+   identificador_remitente: Optional[str] = None
+   cliente_sugerido_id: Optional[str] = None
+   proyecto_sugerido_id: Optional[str] = None
+
+
+class AprobarComunicacionRequest(BaseModel):
+   cliente_id: Optional[str] = None
+   proyecto_id: Optional[str] = None
+   contacto_id: Optional[str] = None
+   crear_contacto_si_no_existe: bool = True
+   crear_como_lead: bool = False
+   requiere_followup: bool = True
+   fecha_followup: Optional[date] = None
+   revisado_por: str = Field(default="ricardo")
+
+
+class DescartarComunicacionRequest(BaseModel):
+   motivo: Optional[str] = None
+   bloquear_remitente: bool = False
+   revisado_por: str = Field(default="ricardo")
+
+
+class AccionRespuesta(BaseModel):
+   comm_id: str
+   estado_revision: EstadoRevision
+   contacto_id: Optional[str] = None
+   cliente_id: Optional[str] = None
+   proyecto_id: Optional[str] = None
+   lead_creado: bool = False
+   requiere_followup: bool
+   mensaje: str
+
+2. Capa de persistencia desacoplada (store.py)
+Esta clase encapsula la lectura/escritura sobre la tabla o pestaña comunicaciones y la resolución/creación de contactos y leads. Cuando conectes Google Sheets o Postgres, solo reemplazas los métodos internos de ComunicacionesStore.
+from datetime import datetime, timezone
+from typing import Optional, Protocol, Tuple
+from models import (
+   AprobarComunicacionRequest,
+   Canal,
+   ComunicacionRecord,
+   DescartarComunicacionRequest,
+   EstadoRevision,
+   EstadoSeguimiento,
+)
+
+
+class ComunicacionesStore(Protocol):
+   def listar_por_revision(
+       self,
+       estado_revision: EstadoRevision = EstadoRevision.POR_REVISAR,
+       canal: Optional[Canal] = None,
+       limit: int = 50,
+       offset: int = 0,
+   ) -> Tuple[list[ComunicacionRecord], int]: ...
+
+   def obtener(self, comm_id: str) -> Optional[ComunicacionRecord]: ...
+
+   def aprobar(
+       self, comm_id: str, payload: AprobarComunicacionRequest
+   ) -> Optional[Tuple[ComunicacionRecord, bool]]: ...
+
+   def descartar(
+       self, comm_id: str, payload: DescartarComunicacionRequest
+   ) -> Optional[ComunicacionRecord]: ...
+
+
+class InMemoryComunicacionesStore:
+   """Implementación en memoria lista para pruebas locales; intercambiable por Sheets/SQL."""
+
+   def __init__(self) -> None:
+       self.comunicaciones: dict[str, ComunicacionRecord] = {}
+       self.contactos: dict[str, dict] = {}
+       self.leads: dict[str, dict] = {}
+       self.bloqueados: set[str] = set()
+
+   def listar_por_revision(
+       self,
+       estado_revision: EstadoRevision = EstadoRevision.POR_REVISAR,
+       canal: Optional[Canal] = None,
+       limit: int = 50,
+       offset: int = 0,
+   ) -> Tuple[list[ComunicacionRecord], int]:
+       items = [
+           c
+           for c in self.comunicaciones.values()
+           if c.estado_revision == estado_revision and (canal is None or c.canal == canal)
+       ]
+       # Más recientes primero para triage ágil
+       items.sort(key=lambda x: x.timestamp_utc, reverse=True)
+       total = len(items)
+       return items[offset : offset + limit], total
+
+   def obtener(self, comm_id: str) -> Optional[ComunicacionRecord]:
+       return self.comunicaciones.get(comm_id)
+
+   def _asegurar_contacto_o_lead(
+       self, comm: ComunicacionRecord, payload: AprobarComunicacionRequest
+   ) -> Tuple[Optional[str], bool]:
+       lead_creado = False
+       contacto_id = payload.contacto_id or comm.contacto_id
+
+       if payload.crear_como_lead and not payload.cliente_id and not comm.cliente_id:
+           lead_id = f"LEAD-{comm.comm_id[:8].upper()}"
+           if lead_id not in self.leads:
+               self.leads[lead_id] = {
+                   "lead_id": lead_id,
+                   "nombre": comm.remitente_display or "Contacto sin nombre",
+                   "identificador": comm.identificador_remitente,
+                   "canal_origen": comm.canal.value,
+                   "estado": "nuevo",
+                   "creado_at": datetime.now(timezone.utc).isoformat(),
+               }
+               lead_creado = True
+
+       if not contacto_id and payload.crear_contacto_si_no_existe:
+           contacto_id = f"CNT-{comm.comm_id[:8].upper()}"
+           if contacto_id not in self.contactos:
+               self.contactos[contacto_id] = {
+                   "contacto_id": contacto_id,
+                   "cliente_id": payload.cliente_id or comm.cliente_id,
+                   "proyecto_id": payload.proyecto_id or comm.proyecto_id,
+                   "nombre_completo": comm.remitente_display or "Sin nombre",
+                   "identificador": comm.identificador_remitente,
+                   "canal_origen": comm.canal.value,
+               }
+
+       return contacto_id, lead_creado
+
+   def aprobar(
+       self, comm_id: str, payload: AprobarComunicacionRequest
+   ) -> Optional[Tuple[ComunicacionRecord, bool]]:
+       comm = self.comunicaciones.get(comm_id)
+       if not comm:
+           return None
+
+       cliente_final = payload.cliente_id or comm.cliente_id
+       proyecto_final = payload.proyecto_id or comm.proyecto_id
+       contacto_final, lead_creado = self._asegurar_contacto_o_lead(comm, payload)
+
+       comm.cliente_id = cliente_final
+       comm.proyecto_id = proyecto_final
+       comm.contacto_id = contacto_final
+       comm.estado_revision = EstadoRevision.APROBADO
+       comm.requiere_followup = payload.requiere_followup
+       comm.fecha_followup = payload.fecha_followup
+       comm.estado = (
+           EstadoSeguimiento.PENDIENTE
+           if payload.requiere_followup
+           else EstadoSeguimiento.ARCHIVADO
+       )
+       comm.revisado_por = payload.revisado_por
+       comm.revisado_at = datetime.now(timezone.utc)
+
+       self.comunicaciones[comm_id] = comm
+       return comm, lead_creado
+
+   def descartar(
+       self, comm_id: str, payload: DescartarComunicacionRequest
+   ) -> Optional[ComunicacionRecord]:
+       comm = self.comunicaciones.get(comm_id)
+       if not comm:
+           return None
+
+       comm.estado_revision = EstadoRevision.DESCARTADO
+       comm.requiere_followup = False
+       comm.estado = EstadoSeguimiento.ARCHIVADO
+       comm.revisado_por = payload.revisado_por
+       comm.revisado_at = datetime.now(timezone.utc)
+
+       if payload.bloquear_remitente and comm.identificador_remitente:
+           self.bloqueados.add(comm.identificador_remitente.strip().lower())
+
+       self.comunicaciones[comm_id] = comm
+       return comm
+
+3. Endpoints FastAPI (router_comunicaciones.py)
+Incluye los tres endpoints operativos para la bandeja "A revisar" y la promoción/descarte hacia el CRM:
+* GET /api/comunicaciones/a-revisar: lista los ítems en por_revisar (con filtro opcional por canal y paginación) y devuelve el total_pendientes para el badge de la pestaña.
+* POST /api/comunicaciones/{comm_id}/aprobar: aprueba el ítem (estado_revision = "aprobado"), vincula cliente_id / proyecto_id / contacto_id (o crea lead / contacto) y activa el follow up si corresponde.
+* POST /api/comunicaciones/{comm_id}/descartar: marca el ítem como descartado (conservando el comm_id para no reingestar basura) y opcionalmente agrega el remitente a bloqueados.
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from models import (
+   AccionRespuesta,
+   AprobarComunicacionRequest,
+   Canal,
+   ComunicacionRecord,
+   DescartarComunicacionRequest,
+   EstadoRevision,
+)
+from pydantic import BaseModel
+from store import ComunicacionesStore, InMemoryComunicacionesStore
+
+router = APIRouter(prefix="/api/comunicaciones", tags=["Comunicaciones"])
+
+_store_singleton = InMemoryComunicacionesStore()
+
+
+def get_store() -> ComunicacionesStore:
+   return _store_singleton
+
+
+class ListaRevisionResponse(BaseModel):
+   total_pendientes: int
+   limit: int
+   offset: int
+   items: list[ComunicacionRecord]
+
+
+@router.get("/a-revisar", response_model=ListaRevisionResponse)
+def listar_comunicaciones_a_revisar(
+   canal: Optional[Canal] = Query(default=None),
+   limit: int = Query(default=30, ge=1, le=200),
+   offset: int = Query(default=0, ge=0),
+   store: ComunicacionesStore = Depends(get_store),
+) -> ListaRevisionResponse:
+   """Devuelve las comunicaciones pendientes de triage ('Agregar a CRM' / 'Descartar')."""
+   items, total = store.listar_por_revision(
+       estado_revision=EstadoRevision.POR_REVISAR,
+       canal=canal,
+       limit=limit,
+       offset=offset,
+   )
+   return ListaRevisionResponse(
+       total_pendientes=total,
+       limit=limit,
+       offset=offset,
+       items=items,
+   )
+
+
+@router.post(
+   "/{comm_id}/aprobar",
+   response_model=AccionRespuesta,
+   status_code=status.HTTP_200_OK,
+)
+def aprobar_comunicacion(
+   comm_id: str,
+   payload: AprobarComunicacionRequest,
+   store: ComunicacionesStore = Depends(get_store),
+) -> AccionRespuesta:
+   """Promueve una comunicación desde 'A revisar' al historial activo del CRM."""
+   resultado = store.aprobar(comm_id, payload)
+   if not resultado:
+       raise HTTPException(
+           status_code=status.HTTP_404_NOT_FOUND,
+           detail=f"Comunicación '{comm_id}' no encontrada.",
+       )
+
+   comm, lead_creado = resultado
+   return AccionRespuesta(
+       comm_id=comm.comm_id,
+       estado_revision=comm.estado_revision,
+       contacto_id=comm.contacto_id,
+       cliente_id=comm.cliente_id,
+       proyecto_id=comm.proyecto_id,
+       lead_creado=lead_creado,
+       requiere_followup=comm.requiere_followup,
+       mensaje="Comunicación agregada al CRM.",
+   )
+
+
+@router.post(
+   "/{comm_id}/descartar",
+   response_model=AccionRespuesta,
+   status_code=status.HTTP_200_OK,
+)
+def descartar_comunicacion(
+   comm_id: str,
+   payload: DescartarComunicacionRequest,
+   store: ComunicacionesStore = Depends(get_store),
+) -> AccionRespuesta:
+   """Descarta una comunicación de la bandeja 'A revisar' sin inyectarla al CRM."""
+   comm = store.descartar(comm_id, payload)
+   if not comm:
+       raise HTTPException(
+           status_code=status.HTTP_404_NOT_FOUND,
+           detail=f"Comunicación '{comm_id}' no encontrada.",
+       )
+
+   return AccionRespuesta(
+       comm_id=comm.comm_id,
+       estado_revision=comm.estado_revision,
+       contacto_id=comm.contacto_id,
+       cliente_id=comm.cliente_id,
+       proyecto_id=comm.proyecto_id,
+       lead_creado=False,
+       requiere_followup=False,
+       mensaje="Comunicación descartada.",
+   )
+
+4. Montaje mínimo (main.py)
+from fastapi import FastAPI
+from router_comunicaciones import router as comunicaciones_router
+
+app = FastAPI(title="Outside Co. - Control de Proyectos API")
+app.include_router(comunicaciones_router)
+
+Con esto ya tienes el contrato listo para conectar la UI de Comunicaciones (A revisar → Agregar a CRM / Descartar) y luego enchufar el adaptador real de Google Sheets o tu base de datos en ComunicacionesStore.
+________________
+
+
+User prompt: Dónde guardo estos códigos Python
+Response: Guárdalos dentro de tu repositorio 46y2/control_de_proyectos (para Outside Co.) en una carpeta dedicada al backend/servicio de comunicaciones, por ejemplo backend/comunicaciones/ o api/comunicaciones/. Así mantienes todo el código de control de proyectos y CRM en un solo lugar, versionado con Git y separado del frontend.
+1. Estructura sugerida dentro de 46y2/control_de_proyectos
+46y2/control_de_proyectos/
+├── backend/
+│   └── comunicaciones/
+│       ├── __init__.py
+│       ├── models.py               # Modelos Pydantic (Canal, ComunicacionRecord, requests)
+│       ├── store.py                # Persistencia (InMemory ahora; luego Google Sheets / DB)
+│       ├── router_comunicaciones.py# Endpoints GET /a-revisar, POST /aprobar, POST /descartar
+│       └── main.py                 # App FastAPI para levantar el servicio
+├── requirements.txt                # fastapi, uvicorn, pydantic
+└── .env.example                    # Variables de entorno (nunca subir .env con secretos)
+
+2. Qué no debes guardar ahí (y dónde va)
+* Credenciales, tokens y claves API: nunca los guardes en archivos .py ni los subas a GitHub. Ponlos en un archivo .env local (agregando .env al .gitignore) y configúralos como variables de entorno donde corra el servicio.
+* Datos reales de clientes o correos sensibles: mantén los datos de prueba o ejemplos limpios; los registros reales viven en tu Google Sheets o base de datos conectada.
+3. Cómo probarlo en local en VS Code
+1. Crea la carpeta backend/comunicaciones/ en 46y2/control_de_proyectos y guarda models.py, store.py, router_comunicaciones.py y main.py.
+2. Crea un entorno virtual e instala dependencias (fastapi, uvicorn, pydantic).
+3. Levanta el servidor desde backend/comunicaciones:
+uvicorn main:app --reload --port 8000
+
+4. Abre [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) para probar en vivo GET /api/comunicaciones/a-revisar, POST /api/comunicaciones/{comm_id}/aprobar y POST /api/comunicaciones/{comm_id}/descartar.
+________________
