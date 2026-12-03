@@ -192,7 +192,7 @@ function doPost(e) {
       case 'updateContacto': message = handleUpdateContacto_(data); break;
       case 'deleteContacto': message = handleDeleteById_('contactos', data.id, 'Contacto'); break;
       case 'createComunicacion': message = handleCreateComunicacion_(data, authUser); break;
-      case 'updateComunicacion': message = handleUpdateComunicacion_(data); break;
+      case 'updateComunicacion': message = handleUpdateComunicacion_(data, authUser); break;
       case 'deleteComunicacion': message = handleDeleteById_('comunicaciones', data.id, 'Comunicación'); break;
       case 'createEntregable': message = handleCreateEntregable_(data, authUser); break;
       case 'updateEntregable': message = handleUpdateEntregable_(data); break;
@@ -490,15 +490,34 @@ function clearSiblingPrimaryContactos_(sheet, clienteId, empresa, excludeId) {
 /* ============================================================================
    CRUD HANDLERS: COMUNICACIONES, BANDEJA "A REVISAR", GMAIL & WEBHOOK WEB
 ============================================================================ */
+function resolveAllowedCanal_(preferredKind, fallbackVal) {
+  const comSheet = findSheetBySchema_('comunicaciones');
+  const comHdr = getSheetHeadersLow_(comSheet);
+  const dvOpts = extractValidationOnlyOptions_(comSheet, ['Canal'], comHdr);
+  const catCols = buildCatalogColumns_();
+  let catOpts = [];
+  for (let i = 0; i < catCols.length; i++) {
+    if (catCols[i].key === 'canales' && catCols[i].values && catCols[i].values.length > 0) {
+      catOpts = catCols[i].values;
+      break;
+    }
+  }
+  const pool = dedupeStrings_(dvOpts.concat(catOpts));
+  if (pool.length === 0) return fallbackVal;
+  const matched = findCatalogSynonymMatch_(preferredKind || fallbackVal, pool);
+  return matched || fallbackVal;
+}
+
 function handleCreateComunicacion_(d, authUser) {
   const sheet = getOrCreateSheet_('comunicaciones');
   const nextId = ensureUniqueId_(sheet, SHEET_SCHEMAS.comunicaciones.idHeaders, d.id, 'COM');
+  const resolvedCanal = d.canal ? d.canal : resolveAllowedCanal_('mail', 'Email');
   appendRecord_(sheet, {
     'ID Com': nextId,
     'Fecha': d.fecha || todayIso_(),
     'Cliente': d.cliente || '',
     'Proyecto': d.proyecto || '',
-    'Canal': d.canal || 'Mail',
+    'Canal': resolvedCanal,
     'Sentido': d.sentido || 'generado',
     'Participantes': d.participantes || '',
     'Resumen Ejecutivo': d.resumen || '',
@@ -516,9 +535,9 @@ function handleCreateComunicacion_(d, authUser) {
   return 'Comunicación ' + nextId + ' registrada en Google Sheets.';
 }
 
-function handleUpdateComunicacion_(d) {
+function handleUpdateComunicacion_(d, authUser) {
   const sheet = getOrCreateSheet_('comunicaciones');
-  updateRecordById_(sheet, SHEET_SCHEMAS.comunicaciones.idHeaders, d.id, {
+  const ok = updateRecordByIdOptional_(sheet, SHEET_SCHEMAS.comunicaciones.idHeaders, d.id, {
     'Fecha': d.fecha,
     'Cliente': d.cliente,
     'Proyecto': d.proyecto,
@@ -537,6 +556,9 @@ function handleUpdateComunicacion_(d) {
     'Asunto': d.asunto,
     'Enlace Origen': d.urlOrigen
   });
+  if (!ok) {
+    handleCreateComunicacion_(d, authUser);
+  }
   return 'Comunicación ' + d.id + ' actualizada en bitácora.';
 }
 
@@ -710,6 +732,8 @@ function handleSyncGmailInbox_(d, authUser) {
   let skippedCount = 0;
   let nextSeq = parseInt((nextPrefixedId_(comSheet, SHEET_SCHEMAS.comunicaciones.idHeaders, 'COM').match(/(\\d+)$/) || ['0', '1'])[1], 10) || 1;
 
+  const gmailCanal = resolveAllowedCanal_('mail', 'Email');
+
   threads.forEach(function (thread) {
     const threadLabels = thread.getLabels().map(function (l) { return l.getName().toLowerCase(); });
     let labelCliente = '';
@@ -757,7 +781,7 @@ function handleSyncGmailInbox_(d, authUser) {
       'Fecha': Utilities.formatDate(lastMsg.getDate(), tz, 'yyyy-MM-dd'),
       'Cliente': matchedCliente,
       'Proyecto': '',
-      'Canal': 'Mail',
+      'Canal': gmailCanal,
       'Sentido': isOutbound ? 'generado' : 'recibido',
       'Participantes': isOutbound ? toRaw : fromRaw,
       'Resumen Ejecutivo': plainBody.slice(0, 320) || subject,
@@ -803,7 +827,7 @@ function handleSendEmailProyecto_(d, authUser) {
     fecha: todayIso_(),
     cliente: d.cliente || '',
     proyecto: d.proyecto || '',
-    canal: 'Mail',
+    canal: resolveAllowedCanal_('mail', 'Email'),
     sentido: 'generado',
     participantes: to + (d.cc ? ' (CC: ' + d.cc + ')' : ''),
     resumen: '[Enviado] ' + subject + ' — ' + body.slice(0, 140),
@@ -1598,10 +1622,47 @@ function getAllowedListFromValidation_(dv) {
 
 function normalizeLabelForMatch_(str) {
   return String(str || '')
+    .normalize('NFD')
+    .replace(/[\\u0300-\\u036f]/g, '')
     .replace(/\\s*\\([^)]*\\)\\s*/g, ' ')
     .replace(/\\s+/g, ' ')
     .trim()
     .toLowerCase();
+}
+
+const MATCH_SYNONYM_GROUPS_ = [
+  ['mail', 'email', 'e-mail', 'correo', 'correo electronico', 'gmail'],
+  ['tiktok', 'tik tok'],
+  ['videollamada', 'video llamada', 'meet', 'google meet', 'zoom', 'teams'],
+  ['reunion presencial', 'presencial', 'reunion / workshop', 'workshop'],
+  ['prospecto', 'lead', 'lead / descubrimiento', 'cliente potencial'],
+  ['en prospeccion', 'prospeccion', 'prospecto', 'activa'],
+  ['pendiente', 'por sincronizar', 'sin sincronizar', 'no sincronizado', 'no']
+];
+
+function findCatalogSynonymMatch_(valStr, allowed) {
+  const valNorm = normalizeLabelForMatch_(valStr);
+  if (!valNorm || !allowed || allowed.length === 0) return '';
+  for (let i = 0; i < allowed.length; i++) {
+    if (normalizeLabelForMatch_(allowed[i]) === valNorm) return allowed[i];
+  }
+  for (let g = 0; g < MATCH_SYNONYM_GROUPS_.length; g++) {
+    const grp = MATCH_SYNONYM_GROUPS_[g];
+    if (grp.indexOf(valNorm) >= 0) {
+      for (let k = 0; k < grp.length; k++) {
+        for (let i = 0; i < allowed.length; i++) {
+          if (normalizeLabelForMatch_(allowed[i]) === grp[k]) return allowed[i];
+        }
+      }
+      for (let i = 0; i < allowed.length; i++) {
+        const optNorm = normalizeLabelForMatch_(allowed[i]);
+        for (let k = 0; k < grp.length; k++) {
+          if (optNorm.indexOf(grp[k]) >= 0) return allowed[i];
+        }
+      }
+    }
+  }
+  return '';
 }
 
 function isPercentColumnKey_(headerName) {
@@ -1691,12 +1752,10 @@ function prepareCellValueForWrite_(sheet, targetRow, colIdx, headerName, rawValu
     for (let i = 0; i < allowed.length; i++) {
       if (allowed[i].toLowerCase() === valLow) return allowed[i];
     }
-    // Match normalizado (sin paréntesis como "(Socio)") o prefijo
+    // Match normalizado (sin tildes ni paréntesis como "(Socio)") o sinónimos
+    const synMatch = findCatalogSynonymMatch_(valStr, allowed);
+    if (synMatch) return synMatch;
     const valNorm = normalizeLabelForMatch_(valStr);
-    for (let i = 0; i < allowed.length; i++) {
-      const optNorm = normalizeLabelForMatch_(allowed[i]);
-      if (optNorm === valNorm) return allowed[i];
-    }
     for (let i = 0; i < allowed.length; i++) {
       const optNorm = normalizeLabelForMatch_(allowed[i]);
       if (optNorm.indexOf(valNorm) === 0 || valNorm.indexOf(optNorm) === 0) return allowed[i];

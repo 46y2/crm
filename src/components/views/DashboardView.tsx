@@ -605,15 +605,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       rawCom?: Comunicacion;
     }> = [];
 
+    const seenIds = new Map<string, number>();
+    const makeUniqueId = (rawId: string) => {
+      const base = rawId || 'FU-ITEM';
+      const count = seenIds.get(base) ?? 0;
+      seenIds.set(base, count + 1);
+      return count === 0 ? base : `${base}#${count}`;
+    };
+
     filteredHitos
       .filter((h) => !['realizado', 'rechazado'].includes(h.estado.toLowerCase()))
-      .forEach((h) => {
+      .forEach((h, idx) => {
         const d = parseLocalDate(h.fecha);
         if (!d) return;
         const diff = Math.round((d.getTime() - today.getTime()) / 86400000);
         const ch = h.channel === 'mail' ? 'mail' : h.channel === 'whatsapp' ? 'whatsapp' : 'reunion';
         list.push({
-          id: h.id,
+          id: makeUniqueId(h.id || `HITO-${idx}`),
           cliente: h.cliente,
           proyecto: h.proyecto,
           date: h.fecha,
@@ -629,7 +637,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
     filteredComs
       .filter((c) => c.proximaAccion && c.fechaLimite)
-      .forEach((c) => {
+      .forEach((c, idx) => {
         const d = parseLocalDate(c.fechaLimite);
         if (!d) return;
         const diff = Math.round((d.getTime() - today.getTime()) / 86400000);
@@ -642,7 +650,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           ? 'reunion'
           : 'mail';
         list.push({
-          id: `FU-${c.id}`,
+          id: makeUniqueId(`FU-${c.id || `COM-${idx}`}`),
           cliente: c.cliente,
           proyecto: c.proyecto,
           date: c.fechaLimite,
@@ -1343,290 +1351,297 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </section>
 
         {/* RIGHT 4/12: FOLLOW UP */}
-        <aside id="dash-sec-followup" className="lg:col-span-4 scroll-mt-28 flex">
-          <SemanticCard accent="amber" className="p-4 sm:p-5 w-full flex flex-col">
-            <div className="mb-4">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
-                      Follow Up
-                    </h2>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white tabular-nums">
-                      {followUpItems.length}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
-                    Próximos compromisos y contactos clave
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <div className="inline-flex p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
-                    <button
-                      type="button"
-                      onClick={() => setFollowUpView('list')}
-                      title="Vista Lista"
-                      aria-label="Vista Lista"
-                      className={`p-1.5 rounded-lg transition cursor-pointer ${
-                        followUpView === 'list'
-                          ? 'bg-indigo-600 text-white shadow-xs'
-                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                      }`}
-                    >
-                      <List className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFollowUpView('calendar')}
-                      title="Vista Calendario"
-                      aria-label="Vista Calendario"
-                      className={`p-1.5 rounded-lg transition cursor-pointer ${
-                        followUpView === 'calendar'
-                          ? 'bg-indigo-600 text-white shadow-xs'
-                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                      }`}
-                    >
-                      <CalendarIcon className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <IconActionBtn
-                    icon={Maximize2}
-                    title="Expandir al 50% de pantalla"
-                    onClick={() => setExpandedPanel('followup')}
-                  />
-                </div>
-              </div>
-
-              <div className="mt-3.5 flex items-center gap-1.5 bg-[var(--bg-well)] p-1 rounded-xl border border-[var(--border-subtle)]">
-                <button
-                  type="button"
-                  onClick={() => setFollowUpHorizon(7)}
-                  className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                    followUpHorizon === 7
-                      ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs border border-[var(--border-subtle)]'
-                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  Esta semana (7d)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFollowUpHorizon(15)}
-                  className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                    followUpHorizon === 15
-                      ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs border border-[var(--border-subtle)]'
-                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  Próximos 15 días
-                </button>
-              </div>
-
-              {followUpView === 'list' ? (
-                <div className="mt-3.5 space-y-2 max-h-[380px] overflow-y-auto custom-scrollbar pr-1">
-                  {followUpItems.length === 0 ? (
-                    <div className="p-5 text-center rounded-xl bg-[var(--bg-well)] border border-dashed border-[var(--border-subtle)] text-xs text-[var(--ink-secondary)]">
-                      Sin seguimientos programados en este rango.
-                    </div>
-                  ) : (
-                    followUpItems.map((item) => {
-                      const ChannelIcon =
-                        item.channel === 'whatsapp'
-                          ? MessageCircle
-                          : item.channel === 'telefono'
-                          ? Phone
-                          : item.channel === 'reunion'
-                          ? Users
-                          : Mail;
-                      const iconTone =
-                        item.channel === 'whatsapp'
-                          ? 'emerald'
-                          : item.channel === 'telefono'
-                          ? 'sky'
-                          : item.channel === 'reunion'
-                          ? 'violet'
-                          : 'indigo';
-
-                      return (
-                        <div
-                          key={item.id}
-                          onClick={() => setDetailFollowUp(item)}
-                          className="p-3 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] transition flex items-start justify-between gap-2.5 cursor-pointer"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span
-                                className={`text-[10px] font-bold tabular-nums ${
-                                  item.urgent
-                                    ? 'bg-indigo-600 text-white px-2 py-0.5 rounded-md'
-                                    : 'text-[var(--ink-secondary)]'
-                                }`}
-                              >
-                                {item.dayLabel}
-                              </span>
-                              {item.urgent && (
-                                <span className="text-[9px] font-bold uppercase tracking-wider text-indigo-600 dark:text-[#BFB2EA]">
-                                  Prioritario
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-xs font-bold text-[var(--ink-primary)] mt-1 truncate">
-                              {item.cliente}
-                            </div>
-                            <p className="text-[11px] text-[var(--ink-secondary)] leading-snug mt-0.5 line-clamp-2">
-                              {item.motivo}
-                            </p>
-                          </div>
-
-                          <div className="flex items-center gap-1 shrink-0">
-                            <IconActionBtn
-                              icon={ChannelIcon}
-                              tone={iconTone}
-                              title={
-                                item.channel === 'whatsapp'
-                                  ? 'Enviar WhatsApp'
-                                  : item.channel === 'mail'
-                                  ? 'Enviar Correo'
-                                  : 'Ver compromiso'
-                              }
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (item.channel === 'whatsapp') onOpenWhatsApp(item.cliente, item.proyecto);
-                                else if (item.channel === 'mail') onOpenEmail(item.cliente, item.proyecto);
-                                else setDetailFollowUp(item);
-                              }}
-                            />
-                            <IconActionBtn
-                              icon={Pencil}
-                              title="Editar seguimiento"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (item.rawHito) onEditHito(item.rawHito);
-                                else if (item.rawCom) onEditComunicacion(item.rawCom);
-                              }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              ) : (
-                <div className="mt-3.5 space-y-3">
-                  <div className="bg-[var(--bg-well)] rounded-xl p-3 border border-[var(--border-subtle)]">
-                    <div className="flex items-center justify-between mb-2">
-                      <button
-                        type="button"
-                        onClick={() => changeCalMonth(-1)}
-                        className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--ink-primary)] cursor-pointer"
-                        aria-label="Mes anterior"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <span className="text-xs font-bold uppercase tracking-wider text-[var(--ink-primary)]">
-                        {monthNames[calMonth]} {calYear}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => changeCalMonth(1)}
-                        className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--ink-primary)] cursor-pointer"
-                        aria-label="Mes siguiente"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-7 text-center text-[10px] font-bold text-[var(--ink-muted)] mb-1">
-                      <span>LUN</span><span>MAR</span><span>MIÉ</span><span>JUE</span><span>VIE</span><span>SÁB</span><span>DOM</span>
-                    </div>
-
-                    <div className="grid grid-cols-7 gap-1 text-center">
-                      {Array.from({ length: startWeekday }).map((_, i) => (
-                        <div key={`empty-${i}`} className="h-7" />
-                      ))}
-                      {Array.from({ length: daysInMonth }).map((_, idx) => {
-                        const day = idx + 1;
-                        const mm = String(calMonth + 1).padStart(2, '0');
-                        const dd = String(day).padStart(2, '0');
-                        const dateStr = `${calYear}-${mm}-${dd}`;
-                        const isSelected = selectedCalDate === dateStr;
-                        const hasEvent = followUpDateSet.has(dateStr);
-                        return (
-                          <button
-                            key={dateStr}
-                            type="button"
-                            onClick={() => setSelectedCalDate(dateStr)}
-                            className={`relative h-7 rounded-lg text-[11px] font-semibold flex flex-col items-center justify-center transition cursor-pointer ${
-                              isSelected
-                                ? 'bg-indigo-600 text-white font-bold shadow-xs'
-                                : 'text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]'
-                            }`}
-                          >
-                            <span>{day}</span>
-                            {hasEvent && (
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full ${
-                                  isSelected ? 'bg-emerald-400' : 'bg-indigo-500 dark:bg-[#BFB2EA]'
-                                }`}
-                              />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
+        <aside id="dash-sec-followup" className="lg:col-span-4 scroll-mt-28 flex lg:relative">
+          <div className="w-full flex lg:absolute lg:inset-0">
+            <SemanticCard accent="amber" className="p-4 sm:p-5 w-full h-full flex flex-col overflow-hidden">
+              <div className="shrink-0">
+                <div className="flex items-center justify-between gap-2">
                   <div>
-                    <div className="flex items-center justify-between mb-1.5 text-xs">
-                      <span className="font-bold text-[var(--ink-primary)]">
-                        Agenda {formatDateDisplay(selectedCalDate)}
-                      </span>
-                      <span className="text-[11px] text-[var(--ink-secondary)]">
-                        {selectedDayEvents.length} eventos
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
+                        Follow Up
+                      </h2>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white tabular-nums">
+                        {followUpItems.length}
                       </span>
                     </div>
-                    <div className="space-y-1.5 max-h-[155px] overflow-y-auto custom-scrollbar">
-                      {selectedDayEvents.length === 0 ? (
-                        <div className="p-3 rounded-xl bg-[var(--bg-well)] text-[11px] text-[var(--ink-muted)] text-center border border-[var(--border-subtle)]">
-                          Sin seguimientos este día.
-                        </div>
-                      ) : (
-                        selectedDayEvents.map((ev) => (
-                          <div
-                            key={ev.id}
-                            onClick={() => setDetailFollowUp(ev)}
-                            className="p-2.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--bg-elevated)]"
-                          >
-                            <div className="min-w-0">
-                              <div className="text-[11px] font-bold text-[var(--ink-primary)] truncate">
-                                {ev.cliente}
-                              </div>
-                              <div className="text-[11px] text-[var(--ink-secondary)] truncate">{ev.motivo}</div>
-                            </div>
-                            <IconActionBtn
-                              icon={Pencil}
-                              title="Editar"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (ev.rawHito) onEditHito(ev.rawHito);
-                                else if (ev.rawCom) onEditComunicacion(ev.rawCom);
-                              }}
-                            />
-                          </div>
-                        ))
-                      )}
+                    <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
+                      Próximos compromisos y contactos clave
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="inline-flex p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+                      <button
+                        type="button"
+                        onClick={() => setFollowUpView('list')}
+                        title="Vista Lista"
+                        aria-label="Vista Lista"
+                        className={`p-1.5 rounded-lg transition cursor-pointer ${
+                          followUpView === 'list'
+                            ? 'bg-indigo-600 text-white shadow-xs'
+                            : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        <List className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFollowUpView('calendar')}
+                        title="Vista Calendario"
+                        aria-label="Vista Calendario"
+                        className={`p-1.5 rounded-lg transition cursor-pointer ${
+                          followUpView === 'calendar'
+                            ? 'bg-indigo-600 text-white shadow-xs'
+                            : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        <CalendarIcon className="w-3.5 h-3.5" />
+                      </button>
                     </div>
+                    <IconActionBtn
+                      icon={Maximize2}
+                      title="Expandir al 50% de pantalla"
+                      onClick={() => setExpandedPanel('followup')}
+                    />
                   </div>
                 </div>
-              )}
-            </div>
 
-            <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
-              <span>Agenda comercial sincronizada</span>
-              <IconActionBtn icon={Plus} tone="indigo" title="Agendar nuevo hito" onClick={onCreateHito} />
-            </div>
-          </SemanticCard>
+                <div className="mt-3 flex items-center gap-1.5 bg-[var(--bg-well)] p-1 rounded-xl border border-[var(--border-subtle)]">
+                  <button
+                    type="button"
+                    onClick={() => setFollowUpHorizon(7)}
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                      followUpHorizon === 7
+                        ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs border border-[var(--border-subtle)]'
+                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    Esta semana (7d)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFollowUpHorizon(15)}
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                      followUpHorizon === 15
+                        ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs border border-[var(--border-subtle)]'
+                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    Próximos 15 días
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 min-h-0 flex flex-col mt-3">
+                {followUpView === 'list' ? (
+                  <div
+                    key="followup-minimized-list"
+                    className="flex-1 min-h-0 space-y-2 max-h-[380px] lg:max-h-none overflow-y-auto custom-scrollbar pr-1"
+                  >
+                    {followUpItems.length === 0 ? (
+                      <div className="p-5 text-center rounded-xl bg-[var(--bg-well)] border border-dashed border-[var(--border-subtle)] text-xs text-[var(--ink-secondary)]">
+                        Sin seguimientos programados en este rango.
+                      </div>
+                    ) : (
+                      followUpItems.map((item, idx) => {
+                        const ChannelIcon =
+                          item.channel === 'whatsapp'
+                            ? MessageCircle
+                            : item.channel === 'telefono'
+                            ? Phone
+                            : item.channel === 'reunion'
+                            ? Users
+                            : Mail;
+                        const iconTone =
+                          item.channel === 'whatsapp'
+                            ? 'emerald'
+                            : item.channel === 'telefono'
+                            ? 'sky'
+                            : item.channel === 'reunion'
+                            ? 'violet'
+                            : 'indigo';
+
+                        return (
+                          <div
+                            key={`${item.id}-${idx}`}
+                            onClick={() => setDetailFollowUp(item)}
+                            className="p-3 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] transition flex items-start justify-between gap-2.5 cursor-pointer"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span
+                                  className={`text-[10px] font-bold tabular-nums ${
+                                    item.urgent
+                                      ? 'bg-indigo-600 text-white px-2 py-0.5 rounded-md'
+                                      : 'text-[var(--ink-secondary)]'
+                                  }`}
+                                >
+                                  {item.dayLabel}
+                                </span>
+                                {item.urgent && (
+                                  <span className="text-[9px] font-bold uppercase tracking-wider text-indigo-600 dark:text-[#BFB2EA]">
+                                    Prioritario
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-xs font-bold text-[var(--ink-primary)] mt-1 truncate">
+                                {item.cliente}
+                              </div>
+                              <p className="text-[11px] text-[var(--ink-secondary)] leading-snug mt-0.5 line-clamp-2">
+                                {item.motivo}
+                              </p>
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              <IconActionBtn
+                                icon={ChannelIcon}
+                                tone={iconTone}
+                                title={
+                                  item.channel === 'whatsapp'
+                                    ? 'Enviar WhatsApp'
+                                    : item.channel === 'mail'
+                                    ? 'Enviar Correo'
+                                    : 'Ver compromiso'
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (item.channel === 'whatsapp') onOpenWhatsApp(item.cliente, item.proyecto);
+                                  else if (item.channel === 'mail') onOpenEmail(item.cliente, item.proyecto);
+                                  else setDetailFollowUp(item);
+                                }}
+                              />
+                              <IconActionBtn
+                                icon={Pencil}
+                                title="Editar seguimiento"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (item.rawHito) onEditHito(item.rawHito);
+                                  else if (item.rawCom) onEditComunicacion(item.rawCom);
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                ) : (
+                  <div key="followup-minimized-calendar" className="flex-1 min-h-0 flex flex-col gap-2.5">
+                    <div className="shrink-0 bg-[var(--bg-well)] rounded-xl p-2.5 border border-[var(--border-subtle)]">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <button
+                          type="button"
+                          onClick={() => changeCalMonth(-1)}
+                          className="p-1 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--ink-primary)] cursor-pointer"
+                          aria-label="Mes anterior"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <span className="text-xs font-bold uppercase tracking-wider text-[var(--ink-primary)]">
+                          {monthNames[calMonth]} {calYear}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => changeCalMonth(1)}
+                          className="p-1 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--ink-primary)] cursor-pointer"
+                          aria-label="Mes siguiente"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-7 text-center text-[10px] font-bold text-[var(--ink-muted)] mb-1">
+                        <span>LUN</span><span>MAR</span><span>MIÉ</span><span>JUE</span><span>VIE</span><span>SÁB</span><span>DOM</span>
+                      </div>
+
+                      <div className="grid grid-cols-7 gap-1 text-center">
+                        {Array.from({ length: startWeekday }).map((_, i) => (
+                          <div key={`empty-${i}`} className="h-6" />
+                        ))}
+                        {Array.from({ length: daysInMonth }).map((_, idx) => {
+                          const day = idx + 1;
+                          const mm = String(calMonth + 1).padStart(2, '0');
+                          const dd = String(day).padStart(2, '0');
+                          const dateStr = `${calYear}-${mm}-${dd}`;
+                          const isSelected = selectedCalDate === dateStr;
+                          const hasEvent = followUpDateSet.has(dateStr);
+                          return (
+                            <button
+                              key={dateStr}
+                              type="button"
+                              onClick={() => setSelectedCalDate(dateStr)}
+                              className={`relative h-6 rounded-lg text-[11px] font-semibold flex flex-col items-center justify-center transition cursor-pointer ${
+                                isSelected
+                                  ? 'bg-indigo-600 text-white font-bold shadow-xs'
+                                  : 'text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]'
+                              }`}
+                            >
+                              <span className="leading-none">{day}</span>
+                              {hasEvent && (
+                                <span
+                                  className={`w-1 h-1 rounded-full mt-0.5 ${
+                                    isSelected ? 'bg-emerald-400' : 'bg-indigo-500 dark:bg-[#BFB2EA]'
+                                  }`}
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex-1 min-h-0 flex flex-col">
+                      <div className="shrink-0 flex items-center justify-between mb-1.5 text-xs">
+                        <span className="font-bold text-[var(--ink-primary)]">
+                          Agenda {formatDateDisplay(selectedCalDate)}
+                        </span>
+                        <span className="text-[11px] text-[var(--ink-secondary)] tabular-nums">
+                          {selectedDayEvents.length} eventos
+                        </span>
+                      </div>
+                      <div className="flex-1 min-h-0 space-y-1.5 max-h-[155px] lg:max-h-none overflow-y-auto custom-scrollbar pr-1">
+                        {selectedDayEvents.length === 0 ? (
+                          <div className="p-3 rounded-xl bg-[var(--bg-well)] text-[11px] text-[var(--ink-muted)] text-center border border-[var(--border-subtle)]">
+                            Sin seguimientos este día.
+                          </div>
+                        ) : (
+                          selectedDayEvents.map((ev, idx) => (
+                            <div
+                              key={`${ev.id}-${idx}`}
+                              onClick={() => setDetailFollowUp(ev)}
+                              className="p-2.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--bg-elevated)]"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-bold text-[var(--ink-primary)] truncate">
+                                  {ev.cliente}
+                                </div>
+                                <div className="text-[11px] text-[var(--ink-secondary)] truncate">{ev.motivo}</div>
+                              </div>
+                              <IconActionBtn
+                                icon={Pencil}
+                                title="Editar"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (ev.rawHito) onEditHito(ev.rawHito);
+                                  else if (ev.rawCom) onEditComunicacion(ev.rawCom);
+                                }}
+                              />
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="shrink-0 mt-3 pt-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
+                <span>Agenda comercial sincronizada</span>
+                <IconActionBtn icon={Plus} tone="indigo" title="Agendar nuevo hito" onClick={onCreateHito} />
+              </div>
+            </SemanticCard>
+          </div>
         </aside>
       </div>
 
@@ -1669,7 +1684,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     No hay actividad en los últimos 7 días para este filtro.
                   </div>
                 ) : (
-                  activityStats.items.map((act) => {
+                  activityStats.items.map((act, idx) => {
                     const low = act.canal.toLowerCase();
                     const Icon = low.includes('whatsapp')
                       ? MessageCircle
@@ -1690,7 +1705,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                     return (
                       <div
-                        key={act.id}
+                        key={`${act.id || 'act'}-${idx}`}
                         onClick={() => setDetailActivity(act)}
                         className="p-3 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] transition flex items-start gap-2.5 cursor-pointer"
                       >
@@ -2544,118 +2559,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </button>
       </div>
 
-      {/* FOLLOW UP DETAIL MODAL (WITH EDIT BUTTON) */}
-      <ModalShell
-        open={Boolean(detailFollowUp)}
-        onClose={() => setDetailFollowUp(null)}
-        title={detailFollowUp?.motivo || 'Detalle Seguimiento'}
-        subtitle={detailFollowUp ? `${detailFollowUp.cliente} · ${detailFollowUp.dayLabel || detailFollowUp.date}` : ''}
-      >
-        {detailFollowUp && (
-          <div className="space-y-4 text-xs">
-            <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
-              <div>
-                <span className="text-[var(--ink-muted)] block">Cliente</span>
-                <span className="font-bold text-[var(--ink-primary)]">{detailFollowUp.cliente}</span>
-              </div>
-              <div>
-                <span className="text-[var(--ink-muted)] block">Fecha Compromiso</span>
-                <span className="font-mono font-bold text-[var(--ink-primary)]">
-                  {formatDateDisplay(detailFollowUp.date)}
-                </span>
-              </div>
-            </div>
-            <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
-              <div className="flex items-center gap-2">
-                <IconActionBtn
-                  icon={Mail}
-                  tone="indigo"
-                  title="Enviar Correo"
-                  onClick={() => {
-                    onOpenEmail(detailFollowUp.cliente, detailFollowUp.proyecto);
-                    setDetailFollowUp(null);
-                  }}
-                />
-                <IconActionBtn
-                  icon={MessageCircle}
-                  tone="emerald"
-                  title="Enviar WhatsApp"
-                  onClick={() => {
-                    onOpenWhatsApp(detailFollowUp.cliente, detailFollowUp.proyecto);
-                    setDetailFollowUp(null);
-                  }}
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const fu = detailFollowUp;
-                    setDetailFollowUp(null);
-                    if (fu.rawHito) onEditHito(fu.rawHito);
-                    else if (fu.rawCom) onEditComunicacion(fu.rawCom);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                  <span>Editar</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDetailFollowUp(null)}
-                  className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] font-semibold cursor-pointer"
-                >
-                  Cerrar
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </ModalShell>
-
-      {/* ACTIVITY DETAIL MODAL (WITH EDIT BUTTON) */}
-      <ModalShell
-        open={Boolean(detailActivity)}
-        onClose={() => setDetailActivity(null)}
-        title={detailActivity ? `${detailActivity.cliente} · ${detailActivity.canal}` : ''}
-        subtitle={detailActivity ? `${detailActivity.id} · ${formatDateDisplay(detailActivity.fecha)}` : ''}
-      >
-        {detailActivity && (
-          <div className="space-y-4 text-xs">
-            <div className="p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-2">
-              <div className="text-[11px] font-bold uppercase text-[var(--ink-muted)]">Resumen Ejecutivo</div>
-              <p className="text-[var(--ink-primary)] leading-relaxed">{detailActivity.resumen}</p>
-            </div>
-            {detailActivity.acuerdos && (
-              <div className="p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-1">
-                <div className="text-[11px] font-bold uppercase text-[var(--ink-muted)]">Acuerdos / Compromisos</div>
-                <p className="text-[var(--ink-secondary)]">{detailActivity.acuerdos}</p>
-              </div>
-            )}
-            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
-              <button
-                type="button"
-                onClick={() => {
-                  const act = detailActivity;
-                  setDetailActivity(null);
-                  onEditComunicacion(act);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>Editar</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDetailActivity(null)}
-                className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] font-semibold cursor-pointer"
-              >
-                Cerrar
-              </button>
-            </div>
-          </div>
-        )}
-      </ModalShell>
       {/* EXPANDED 50% SCREEN PANEL FOR FOLLOW UP, ACTIVITY, ENGAGEMENT OR PIPELINE */}
       {expandedPanel && (
         <div
@@ -2815,13 +2718,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
 
                   {followUpView === 'list' ? (
-                    <div className="space-y-2.5">
+                    <div key="followup-expanded-list" className="space-y-2.5">
                       {followUpItems.length === 0 ? (
                         <div className="p-8 text-center rounded-xl bg-[var(--bg-well)] border border-dashed border-[var(--border-subtle)] text-xs text-[var(--ink-secondary)]">
                           Sin seguimientos programados en este rango.
                         </div>
                       ) : (
-                        followUpItems.map((item) => {
+                        followUpItems.map((item, idx) => {
                           const ChannelIcon =
                             item.channel === 'whatsapp'
                               ? MessageCircle
@@ -2841,7 +2744,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                           return (
                             <div
-                              key={item.id}
+                              key={`${item.id}-${idx}`}
                               onClick={() => setDetailFollowUp(item)}
                               className="p-3.5 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] transition flex items-start justify-between gap-3 cursor-pointer"
                             >
@@ -2903,7 +2806,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       )}
                     </div>
                   ) : (
-                    <div className="space-y-4">
+                    <div key="followup-expanded-calendar" className="space-y-4">
                       <div className="bg-[var(--bg-well)] rounded-xl p-4 border border-[var(--border-subtle)]">
                         <div className="flex items-center justify-between mb-3">
                           <button
@@ -2982,9 +2885,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               Sin seguimientos este día.
                             </div>
                           ) : (
-                            selectedDayEvents.map((ev) => (
+                            selectedDayEvents.map((ev, idx) => (
                               <div
-                                key={ev.id}
+                                key={`${ev.id}-${idx}`}
                                 onClick={() => setDetailFollowUp(ev)}
                                 className="p-3 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--bg-elevated)]"
                               >
@@ -3028,7 +2931,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       No hay actividad registrada para este filtro.
                     </div>
                   ) : (
-                    activityStats.items.map((act) => {
+                    activityStats.items.map((act, idx) => {
                       const low = act.canal.toLowerCase();
                       const Icon = low.includes('whatsapp')
                         ? MessageCircle
@@ -3049,7 +2952,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                       return (
                         <div
-                          key={act.id}
+                          key={`${act.id || 'act'}-${idx}`}
                           onClick={() => setDetailActivity(act)}
                           className="p-3.5 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] transition flex items-start gap-3 cursor-pointer"
                         >
@@ -3741,6 +3644,123 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* FOLLOW UP DETAIL MODAL (STACKED ABOVE EXPANDED PANEL & DOCKED LEFT WHEN EXPANDED) */}
+      <ModalShell
+        open={Boolean(detailFollowUp)}
+        onClose={() => setDetailFollowUp(null)}
+        title={detailFollowUp?.motivo || 'Detalle Seguimiento'}
+        subtitle={detailFollowUp ? `${detailFollowUp.cliente} · ${detailFollowUp.dayLabel || detailFollowUp.date}` : ''}
+        zIndexClass="z-[60]"
+        dockSide={expandedPanel ? 'left-half' : 'center'}
+      >
+        {detailFollowUp && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+              <div>
+                <span className="text-[var(--ink-muted)] block">Cliente</span>
+                <span className="font-bold text-[var(--ink-primary)]">{detailFollowUp.cliente}</span>
+              </div>
+              <div>
+                <span className="text-[var(--ink-muted)] block">Fecha Compromiso</span>
+                <span className="font-mono font-bold text-[var(--ink-primary)]">
+                  {formatDateDisplay(detailFollowUp.date)}
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
+              <div className="flex items-center gap-2">
+                <IconActionBtn
+                  icon={Mail}
+                  tone="indigo"
+                  title="Enviar Correo"
+                  onClick={() => {
+                    onOpenEmail(detailFollowUp.cliente, detailFollowUp.proyecto);
+                    setDetailFollowUp(null);
+                  }}
+                />
+                <IconActionBtn
+                  icon={MessageCircle}
+                  tone="emerald"
+                  title="Enviar WhatsApp"
+                  onClick={() => {
+                    onOpenWhatsApp(detailFollowUp.cliente, detailFollowUp.proyecto);
+                    setDetailFollowUp(null);
+                  }}
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fu = detailFollowUp;
+                    setDetailFollowUp(null);
+                    if (fu.rawHito) onEditHito(fu.rawHito);
+                    else if (fu.rawCom) onEditComunicacion(fu.rawCom);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Editar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDetailFollowUp(null)}
+                  className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] font-semibold cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </ModalShell>
+
+      {/* ACTIVITY DETAIL MODAL (STACKED ABOVE EXPANDED PANEL & DOCKED LEFT WHEN EXPANDED) */}
+      <ModalShell
+        open={Boolean(detailActivity)}
+        onClose={() => setDetailActivity(null)}
+        title={detailActivity ? `${detailActivity.cliente} · ${detailActivity.canal}` : ''}
+        subtitle={detailActivity ? `${detailActivity.id} · ${formatDateDisplay(detailActivity.fecha)}` : ''}
+        zIndexClass="z-[60]"
+        dockSide={expandedPanel ? 'left-half' : 'center'}
+      >
+        {detailActivity && (
+          <div className="space-y-4 text-xs">
+            <div className="p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-2">
+              <div className="text-[11px] font-bold uppercase text-[var(--ink-muted)]">Resumen Ejecutivo</div>
+              <p className="text-[var(--ink-primary)] leading-relaxed">{detailActivity.resumen}</p>
+            </div>
+            {detailActivity.acuerdos && (
+              <div className="p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-1">
+                <div className="text-[11px] font-bold uppercase text-[var(--ink-muted)]">Acuerdos / Compromisos</div>
+                <p className="text-[var(--ink-secondary)]">{detailActivity.acuerdos}</p>
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+              <button
+                type="button"
+                onClick={() => {
+                  const act = detailActivity;
+                  setDetailActivity(null);
+                  onEditComunicacion(act);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Editar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDetailActivity(null)}
+                className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] font-semibold cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalShell>
     </div>
   );
 };

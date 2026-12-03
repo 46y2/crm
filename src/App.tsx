@@ -27,7 +27,9 @@ import {
 } from './types';
 import {
   buildHitoPresetFromComunicacion,
+  buildResponsableOptions,
   callAppsScript,
+  DEFAULT_CATALOG_FALLBACKS,
   generateNextId,
   getProjectFilterKey,
   inferChannel,
@@ -35,7 +37,11 @@ import {
   loadDemoProfile,
   loadInitialData,
   loadSavedAuth,
+  matchOptionByNormalized,
+  mergeSelectOptions,
   normalizeLivePayload,
+  resolveCatalogCanal,
+  resolveCatalogOptionByKeywords,
   sanitizeHttpsUrl,
   STORAGE_KEYS,
   syncDriveEntregables,
@@ -370,6 +376,25 @@ export default function App() {
               persistCache(next);
               return next;
             });
+
+            if (
+              action === 'createComunicacion' &&
+              payload &&
+              typeof payload === 'object' &&
+              (payload as Partial<Comunicacion>).estadoRevision === 'por_revisar'
+            ) {
+              const targetExt = String((payload as Partial<Comunicacion>).externalId || '').trim();
+              const matchedSaved = targetExt
+                ? normalized.comunicaciones.find((c) => c.externalId === targetExt)
+                : normalized.comunicaciones[normalized.comunicaciones.length - 1];
+              if (!matchedSaved || matchedSaved.estadoRevision !== 'por_revisar') {
+                pushToast(
+                  'Guardado en Sheets, pero falta actualizar Apps Script a v2.4 desde Configuración para persistir la bandeja "A revisar".',
+                  'warning'
+                );
+                return;
+              }
+            }
           } else {
             setData((prev) => {
               const next = localUpdater(prev);
@@ -748,15 +773,41 @@ export default function App() {
     updates: Partial<Comunicacion>,
     newProspecto?: { empresa: string; contacto?: string; email?: string }
   ) => {
+    const respOpts = buildResponsableOptions(data, updates.responsable);
+    const candidateResp = matchOptionByNormalized(
+      respOpts,
+      updates.responsable || authUser?.nombre || demoProfile.nombre
+    );
+    const validResponsable = respOpts.includes(candidateResp)
+      ? candidateResp
+      : respOpts[0] || candidateResp;
+    const candidateSponsor = matchOptionByNormalized(
+      respOpts,
+      authUser?.nombre || validResponsable
+    );
+    const validSponsor = respOpts.includes(candidateSponsor)
+      ? candidateSponsor
+      : validResponsable || respOpts[0] || candidateSponsor;
+
     if (newProspecto && newProspecto.empresa.trim()) {
       const exists = data.clientes.some(
         (c) => c.empresa.trim().toLowerCase() === newProspecto.empresa.trim().toLowerCase()
       );
       if (!exists) {
+        const tipoRelacion = resolveCatalogOptionByKeywords(
+          data.sheetOptions?.tiposRelacion,
+          DEFAULT_CATALOG_FALLBACKS.tiposRelacion,
+          ['prospect', 'lead']
+        );
+        const estadoCuenta = resolveCatalogOptionByKeywords(
+          data.sheetOptions?.estadosCuenta,
+          DEFAULT_CATALOG_FALLBACKS.estadosCuenta,
+          ['prospec', 'activ']
+        );
         await handleCreateCliente({
           empresa: newProspecto.empresa.trim(),
           industria: 'Por definir',
-          tipoRelacion: 'Prospecto',
+          tipoRelacion,
           contacto: newProspecto.contacto || '',
           cargo: '',
           email: newProspecto.email || '',
@@ -764,19 +815,33 @@ export default function App() {
           direccion: '',
           etiquetaGmail: '',
           syncContactos: 'Pendiente',
-          sponsor: authUser?.nombre || demoProfile.nombre,
-          responsable: updates.responsable || authUser?.nombre || demoProfile.nombre,
-          estadoCuenta: 'En Prospección',
+          sponsor: validSponsor,
+          responsable: validResponsable,
+          estadoCuenta,
           notas: 'Prospecto creado desde bandeja "A revisar" de Comunicaciones.',
         });
       }
     }
 
     const current = data.comunicaciones.find((c) => c.id === id);
+    const canalOpts = mergeSelectOptions(
+      data.sheetOptions?.canales,
+      DEFAULT_CATALOG_FALLBACKS.canales
+    );
+    const resolvedCanal = resolveCatalogCanal(
+      canalOpts,
+      updates.canal || current?.canal || 'mail'
+    );
+    const today = new Date().toISOString().slice(0, 10);
     const merged: Partial<Comunicacion> & { id: string } = {
       ...current,
       ...updates,
       id,
+      fecha: updates.fecha || current?.fecha || today,
+      canal: resolvedCanal,
+      sentido: updates.sentido || current?.sentido || 'recibido',
+      responsable: validResponsable,
+      fechaLimite: updates.fechaLimite || current?.fechaLimite || updates.fecha || current?.fecha || today,
       estadoRevision: 'aprobado',
     };
     await runMutation(
@@ -785,7 +850,15 @@ export default function App() {
       (prev) => ({
         ...prev,
         comunicaciones: prev.comunicaciones.map((c) =>
-          c.id === id ? { ...c, ...updates, estadoRevision: 'aprobado' } : c
+          c.id === id
+            ? {
+                ...c,
+                ...updates,
+                canal: resolvedCanal,
+                responsable: validResponsable,
+                estadoRevision: 'aprobado',
+              }
+            : c
         ),
       }),
       `Comunicación ${id} agregada a Bitácora CRM.`

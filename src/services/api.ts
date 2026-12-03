@@ -273,6 +273,15 @@ export function normalizeRespName(raw: string): string {
   return String(raw || '').replace(/\s*\([^)]*\)\s*/g, '').trim();
 }
 
+export function normalizeCatalogMatchText(raw: string): string {
+  return normalizeRespName(raw)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
 export function extractProjectKey(raw: string): string {
   const s = String(raw || '').trim();
   if (!s) return '';
@@ -531,9 +540,52 @@ export function matchOptionByNormalized(options: string[], value?: string): stri
   if (!v) return options[0] || '';
   const exact = options.find((opt) => opt === v);
   if (exact) return exact;
-  const vNorm = normalizeRespName(v).toLowerCase();
-  const matched = options.find((opt) => normalizeRespName(opt).toLowerCase() === vNorm);
+  const vNorm = normalizeCatalogMatchText(v);
+  const matched = options.find((opt) => normalizeCatalogMatchText(opt) === vNorm);
   return matched || v;
+}
+
+const MAIL_CHANNEL_SYNONYMS = new Set(['mail', 'email', 'e-mail', 'correo', 'correo electronico', 'gmail']);
+
+export function resolveCatalogCanal(options: string[], rawCanal?: string): string {
+  const list = dedupeOptionList(options || []);
+  const target = String(rawCanal || '').trim();
+  const norm = normalizeCatalogMatchText(target);
+
+  if (norm) {
+    const exact = list.find((opt) => opt === target);
+    if (exact) return exact;
+    const direct = list.find((opt) => normalizeCatalogMatchText(opt) === norm);
+    if (direct) return direct;
+  }
+
+  if (!norm || MAIL_CHANNEL_SYNONYMS.has(norm) || norm.includes('mail') || norm.includes('correo')) {
+    const exactMail = list.find((opt) => MAIL_CHANNEL_SYNONYMS.has(normalizeCatalogMatchText(opt)));
+    if (exactMail) return exactMail;
+    const partialMail = list.find((opt) => {
+      const n = normalizeCatalogMatchText(opt);
+      return n.includes('mail') || n.includes('correo');
+    });
+    if (partialMail) return partialMail;
+    return target || 'Email';
+  }
+
+  if (norm === 'web' || norm.includes('web')) {
+    const webOpt = list.find((opt) => normalizeCatalogMatchText(opt) === 'web') ||
+      list.find((opt) => normalizeCatalogMatchText(opt).includes('web'));
+    if (webOpt) return webOpt;
+    return target || 'Web';
+  }
+
+  if (norm.includes('tiktok') || norm.includes('tik tok')) {
+    const tkOpt = list.find((opt) => {
+      const n = normalizeCatalogMatchText(opt);
+      return n.includes('tiktok') || n.includes('tik tok');
+    });
+    if (tkOpt) return tkOpt;
+  }
+
+  return matchOptionByNormalized(list, target);
 }
 
 export function inferLane(h: Partial<Hito>): RoadmapLaneId {
@@ -572,7 +624,7 @@ export const ROADMAP_CHANNEL_OPTIONS: Array<{ id: RoadmapChannelId; label: strin
   { id: 'entregable', label: 'Propuesta / Entregable' },
 ];
 
-function pickCatalogMatch(
+export function resolveCatalogOptionByKeywords(
   catalogList: string[] | undefined,
   fallbackList: string[],
   keywords: string[],
@@ -580,10 +632,20 @@ function pickCatalogMatch(
 ): string {
   const opts = mergeSelectOptions(catalogList, fallbackList);
   for (const kw of keywords) {
-    const found = opts.find((o) => o.toLowerCase().includes(kw.toLowerCase()));
+    const kwNorm = normalizeCatalogMatchText(kw);
+    const found = opts.find((o) => normalizeCatalogMatchText(o).includes(kwNorm));
     if (found) return found;
   }
   return opts[defaultIndex] || opts[0] || fallbackList[0] || '';
+}
+
+function pickCatalogMatch(
+  catalogList: string[] | undefined,
+  fallbackList: string[],
+  keywords: string[],
+  defaultIndex = 0
+): string {
+  return resolveCatalogOptionByKeywords(catalogList, fallbackList, keywords, defaultIndex);
 }
 
 export function buildHitoPresetFromCliente(

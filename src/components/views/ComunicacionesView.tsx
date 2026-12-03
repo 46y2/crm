@@ -41,6 +41,8 @@ import {
   matchOptionByNormalized,
   matchesCommonFilters,
   mergeSelectOptions,
+  normalizeCatalogMatchText,
+  resolveCatalogCanal,
   ROADMAP_LANE_OPTIONS,
   sanitizeHttpsUrl,
 } from '../../services/api';
@@ -83,13 +85,24 @@ interface TriageDraft {
 
 const NEW_PROSPECT_SENTINEL = '__NEW_PROSPECT__';
 
+const MAIL_FILTER_SYNONYMS = new Set(['mail', 'email', 'e-mail', 'correo', 'correo electronico', 'gmail']);
+
 function canalMatchesFilter(itemCanal: string, filterCanal: string): boolean {
   if (!filterCanal) return true;
-  const a = itemCanal.toLowerCase();
-  const b = filterCanal.toLowerCase();
-  if (b === 'mail') return a.includes('mail') || a.includes('correo');
-  if (b === 'tiktok') return a.includes('tiktok') || a.includes('tik tok');
-  return a.includes(b);
+  const a = normalizeCatalogMatchText(itemCanal);
+  const b = normalizeCatalogMatchText(filterCanal);
+  if (!b) return true;
+  if (!a) return false;
+  if (MAIL_FILTER_SYNONYMS.has(b) || b.includes('mail') || b.includes('correo')) {
+    return MAIL_FILTER_SYNONYMS.has(a) || a.includes('mail') || a.includes('correo');
+  }
+  if (b === 'tiktok' || b === 'tik tok') {
+    return a === 'tiktok' || a === 'tik tok' || a.includes('tiktok') || a.includes('tik tok');
+  }
+  if (b === 'web') {
+    return a === 'web' || a.includes('formulario web') || a.includes('sitio web');
+  }
+  return a === b || a.includes(b);
 }
 
 function getCanalMeta(canal: string, resumen: string) {
@@ -261,19 +274,21 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
     [data, formState.cliente, formState.proyecto, editingId]
   );
 
-  // Active CRM feed (only approved)
+  // Active CRM feed (only approved, newest first)
   const baseList = useMemo(
     () =>
-      data.comunicaciones.filter(
-        (m) =>
-          isApprovedComunicacion(m) &&
-          matchesCommonFilters(
-            m as unknown as Record<string, unknown>,
-            filters,
-            data.proyectos,
-            `${m.id} ${m.cliente} ${m.proyecto} ${m.canal} ${m.resumen} ${m.acuerdos} ${m.proximaAccion}`
-          )
-      ),
+      data.comunicaciones
+        .filter(
+          (m) =>
+            isApprovedComunicacion(m) &&
+            matchesCommonFilters(
+              m as unknown as Record<string, unknown>,
+              filters,
+              data.proyectos,
+              `${m.id} ${m.cliente} ${m.proyecto} ${m.canal} ${m.resumen} ${m.acuerdos} ${m.proximaAccion}`
+            )
+        )
+        .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || b.id.localeCompare(a.id)),
     [data.comunicaciones, data.proyectos, filters]
   );
 
@@ -338,11 +353,13 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
         )
       : null;
 
+    const suggestedEmpresa = !clientValid
+      ? m.cliente || suggestCompanyFromSender(m.remitente || m.participantes)
+      : '';
+
     return {
-      cliente: clientValid ? matchedClient : m.cliente ? NEW_PROSPECT_SENTINEL : '',
-      newEmpresa: clientValid
-        ? ''
-        : m.cliente || suggestCompanyFromSender(m.remitente || m.participantes),
+      cliente: clientValid ? matchedClient : suggestedEmpresa ? NEW_PROSPECT_SENTINEL : '',
+      newEmpresa: suggestedEmpresa,
       proyecto: matchedProy ? matchedProy.id : '',
       responsable: defaultResp,
       proximaAccion: m.proximaAccion || '',
@@ -357,8 +374,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
   };
 
   const openCreate = () => {
-    const defaultCanal =
-      createCanalOptions.find((c) => c.toLowerCase() === 'mail') || createCanalOptions[0] || 'Mail';
+    const defaultCanal = resolveCatalogCanal(createCanalOptions, 'mail');
     const defaultResp = buildResponsableOptions(data)[0] || 'Christian Díaz';
     const matchedProy = filters.proyecto
       ? data.proyectos.find(
@@ -389,11 +405,15 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
 
   const openEdit = (m: Comunicacion) => {
     setEditingId(m.id);
-    const normalizedCanal = m.canal.toLowerCase() === 'email' ? 'Mail' : m.canal || 'Mail';
+    const baseCanalOpts = mergeSelectOptions(
+      data.sheetOptions?.canales,
+      DEFAULT_CATALOG_FALLBACKS.canales
+    );
+    const resolvedCanal = resolveCatalogCanal(baseCanalOpts, m.canal || 'mail');
     const canalOpts = mergeSelectOptions(
       data.sheetOptions?.canales,
       DEFAULT_CATALOG_FALLBACKS.canales,
-      normalizedCanal,
+      resolvedCanal,
       true
     );
     const respOpts = buildResponsableOptions(data, m.responsable, true);
@@ -407,7 +427,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
       : null;
     setFormState({
       fecha: m.fecha || new Date().toISOString().slice(0, 10),
-      canal: matchOptionByNormalized(canalOpts, normalizedCanal),
+      canal: resolveCatalogCanal(canalOpts, resolvedCanal),
       sentido: m.sentido || 'generado',
       cliente: m.cliente || '',
       proyecto: matchedProy ? matchedProy.id : m.proyecto || '',
@@ -469,12 +489,18 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
     setTriageBusyId(m.id);
     try {
       const senderRaw = m.remitente || m.participantes;
+      const normalizedCanal = resolveCatalogCanal(createCanalOptions, m.canal || 'mail');
+      const normalizedResp = matchOptionByNormalized(
+        allRespOptions,
+        draft.responsable || m.responsable || allRespOptions[0]
+      );
       await onApproveComunicacion(
         m.id,
         {
           cliente: finalCliente,
           proyecto: draft.proyecto,
-          responsable: draft.responsable,
+          canal: normalizedCanal,
+          responsable: allRespOptions.includes(normalizedResp) ? normalizedResp : allRespOptions[0] || normalizedResp,
           proximaAccion: draft.proximaAccion,
         },
         isNewProspect
@@ -509,12 +535,13 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
     try {
       const today = new Date().toISOString().slice(0, 10);
       const stamp = Date.now().toString(36);
+      const defaultResp = allRespOptions[0] || 'Christian Díaz';
       if (source === 'web') {
         await onCreateComunicacion({
           fecha: today,
           cliente: '',
           proyecto: '',
-          canal: 'Web',
+          canal: resolveCatalogCanal(createCanalOptions, 'web'),
           sentido: 'recibido',
           participantes: 'Camila Navarro <cnavarro@retailnorte.cl> · Retail Norte',
           asunto: 'Formulario Web · Evaluación Fidelización 2027',
@@ -522,7 +549,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
             'Consulta enviada desde formulario web outside.cl/contacto: Queremos estructurar un programa de beneficios B2C con app y alianzas.',
           acuerdos: '',
           proximaAccion: 'Calificar lead y agendar reunión',
-          responsable: allRespOptions[0] || 'Christian Díaz',
+          responsable: defaultResp,
           fechaLimite: today,
           estadoRevision: 'por_revisar',
           origenIngesta: 'web',
@@ -531,24 +558,35 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
           urlOrigen: 'https://outside.cl/contacto',
         });
       } else {
+        const sampleClient =
+          data.clientes.find((c) => c.empresa.toLowerCase().includes('nuevo pudahuel')) ||
+          data.clientes[0];
+        const sampleEmpresa = sampleClient?.empresa || '';
+        const sampleProy = sampleEmpresa
+          ? data.proyectos.find((p) => p.cliente.toLowerCase() === sampleEmpresa.toLowerCase())?.id || ''
+          : '';
+        const sampleContact = sampleClient?.contacto || 'Manuel Rojas';
+        const sampleEmail = sampleClient?.email || 'contacto@empresa.cl';
+
         await onCreateComunicacion({
           fecha: today,
-          cliente: 'Nuevo Pudahuel',
-          proyecto: 'PRJ-001',
-          canal: 'Mail',
+          cliente: sampleEmpresa,
+          proyecto: sampleProy,
+          canal: resolveCatalogCanal(createCanalOptions, 'mail'),
           sentido: 'recibido',
-          participantes: 'Manuel Rojas <mrojas@nuevopudahuel.cl>',
-          asunto: 'Re: Cronograma validación Fast Track y puntos de contacto',
-          resumen:
-            'Correo detectado automáticamente por etiqueta Outside/Nuevo-Pudahuel: Confirmamos disponibilidad de equipo TI para prueba de flujo el miércoles.',
+          participantes: `${sampleContact} <${sampleEmail}>`,
+          asunto: 'Re: Cronograma validación y próximos pasos',
+          resumen: `Correo detectado automáticamente por etiqueta ${
+            sampleClient?.etiquetaGmail || 'Outside/Cliente'
+          }: Confirmamos disponibilidad del equipo para avanzar esta semana.`,
           acuerdos: '',
           proximaAccion: 'Confirmar bloque en Calendario',
-          responsable: allRespOptions[0] || 'Christian Díaz',
+          responsable: defaultResp,
           fechaLimite: today,
           estadoRevision: 'por_revisar',
           origenIngesta: 'gmail',
           externalId: `gmail:sim-${stamp}`,
-          remitente: 'Manuel Rojas <mrojas@nuevopudahuel.cl>',
+          remitente: `${sampleContact} <${sampleEmail}>`,
           urlOrigen: 'https://mail.google.com/mail/u/0/#inbox',
         });
       }
@@ -610,7 +648,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
-              Bitácora CRM ({baseList.length})
+              Bitácora CRM ({canalFilter ? `${filteredList.length}/${baseList.length}` : baseList.length})
             </button>
             <button
               type="button"
@@ -684,7 +722,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                   <button
                     key={c || 'all'}
                     type="button"
-                    onClick={() => setCanalFilter(c)}
+                    onClick={() => setCanalFilter((prev) => (c && prev === c ? '' : c))}
                     className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition border cursor-pointer whitespace-nowrap tabular-nums ${
                       active
                         ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
@@ -696,9 +734,28 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                 );
               })}
             </div>
-            <p className="text-[11px] text-[var(--ink-secondary)]">
-              Historial activo del CRM que alimenta Activity, Engagement y Follow Up.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-secondary)]">
+              <p>
+                {canalFilter ? (
+                  <>
+                    Mostrando <strong className="text-[var(--ink-primary)] tabular-nums">{filteredList.length}</strong> de{' '}
+                    <span className="tabular-nums">{baseList.length}</span> comunicaciones · Canal:{' '}
+                    <strong className="text-indigo-600 dark:text-[#BFB2EA]">{canalFilter}</strong>
+                  </>
+                ) : (
+                  'Historial activo del CRM que alimenta Activity, Engagement y Follow Up.'
+                )}
+              </p>
+              {canalFilter && (
+                <button
+                  type="button"
+                  onClick={() => setCanalFilter('')}
+                  className="font-semibold text-indigo-600 dark:text-[#BFB2EA] hover:underline cursor-pointer"
+                >
+                  Ver todos los canales
+                </button>
+              )}
+            </div>
           </div>
         )}
 

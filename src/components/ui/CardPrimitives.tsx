@@ -208,6 +208,7 @@ interface ModalShellProps {
   subtitle?: string;
   maxWidthClass?: string;
   zIndexClass?: string;
+  dockSide?: 'center' | 'left-half';
   headerActions?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -219,6 +220,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   subtitle,
   maxWidthClass = 'max-w-lg',
   zIndexClass = 'z-50',
+  dockSide = 'center',
   headerActions,
   children,
 }) => {
@@ -246,9 +248,14 @@ export const ModalShell: React.FC<ModalShellProps> = ({
 
   if (!open) return null;
 
+  const containerPositionClass =
+    dockSide === 'left-half'
+      ? 'fixed inset-y-0 left-0 w-full md:w-[50vw] bg-black/60 backdrop-blur-xs md:bg-transparent md:backdrop-blur-none flex items-center justify-center p-3 sm:p-6 overflow-y-auto'
+      : 'fixed inset-0 bg-black/70 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 pt-6 sm:pt-10 pb-8 overflow-y-auto';
+
   return (
     <div
-      className={`fixed inset-0 ${zIndexClass} bg-black/70 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 pt-6 sm:pt-10 pb-8 overflow-y-auto`}
+      className={`${containerPositionClass} ${zIndexClass}`}
       onMouseDown={(e) => {
         mouseDownBackdropRef.current = e.target === e.currentTarget;
       }}
