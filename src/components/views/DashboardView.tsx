@@ -71,13 +71,13 @@ const ENGAGEMENT_CHANNELS: Array<{
   icon: React.ComponentType<{ className?: string; x?: number; y?: number; width?: number; height?: number }>;
   matcher: (c: Comunicacion) => boolean;
 }> = [
-  // Redes Sociales (Left hemisphere: -124 to +124 via 180)
+  // Redes Sociales (Left hemisphere: 90° to 270°, 5 segments of 36°)
   {
     key: 'web',
     name: 'Web',
     shortName: 'Web',
     group: 'social',
-    angleDeg: -124,
+    angleDeg: 252,
     icon: Globe,
     matcher: (c) => c.canal.toLowerCase().includes('web'),
   },
@@ -86,7 +86,7 @@ const ENGAGEMENT_CHANNELS: Array<{
     name: 'Instagram',
     shortName: 'Instagram',
     group: 'social',
-    angleDeg: -152,
+    angleDeg: 216,
     icon: Instagram,
     matcher: (c) => c.canal.toLowerCase().includes('instagram'),
   },
@@ -107,7 +107,7 @@ const ENGAGEMENT_CHANNELS: Array<{
     name: 'Facebook',
     shortName: 'Facebook',
     group: 'social',
-    angleDeg: 152,
+    angleDeg: 144,
     icon: Facebook,
     matcher: (c) => c.canal.toLowerCase().includes('facebook'),
   },
@@ -116,17 +116,17 @@ const ENGAGEMENT_CHANNELS: Array<{
     name: 'LinkedIn',
     shortName: 'LinkedIn',
     group: 'social',
-    angleDeg: 124,
+    angleDeg: 108,
     icon: Linkedin,
     matcher: (c) => c.canal.toLowerCase().includes('linkedin'),
   },
-  // Canales Tradicionales (Right hemisphere: -56 to +56 via 0)
+  // Canales Tradicionales (Right hemisphere: -90° to 90°, 5 segments of 36°)
   {
     key: 'whatsapp',
     name: 'WhatsApp',
     shortName: 'WhatsApp',
     group: 'tradicional',
-    angleDeg: -56,
+    angleDeg: -72,
     icon: MessageCircle,
     matcher: (c) => c.canal.toLowerCase().includes('whatsapp'),
   },
@@ -135,7 +135,7 @@ const ENGAGEMENT_CHANNELS: Array<{
     name: 'Teléfono',
     shortName: 'Teléfono',
     group: 'tradicional',
-    angleDeg: -28,
+    angleDeg: -36,
     icon: Phone,
     matcher: (c) => c.canal.toLowerCase().includes('tel'),
   },
@@ -156,7 +156,7 @@ const ENGAGEMENT_CHANNELS: Array<{
     name: 'Videollamada',
     shortName: 'Video',
     group: 'tradicional',
-    angleDeg: 28,
+    angleDeg: 36,
     icon: CameraVideo,
     matcher: (c) => c.canal.toLowerCase().includes('video'),
   },
@@ -165,7 +165,7 @@ const ENGAGEMENT_CHANNELS: Array<{
     name: 'Reunión Presencial',
     shortName: 'Reunión',
     group: 'tradicional',
-    angleDeg: 56,
+    angleDeg: 72,
     icon: Users,
     matcher: (c) => {
       const low = c.canal.toLowerCase();
@@ -202,6 +202,34 @@ function describeSvgArc(cx: number, cy: number, r: number, startDeg: number, end
   const y2 = cy + r * Math.sin(rad2);
   const largeArc = Math.abs(endDeg - startDeg) > 180 ? 1 : 0;
   return `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+}
+
+function describePolarRingSegment(
+  cx: number,
+  cy: number,
+  rInner: number,
+  rOuter: number,
+  startDeg: number,
+  endDeg: number
+): string {
+  const rad1 = (startDeg * Math.PI) / 180;
+  const rad2 = (endDeg * Math.PI) / 180;
+  const x1Out = cx + rOuter * Math.cos(rad1);
+  const y1Out = cy + rOuter * Math.sin(rad1);
+  const x2Out = cx + rOuter * Math.cos(rad2);
+  const y2Out = cy + rOuter * Math.sin(rad2);
+  const x2In = cx + rInner * Math.cos(rad2);
+  const y2In = cy + rInner * Math.sin(rad2);
+  const x1In = cx + rInner * Math.cos(rad1);
+  const y1In = cy + rInner * Math.sin(rad1);
+  const largeArc = Math.abs(endDeg - startDeg) > 180 ? 1 : 0;
+  return [
+    `M ${x1Out.toFixed(2)} ${y1Out.toFixed(2)}`,
+    `A ${rOuter} ${rOuter} 0 ${largeArc} 1 ${x2Out.toFixed(2)} ${y2Out.toFixed(2)}`,
+    `L ${x2In.toFixed(2)} ${y2In.toFixed(2)}`,
+    `A ${rInner} ${rInner} 0 ${largeArc} 0 ${x1In.toFixed(2)} ${y1In.toFixed(2)}`,
+    'Z',
+  ].join(' ');
 }
 
 const DONUT_COLORS = [
@@ -300,7 +328,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   } | null>(null);
 
   const [detailActivity, setDetailActivity] = useState<Comunicacion | null>(null);
-  const [expandedPanel, setExpandedPanel] = useState<'followup' | 'activity' | null>(null);
+  const [expandedPanel, setExpandedPanel] = useState<'followup' | 'activity' | 'engagement' | null>(null);
   const expandBackdropDownRef = React.useRef(false);
 
   useEffect(() => {
@@ -1588,431 +1616,420 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* SECTION 5 & 6: BOTTOM GRID (ENGAGEMENT + AVANCE DE PROYECTOS) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-        {/* SECTION 5: ENGAGEMENT (UNIFIED RADIAL CHART) */}
+        {/* SECTION 5: ENGAGEMENT (POLAR SEGMENTED WEDGE CHART) */}
         <section id="dash-sec-engagement" className="lg:col-span-6 scroll-mt-28 flex">
           <SemanticCard
             accent={engagementStats.alertChannelsCount > 0 ? 'amber' : 'indigo'}
             className="p-4 sm:p-5 w-full flex flex-col"
           >
-            <div className="mb-3.5">
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 mb-3">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
-                      Engagement &amp; Origen de Contactos
-                    </h2>
-                    <StatusDotBadge
-                      label={
-                        engagementStats.alertChannelsCount > 0
-                          ? `${engagementStats.alertChannelsCount} canal${engagementStats.alertChannelsCount > 1 ? 'es' : ''} > 6d`
-                          : 'Salud Óptima'
-                      }
-                      tone={engagementStats.alertChannelsCount > 0 ? 'amber' : 'emerald'}
-                    />
-                  </div>
-                  <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
-                    Distancia = Días sin contacto · Tamaño = Cantidad por canal
-                  </p>
-                </div>
+            {(() => {
+              const renderPolarChart = (isExpanded = false) => {
+                const cx = 290;
+                const cy = 218;
+                const rHub = 36;
+                const rGroupArc = 41;
+                const rGridStart = 46;
+                const numRings = 7;
+                const ringStep = 13.5; // 46 + 7*13.5 = 140.5
+                const rOuter = 204;
+                const rLabel = 173;
 
-                {/* 3 View Switcher Buttons */}
-                <div className="inline-flex p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] self-start shrink-0">
-                  {(
-                    [
-                      ['generados', 'Generados'],
-                      ['recibidos', 'Recibidos'],
-                      ['totales', 'Totales'],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setEngagementView(key)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
-                        engagementView === key
-                          ? 'bg-indigo-600 text-white shadow-xs'
-                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                      }`}
+                return (
+                  <svg
+                    viewBox="0 0 580 436"
+                    className={`w-full h-auto select-none overflow-visible ${
+                      isExpanded ? 'max-h-[430px]' : 'max-h-[340px]'
+                    }`}
+                    role="img"
+                    aria-label="Gráfico polar segmentado de Engagement por canal"
+                  >
+                    {/* Corner group annotations */}
+                    <text
+                      x="10"
+                      y="18"
+                      className="fill-[#7e6bc4] dark:fill-[#BFB2EA] text-[9.5px] font-bold uppercase tracking-wider"
                     >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Group Color Legend */}
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 text-[11px]">
-                <div className="flex flex-wrap items-center gap-4">
-                  <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)] font-semibold">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-[#7e6bc4]" />
-                    <span>Redes Sociales</span>
-                    <span className="font-bold text-[var(--ink-primary)] tabular-nums">
-                      ({engagementStats.socialTotal})
-                    </span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)] font-semibold">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-[#0284c7]" />
-                    <span>Canales Tradicionales</span>
-                    <span className="font-bold text-[var(--ink-primary)] tabular-nums">
-                      ({engagementStats.tradicionalTotal})
-                    </span>
-                  </span>
-                </div>
-                <span className="inline-flex items-center gap-1.5 text-[10px] text-[var(--ink-muted)] font-medium">
-                  <span className="w-2 h-2 rounded-full border-2 border-amber-500" />
-                  <span>&gt; 6d sin contacto</span>
-                </span>
-              </div>
-
-              {/* Unified Radial Lollipop Chart */}
-              <div className="bg-[var(--bg-well)] rounded-xl border border-[var(--border-subtle)] p-2 sm:p-3">
-                {(() => {
-                  const cx = 320;
-                  const cy = 200;
-                  const rHub = 34;
-                  const rArc = 42;
-                  const rMin = 66;
-                  const rMax = 144;
-                  const rLabel = 172;
-                  const scaleMax = engagementStats.scaleMaxDays;
-                  const daysToRadius = (days: number | null) => {
-                    if (days === null) return 54;
-                    const clamped = Math.min(scaleMax, Math.max(0, days));
-                    return rMin + (clamped / scaleMax) * (rMax - rMin);
-                  };
-                  const rAlert6 = daysToRadius(6);
-                  const rMid = daysToRadius(Math.round(scaleMax / 2));
-
-                  return (
-                    <svg
-                      viewBox="0 0 640 400"
-                      className="w-full h-auto max-h-[340px] select-none overflow-visible"
-                      role="img"
-                      aria-label="Gráfico radial de Engagement por canal"
+                      Redes Sociales
+                    </text>
+                    <text
+                      x="570"
+                      y="18"
+                      textAnchor="end"
+                      className="fill-[#0284c7] dark:fill-sky-400 text-[9.5px] font-bold uppercase tracking-wider"
                     >
-                      {/* Concentric day-recency rings */}
-                      <circle
-                        cx={cx}
-                        cy={cy}
-                        r={rMin}
-                        fill="none"
-                        stroke="currentColor"
-                        className="text-[var(--border-subtle)]"
-                        strokeDasharray="2 3"
-                        strokeWidth="1"
-                      />
-                      <circle
-                        cx={cx}
-                        cy={cy}
-                        r={rAlert6}
-                        fill="none"
-                        stroke="#d97706"
-                        strokeOpacity="0.45"
-                        strokeDasharray="3 3"
-                        strokeWidth="1"
-                      />
-                      {Math.abs(rMid - rAlert6) > 16 && (
-                        <circle
-                          cx={cx}
-                          cy={cy}
-                          r={rMid}
-                          fill="none"
-                          stroke="currentColor"
-                          className="text-[var(--border-subtle)]"
-                          strokeDasharray="2 3"
-                          strokeWidth="1"
-                        />
-                      )}
-                      <circle
-                        cx={cx}
-                        cy={cy}
-                        r={rMax}
-                        fill="none"
-                        stroke="currentColor"
-                        className="text-[var(--border-strong)]"
-                        strokeDasharray="2 4"
-                        strokeWidth="1"
-                      />
+                      Canales Tradicionales
+                    </text>
+                    <text
+                      x="10"
+                      y="428"
+                      className="fill-[var(--ink-muted)] text-[8.5px] font-medium"
+                    >
+                      Ícono · N° contactos · Días s/contacto
+                    </text>
+                    <text
+                      x="570"
+                      y="428"
+                      textAnchor="end"
+                      className="fill-[var(--ink-muted)] text-[8.5px] font-medium"
+                    >
+                      Anillos = volumen relativo
+                    </text>
 
-                      {/* Scale ring labels at top vertical axis (12 o'clock gap) */}
-                      <text
-                        x={cx}
-                        y={cy - rMin - 3}
-                        textAnchor="middle"
-                        className="fill-[var(--ink-muted)] text-[8px] font-semibold tabular-nums"
-                      >
-                        0d
-                      </text>
-                      <text
-                        x={cx}
-                        y={cy - rAlert6 - 3}
-                        textAnchor="middle"
-                        className="fill-amber-600 dark:fill-amber-400 text-[8px] font-bold tabular-nums"
-                      >
-                        6d
-                      </text>
-                      <text
-                        x={cx}
-                        y={cy - rMax - 4}
-                        textAnchor="middle"
-                        className="fill-[var(--ink-muted)] text-[8px] font-semibold tabular-nums"
-                      >
-                        {scaleMax}d
-                      </text>
+                    {/* 10 Channel Wedges */}
+                    {engagementStats.channels.map((ch) => {
+                      const startDeg = ch.angleDeg - 18;
+                      const endDeg = ch.angleDeg + 18;
+                      const blockStartDeg = ch.angleDeg - 16.3;
+                      const blockEndDeg = ch.angleDeg + 16.3;
+                      const rad = (ch.angleDeg * Math.PI) / 180;
+                      const lx = cx + rLabel * Math.cos(rad);
+                      const ly = cy + rLabel * Math.sin(rad);
 
-                      {/* Group separation arcs (Left: Redes Sociales, Right: Canales Tradicionales) */}
-                      <path
-                        d={describeSvgArc(cx, cy, rArc, 118, 242)}
-                        fill="none"
-                        stroke="#7e6bc4"
-                        strokeWidth="4"
-                        strokeLinecap="round"
-                      />
-                      <path
-                        d={describeSvgArc(cx, cy, rArc, -62, 62)}
-                        fill="none"
-                        stroke="#0284c7"
-                        strokeWidth="4"
-                        strokeLinecap="round"
-                      />
+                      const baseColor = ch.group === 'social' ? '#7e6bc4' : '#0284c7';
+                      const isSelected = activeEngChannelKey === ch.key;
+                      const isDimmed = activeEngChannelKey !== null && !isSelected;
+                      const isAlert = ch.daysSince !== null && ch.daysSince > 6;
 
-                      {/* Channel branches */}
-                      {engagementStats.channels.map((ch) => {
-                        const rad = (ch.angleDeg * Math.PI) / 180;
-                        const cosA = Math.cos(rad);
-                        const sinA = Math.sin(rad);
-                        const isLeft = cosA < 0;
-                        const color = ch.group === 'social' ? '#7e6bc4' : '#0284c7';
-                        const isSelected = activeEngChannelKey === ch.key;
-                        const isDimmed = activeEngChannelKey !== null && !isSelected;
+                      const filledRings =
+                        ch.count > 0
+                          ? Math.min(
+                              numRings,
+                              Math.max(1, Math.round((ch.count / engagementStats.maxCount) * numRings))
+                            )
+                          : 0;
 
-                        const rNode = daysToRadius(ch.daysSince);
-                        const xStart = cx + (rArc + 4) * cosA;
-                        const yStart = cy + (rArc + 4) * sinA;
-                        const xNode = cx + rNode * cosA;
-                        const yNode = cy + rNode * sinA;
-                        const xLabel = cx + rLabel * cosA;
-                        const yLabel = cy + rLabel * sinA;
+                      const Icon = ch.icon;
 
-                        const bubbleR =
-                          ch.count > 0
-                            ? 8.5 + Math.sqrt(ch.count / engagementStats.maxCount) * 10.5
-                            : 5.5;
-                        const isAlert = ch.daysSince !== null && ch.daysSince > 6;
-                        const Icon = ch.icon;
+                      return (
+                        <g
+                          key={ch.key}
+                          onMouseEnter={() => setActiveEngChannelKey(ch.key)}
+                          onMouseLeave={() => setActiveEngChannelKey(null)}
+                          onClick={() =>
+                            setActiveEngChannelKey((prev) => (prev === ch.key ? null : ch.key))
+                          }
+                          opacity={isDimmed ? 0.34 : 1}
+                          className="cursor-pointer transition-opacity duration-150"
+                        >
+                          {/* Full wedge background sector */}
+                          <path
+                            d={describePolarRingSegment(cx, cy, rGridStart, rOuter, startDeg, endDeg)}
+                            fill={isSelected ? baseColor : 'var(--bg-surface)'}
+                            fillOpacity={isSelected ? 0.1 : 0.86}
+                            stroke={isSelected ? baseColor : 'var(--border-subtle)'}
+                            strokeWidth={isSelected ? 1.5 : 0.9}
+                          />
 
-                        // Outer icon & text positions (horizontal, always left-to-right readable)
-                        const iconX = isLeft ? xLabel - 15 : xLabel + 2;
-                        const iconY = yLabel - 6.5;
-                        const textX = isLeft ? xLabel - 20 : xLabel + 19;
+                          {/* Discrete concentric segmented blocks (like radar tiles) */}
+                          {Array.from({ length: numRings }).map((_, ringIdx) => {
+                            const rIn = rGridStart + ringIdx * ringStep + 1.5;
+                            const rOut = rGridStart + (ringIdx + 1) * ringStep - 1.5;
+                            const isFilled = ringIdx < filledRings;
+                            const ringRatio = (ringIdx + 1) / numRings;
 
-                        return (
-                          <g
-                            key={ch.key}
-                            onMouseEnter={() => setActiveEngChannelKey(ch.key)}
-                            onMouseLeave={() => setActiveEngChannelKey(null)}
-                            onClick={() =>
-                              setActiveEngChannelKey((prev) => (prev === ch.key ? null : ch.key))
-                            }
-                            opacity={isDimmed ? 0.32 : 1}
-                            className="cursor-pointer transition-opacity duration-150"
-                          >
-                            {/* Dotted guide from node to label */}
-                            <line
-                              x1={xNode}
-                              y1={yNode}
-                              x2={xLabel}
-                              y2={yLabel}
-                              stroke={color}
-                              strokeOpacity={isSelected ? 0.55 : 0.25}
-                              strokeDasharray="2 3"
-                              strokeWidth="1"
-                            />
-
-                            {/* Solid ray representing days without contact */}
-                            <line
-                              x1={xStart}
-                              y1={yStart}
-                              x2={xNode}
-                              y2={yNode}
-                              stroke={color}
-                              strokeOpacity={ch.count > 0 ? 0.85 : 0.3}
-                              strokeWidth={isSelected ? 2.5 : 1.75}
-                            />
-
-                            {/* Alert halo if > 6 days without contact */}
-                            {isAlert && (
-                              <circle
-                                cx={xNode}
-                                cy={yNode}
-                                r={bubbleR + 3.5}
-                                fill="none"
-                                stroke="#d97706"
-                                strokeWidth="1.75"
+                            return (
+                              <path
+                                key={ringIdx}
+                                d={describePolarRingSegment(
+                                  cx,
+                                  cy,
+                                  rIn,
+                                  rOut,
+                                  blockStartDeg,
+                                  blockEndDeg
+                                )}
+                                fill={isFilled ? baseColor : 'var(--bg-well)'}
+                                fillOpacity={
+                                  isFilled
+                                    ? isSelected
+                                      ? 0.72 + ringRatio * 0.28
+                                      : 0.65 + ringRatio * 0.3
+                                    : 0.65
+                                }
                               />
-                            )}
+                            );
+                          })}
 
-                            {/* Contact count bubble */}
-                            <circle
-                              cx={xNode}
-                              cy={yNode}
-                              r={bubbleR}
-                              fill={ch.count > 0 ? color : 'var(--bg-surface)'}
-                              fillOpacity={ch.count > 0 ? (isSelected ? 1 : 0.9) : 1}
-                              stroke={color}
-                              strokeWidth={ch.count > 0 ? (isSelected ? 2 : 1) : 1.5}
+                          {/* Subtle outer rim highlight if channel > 6 days without contact */}
+                          {isAlert && (
+                            <path
+                              d={describeSvgArc(cx, cy, rOuter - 1, blockStartDeg, blockEndDeg)}
+                              fill="none"
+                              stroke="#d97706"
+                              strokeWidth="2.75"
+                              strokeLinecap="round"
                             />
+                          )}
 
-                            {ch.count > 0 && (
-                              <text
-                                x={xNode}
-                                y={yNode + 3.5}
-                                textAnchor="middle"
-                                className="fill-white text-[10px] font-extrabold tabular-nums pointer-events-none"
-                              >
-                                {ch.count}
-                              </text>
-                            )}
-
-                            {/* Channel icon + name + days without contact */}
+                          {/* Outer wedge readout: Icon ONLY (no channel name) + Contact Count + Days without contact */}
+                          <g transform={`translate(${lx.toFixed(1)}, ${ly.toFixed(1)})`}>
                             <Icon
-                              x={iconX}
-                              y={iconY}
-                              width={13}
-                              height={13}
+                              x={-7.5}
+                              y={-19}
+                              width={15}
+                              height={15}
                               className={
-                                ch.group === 'social'
-                                  ? 'text-[#7e6bc4] dark:text-[#BFB2EA]'
-                                  : 'text-[#0284c7] dark:text-sky-400'
+                                ch.count > 0
+                                  ? ch.group === 'social'
+                                    ? 'text-[#7e6bc4] dark:text-[#BFB2EA]'
+                                    : 'text-[#0284c7] dark:text-sky-400'
+                                  : 'text-[var(--ink-muted)]'
                               }
                             />
                             <text
-                              x={textX}
-                              y={yLabel + 3.5}
-                              textAnchor={isLeft ? 'end' : 'start'}
-                              className={`text-[10.5px] tabular-nums ${
-                                isSelected
-                                  ? 'fill-[var(--ink-primary)] font-extrabold'
-                                  : ch.count > 0
-                                  ? 'fill-[var(--ink-primary)] font-semibold'
-                                  : 'fill-[var(--ink-muted)] font-medium'
+                              x={0}
+                              y={5.5}
+                              textAnchor="middle"
+                              className={`text-[11.5px] font-extrabold tabular-nums ${
+                                ch.count > 0
+                                  ? 'fill-[var(--ink-primary)]'
+                                  : 'fill-[var(--ink-muted)]'
                               }`}
                             >
-                              {ch.shortName} ·{' '}
-                              <tspan
-                                className={
-                                  isAlert
-                                    ? 'fill-amber-600 dark:fill-amber-400 font-bold'
-                                    : 'fill-[var(--ink-muted)] font-medium'
-                                }
-                              >
-                                {ch.daysSince !== null ? `${ch.daysSince}d` : '—'}
-                              </tspan>
+                              {ch.count}
                             </text>
-
-                            <title>
-                              {ch.name}: {ch.count} contacto(s) ·{' '}
-                              {ch.daysSince !== null
-                                ? `${ch.daysSince} día(s) sin contacto`
-                                : 'Sin registros en esta vista'}
-                            </title>
+                            <text
+                              x={0}
+                              y={17.5}
+                              textAnchor="middle"
+                              className={`text-[9.5px] tabular-nums ${
+                                isAlert
+                                  ? 'fill-amber-600 dark:fill-amber-400 font-extrabold'
+                                  : 'fill-[var(--ink-muted)] font-semibold'
+                              }`}
+                            >
+                              {ch.daysSince !== null ? `${ch.daysSince}d` : '—'}
+                            </text>
                           </g>
-                        );
-                      })}
 
-                      {/* Central Hub */}
-                      <circle
-                        cx={cx}
-                        cy={cy}
-                        r={rHub}
-                        fill="var(--bg-surface)"
-                        stroke="var(--border-strong)"
-                        strokeWidth="1.25"
-                      />
-                      <text
-                        x={cx}
-                        y={cy + 3}
-                        textAnchor="middle"
-                        className="fill-[var(--ink-primary)] text-[18px] font-extrabold tabular-nums"
-                      >
-                        {engagementStats.total}
-                      </text>
-                      <text
-                        x={cx}
-                        y={cy + 15}
-                        textAnchor="middle"
-                        className="fill-[var(--ink-muted)] text-[8px] font-bold uppercase tracking-wider"
-                      >
-                        {engagementView === 'generados'
-                          ? 'Generados'
-                          : engagementView === 'recibidos'
-                          ? 'Recibidos'
-                          : 'Totales'}
-                      </text>
-                    </svg>
+                          <title>
+                            {ch.name} ({ch.group === 'social' ? 'Red Social' : 'Canal Tradicional'}):{' '}
+                            {ch.count} contacto(s) ·{' '}
+                            {ch.daysSince !== null
+                              ? `${ch.daysSince} día(s) sin contacto`
+                              : 'Sin registros en esta vista'}
+                          </title>
+                        </g>
+                      );
+                    })}
+
+                    {/* Group divider vertical axis (12 o'clock to 6 o'clock separating Redes Sociales vs Canales Tradicionales) */}
+                    <line
+                      x1={cx}
+                      y1={cy - rOuter - 2}
+                      x2={cx}
+                      y2={cy - rHub}
+                      stroke="var(--border-strong)"
+                      strokeWidth="1.75"
+                    />
+                    <line
+                      x1={cx}
+                      y1={cy + rHub}
+                      x2={cx}
+                      y2={cy + rOuter + 2}
+                      stroke="var(--border-strong)"
+                      strokeWidth="1.75"
+                    />
+
+                    {/* Inner group color arcs */}
+                    <path
+                      d={describeSvgArc(cx, cy, rGroupArc, 93, 267)}
+                      fill="none"
+                      stroke="#7e6bc4"
+                      strokeWidth="3.5"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d={describeSvgArc(cx, cy, rGroupArc, -87, 87)}
+                      fill="none"
+                      stroke="#0284c7"
+                      strokeWidth="3.5"
+                      strokeLinecap="round"
+                    />
+
+                    {/* Central Hub */}
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={rHub}
+                      fill="var(--bg-surface)"
+                      stroke="var(--border-strong)"
+                      strokeWidth="1.25"
+                    />
+                    <text
+                      x={cx}
+                      y={cy + 3}
+                      textAnchor="middle"
+                      className="fill-[var(--ink-primary)] text-[18px] font-extrabold tabular-nums"
+                    >
+                      {engagementStats.total}
+                    </text>
+                    <text
+                      x={cx}
+                      y={cy + 15}
+                      textAnchor="middle"
+                      className="fill-[var(--ink-muted)] text-[8px] font-bold uppercase tracking-wider"
+                    >
+                      {engagementView === 'generados'
+                        ? 'Generados'
+                        : engagementView === 'recibidos'
+                        ? 'Recibidos'
+                        : 'Totales'}
+                    </text>
+                  </svg>
+                );
+              };
+
+              const renderEngagementFooter = () => {
+                const focused = activeEngChannelKey
+                  ? engagementStats.channels.find((c) => c.key === activeEngChannelKey) || null
+                  : null;
+                if (focused) {
+                  const Icon = focused.icon;
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] w-full">
+                      <div className="flex items-center gap-2 font-bold text-[var(--ink-primary)]">
+                        <Icon
+                          className={`w-3.5 h-3.5 ${
+                            focused.group === 'social'
+                              ? 'text-[#7e6bc4] dark:text-[#BFB2EA]'
+                              : 'text-[#0284c7] dark:text-sky-400'
+                          }`}
+                        />
+                        <span>{focused.name}</span>
+                        <span className="text-[var(--ink-muted)] font-medium">
+                          · {focused.group === 'social' ? 'Red Social' : 'Canal Tradicional'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 tabular-nums text-[var(--ink-secondary)]">
+                        <span>
+                          Gen: <strong className="text-[var(--ink-primary)]">{focused.generadosCount}</strong>
+                        </span>
+                        <span>
+                          Rec: <strong className="text-[var(--ink-primary)]">{focused.recibidosCount}</strong>
+                        </span>
+                        <span>
+                          Sin contacto:{' '}
+                          <strong
+                            className={
+                              focused.daysSince !== null && focused.daysSince > 6
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-[var(--ink-primary)]'
+                            }
+                          >
+                            {focused.daysSince !== null ? `${focused.daysSince}d` : 'Sin registros'}
+                          </strong>
+                        </span>
+                      </div>
+                    </div>
                   );
-                })()}
-              </div>
-            </div>
-
-            {/* Dynamic Footer: Active Channel Breakdown OR Global Summary */}
-            {(() => {
-              const focused = activeEngChannelKey
-                ? engagementStats.channels.find((c) => c.key === activeEngChannelKey) || null
-                : null;
-              if (focused) {
-                const Icon = focused.icon;
+                }
                 return (
-                  <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <div className="flex items-center gap-2 font-bold text-[var(--ink-primary)]">
-                      <Icon
-                        className={`w-3.5 h-3.5 ${
-                          focused.group === 'social'
-                            ? 'text-[#7e6bc4] dark:text-[#BFB2EA]'
-                            : 'text-[#0284c7] dark:text-sky-400'
-                        }`}
-                      />
-                      <span>{focused.name}</span>
-                      <span className="text-[var(--ink-muted)] font-medium">
-                        · {focused.group === 'social' ? 'Red Social' : 'Canal Tradicional'}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-3 tabular-nums text-[var(--ink-secondary)]">
-                      <span>
-                        Gen: <strong className="text-[var(--ink-primary)]">{focused.generadosCount}</strong>
-                      </span>
-                      <span>
-                        Rec: <strong className="text-[var(--ink-primary)]">{focused.recibidosCount}</strong>
-                      </span>
-                      <span>
-                        Sin contacto:{' '}
-                        <strong
-                          className={
-                            focused.daysSince !== null && focused.daysSince > 6
-                              ? 'text-amber-600 dark:text-amber-400'
-                              : 'text-[var(--ink-primary)]'
-                          }
-                        >
-                          {focused.daysSince !== null ? `${focused.daysSince}d` : 'Sin registros'}
-                        </strong>
-                      </span>
-                    </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-secondary)] w-full">
+                    <span>
+                      Canal líder:{' '}
+                      <strong className="text-[var(--ink-primary)]">
+                        {engagementStats.topCh.name} ({engagementStats.topCh.count})
+                      </strong>
+                    </span>
+                    <span className="font-semibold text-[var(--ink-primary)] tabular-nums">
+                      Último contacto hace {engagementStats.minDays}{' '}
+                      {engagementStats.minDays === 1 ? 'día' : 'días'}
+                    </span>
                   </div>
                 );
-              }
+              };
+
               return (
-                <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-secondary)]">
-                  <span>
-                    Canal líder:{' '}
-                    <strong className="text-[var(--ink-primary)]">
-                      {engagementStats.topCh.name} ({engagementStats.topCh.count})
-                    </strong>
-                  </span>
-                  <span className="font-semibold text-[var(--ink-primary)] tabular-nums">
-                    Último contacto hace {engagementStats.minDays}{' '}
-                    {engagementStats.minDays === 1 ? 'día' : 'días'}
-                  </span>
-                </div>
+                <>
+                  <div className="mb-3.5">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 mb-3">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
+                            Engagement &amp; Origen de Contactos
+                          </h2>
+                          <StatusDotBadge
+                            label={
+                              engagementStats.alertChannelsCount > 0
+                                ? `${engagementStats.alertChannelsCount} canal${engagementStats.alertChannelsCount > 1 ? 'es' : ''} > 6d`
+                                : 'Salud Óptima'
+                            }
+                            tone={engagementStats.alertChannelsCount > 0 ? 'amber' : 'emerald'}
+                          />
+                        </div>
+                        <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
+                          Cada segmento = medio · N° contactos · Días sin contacto
+                        </p>
+                      </div>
+
+                      {/* 3 View Switcher Buttons + Expand Button */}
+                      <div className="flex items-center gap-1.5 self-start shrink-0">
+                        <div className="inline-flex p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+                          {(
+                            [
+                              ['generados', 'Generados'],
+                              ['recibidos', 'Recibidos'],
+                              ['totales', 'Totales'],
+                            ] as const
+                          ).map(([key, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => setEngagementView(key)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+                                engagementView === key
+                                  ? 'bg-indigo-600 text-white shadow-xs'
+                                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        <IconActionBtn
+                          icon={Maximize2}
+                          title="Expandir al 50% de pantalla"
+                          onClick={() => setExpandedPanel('engagement')}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Group Color Legend */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-4">
+                        <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)] font-semibold">
+                          <span className="w-2.5 h-2.5 rounded-sm bg-[#7e6bc4]" />
+                          <span>Redes Sociales</span>
+                          <span className="font-bold text-[var(--ink-primary)] tabular-nums">
+                            ({engagementStats.socialTotal})
+                          </span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)] font-semibold">
+                          <span className="w-2.5 h-2.5 rounded-sm bg-[#0284c7]" />
+                          <span>Canales Tradicionales</span>
+                          <span className="font-bold text-[var(--ink-primary)] tabular-nums">
+                            ({engagementStats.tradicionalTotal})
+                          </span>
+                        </span>
+                      </div>
+                      <span className="inline-flex items-center gap-1.5 text-[10px] text-[var(--ink-muted)] font-medium">
+                        <span className="w-2 h-2 rounded-full border-2 border-amber-500" />
+                        <span>&gt; 6d sin contacto</span>
+                      </span>
+                    </div>
+
+                    {/* Polar Segmented Chart */}
+                    <div className="bg-[var(--bg-well)] rounded-xl border border-[var(--border-subtle)] p-2 sm:p-3">
+                      {renderPolarChart(false)}
+                    </div>
+                  </div>
+
+                  {/* Dynamic Footer: Active Channel Breakdown OR Global Summary */}
+                  <div className="mt-auto pt-3 border-t border-[var(--border-subtle)]">
+                    {renderEngagementFooter()}
+                  </div>
+                </>
               );
             })()}
           </SemanticCard>
@@ -2327,7 +2344,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         )}
       </ModalShell>
-      {/* EXPANDED 50% SCREEN PANEL FOR FOLLOW UP OR ACTIVITY */}
+      {/* EXPANDED 50% SCREEN PANEL FOR FOLLOW UP, ACTIVITY OR ENGAGEMENT */}
       {expandedPanel && (
         <div
           className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex justify-end"
@@ -2344,7 +2361,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={expandedPanel === 'followup' ? 'Follow Up Expandido' : 'Activity Expandido'}
+            aria-label={
+              expandedPanel === 'followup'
+                ? 'Follow Up Expandido'
+                : expandedPanel === 'activity'
+                ? 'Activity Expandido'
+                : 'Engagement Expandido'
+            }
             className="w-full md:w-[50vw] h-full bg-[var(--bg-surface)] border-l border-[var(--border-strong)] p-5 sm:p-6 flex flex-col justify-between shadow-2xl overflow-hidden"
           >
             {/* Header */}
@@ -2353,10 +2376,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <span className="block text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-[#BFB2EA]">
                   {expandedPanel === 'followup'
                     ? `Agenda Comercial · ${followUpItems.length} seguimientos`
-                    : `Bitácora Reciente · ${activityStats.items.length} registros`}
+                    : expandedPanel === 'activity'
+                    ? `Bitácora Reciente · ${activityStats.items.length} registros`
+                    : `Interacción Multicanal · ${engagementStats.total} comunicaciones`}
                 </span>
                 <h3 className="text-base sm:text-lg font-extrabold text-[var(--ink-primary)] tracking-tight mt-0.5">
-                  {expandedPanel === 'followup' ? 'Follow Up' : 'Activity · Última Semana'}
+                  {expandedPanel === 'followup'
+                    ? 'Follow Up'
+                    : expandedPanel === 'activity'
+                    ? 'Activity · Última Semana'
+                    : 'Engagement & Origen de Contactos'}
                 </h3>
               </div>
 
@@ -2387,6 +2416,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     >
                       <CalendarIcon className="w-3.5 h-3.5" />
                     </button>
+                  </div>
+                )}
+                {expandedPanel === 'engagement' && (
+                  <div className="inline-flex p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] mr-1">
+                    {(
+                      [
+                        ['generados', 'Generados'],
+                        ['recibidos', 'Recibidos'],
+                        ['totales', 'Totales'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setEngagementView(key)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+                          engagementView === key
+                            ? 'bg-indigo-600 text-white shadow-xs'
+                            : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
                 )}
                 <IconActionBtn
@@ -2628,7 +2681,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </div>
                   )}
                 </>
-              ) : (
+              ) : expandedPanel === 'activity' ? (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
                     <span className="px-2.5 py-1 rounded-full bg-[var(--bg-well)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA]">
@@ -2714,6 +2767,350 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     })
                   )}
                 </div>
+              ) : (
+                <div className="space-y-4">
+                  {/* Legend row */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-4">
+                      <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)] font-semibold">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-[#7e6bc4]" />
+                        <span>Redes Sociales</span>
+                        <span className="font-bold text-[var(--ink-primary)] tabular-nums">
+                          ({engagementStats.socialTotal})
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)] font-semibold">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-[#0284c7]" />
+                        <span>Canales Tradicionales</span>
+                        <span className="font-bold text-[var(--ink-primary)] tabular-nums">
+                          ({engagementStats.tradicionalTotal})
+                        </span>
+                      </span>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--ink-muted)] font-medium">
+                      <span className="w-2 h-2 rounded-full border-2 border-amber-500" />
+                      <span>&gt; 6d sin contacto</span>
+                    </span>
+                  </div>
+
+                  {/* Large Polar Chart in Expanded Viewer */}
+                  {(() => {
+                    const cx = 290;
+                    const cy = 218;
+                    const rHub = 36;
+                    const rGroupArc = 41;
+                    const rGridStart = 46;
+                    const numRings = 7;
+                    const ringStep = 13.5;
+                    const rOuter = 204;
+                    const rLabel = 173;
+
+                    return (
+                      <div className="bg-[var(--bg-well)] rounded-xl border border-[var(--border-subtle)] p-3 sm:p-4">
+                        <svg
+                          viewBox="0 0 580 436"
+                          className="w-full h-auto max-h-[420px] select-none overflow-visible"
+                          role="img"
+                          aria-label="Gráfico polar expandido de Engagement"
+                        >
+                          <text
+                            x="10"
+                            y="18"
+                            className="fill-[#7e6bc4] dark:fill-[#BFB2EA] text-[9.5px] font-bold uppercase tracking-wider"
+                          >
+                            Redes Sociales
+                          </text>
+                          <text
+                            x="570"
+                            y="18"
+                            textAnchor="end"
+                            className="fill-[#0284c7] dark:fill-sky-400 text-[9.5px] font-bold uppercase tracking-wider"
+                          >
+                            Canales Tradicionales
+                          </text>
+                          <text x="10" y="428" className="fill-[var(--ink-muted)] text-[8.5px] font-medium">
+                            Ícono · N° contactos · Días s/contacto
+                          </text>
+                          <text
+                            x="570"
+                            y="428"
+                            textAnchor="end"
+                            className="fill-[var(--ink-muted)] text-[8.5px] font-medium"
+                          >
+                            Toca un segmento para filtrar detalle
+                          </text>
+
+                          {engagementStats.channels.map((ch) => {
+                            const startDeg = ch.angleDeg - 18;
+                            const endDeg = ch.angleDeg + 18;
+                            const blockStartDeg = ch.angleDeg - 16.3;
+                            const blockEndDeg = ch.angleDeg + 16.3;
+                            const rad = (ch.angleDeg * Math.PI) / 180;
+                            const lx = cx + rLabel * Math.cos(rad);
+                            const ly = cy + rLabel * Math.sin(rad);
+
+                            const baseColor = ch.group === 'social' ? '#7e6bc4' : '#0284c7';
+                            const isSelected = activeEngChannelKey === ch.key;
+                            const isDimmed = activeEngChannelKey !== null && !isSelected;
+                            const isAlert = ch.daysSince !== null && ch.daysSince > 6;
+
+                            const filledRings =
+                              ch.count > 0
+                                ? Math.min(
+                                    numRings,
+                                    Math.max(1, Math.round((ch.count / engagementStats.maxCount) * numRings))
+                                  )
+                                : 0;
+
+                            const Icon = ch.icon;
+
+                            return (
+                              <g
+                                key={`exp-${ch.key}`}
+                                onClick={() =>
+                                  setActiveEngChannelKey((prev) => (prev === ch.key ? null : ch.key))
+                                }
+                                opacity={isDimmed ? 0.34 : 1}
+                                className="cursor-pointer transition-opacity duration-150"
+                              >
+                                <path
+                                  d={describePolarRingSegment(cx, cy, rGridStart, rOuter, startDeg, endDeg)}
+                                  fill={isSelected ? baseColor : 'var(--bg-surface)'}
+                                  fillOpacity={isSelected ? 0.1 : 0.86}
+                                  stroke={isSelected ? baseColor : 'var(--border-subtle)'}
+                                  strokeWidth={isSelected ? 1.5 : 0.9}
+                                />
+
+                                {Array.from({ length: numRings }).map((_, ringIdx) => {
+                                  const rIn = rGridStart + ringIdx * ringStep + 1.5;
+                                  const rOut = rGridStart + (ringIdx + 1) * ringStep - 1.5;
+                                  const isFilled = ringIdx < filledRings;
+                                  const ringRatio = (ringIdx + 1) / numRings;
+
+                                  return (
+                                    <path
+                                      key={ringIdx}
+                                      d={describePolarRingSegment(
+                                        cx,
+                                        cy,
+                                        rIn,
+                                        rOut,
+                                        blockStartDeg,
+                                        blockEndDeg
+                                      )}
+                                      fill={isFilled ? baseColor : 'var(--bg-well)'}
+                                      fillOpacity={
+                                        isFilled
+                                          ? isSelected
+                                            ? 0.72 + ringRatio * 0.28
+                                            : 0.65 + ringRatio * 0.3
+                                          : 0.65
+                                      }
+                                    />
+                                  );
+                                })}
+
+                                {isAlert && (
+                                  <path
+                                    d={describeSvgArc(cx, cy, rOuter - 1, blockStartDeg, blockEndDeg)}
+                                    fill="none"
+                                    stroke="#d97706"
+                                    strokeWidth="2.75"
+                                    strokeLinecap="round"
+                                  />
+                                )}
+
+                                <g transform={`translate(${lx.toFixed(1)}, ${ly.toFixed(1)})`}>
+                                  <Icon
+                                    x={-7.5}
+                                    y={-19}
+                                    width={15}
+                                    height={15}
+                                    className={
+                                      ch.count > 0
+                                        ? ch.group === 'social'
+                                          ? 'text-[#7e6bc4] dark:text-[#BFB2EA]'
+                                          : 'text-[#0284c7] dark:text-sky-400'
+                                        : 'text-[var(--ink-muted)]'
+                                    }
+                                  />
+                                  <text
+                                    x={0}
+                                    y={5.5}
+                                    textAnchor="middle"
+                                    className={`text-[11.5px] font-extrabold tabular-nums ${
+                                      ch.count > 0
+                                        ? 'fill-[var(--ink-primary)]'
+                                        : 'fill-[var(--ink-muted)]'
+                                    }`}
+                                  >
+                                    {ch.count}
+                                  </text>
+                                  <text
+                                    x={0}
+                                    y={17.5}
+                                    textAnchor="middle"
+                                    className={`text-[9.5px] tabular-nums ${
+                                      isAlert
+                                        ? 'fill-amber-600 dark:fill-amber-400 font-extrabold'
+                                        : 'fill-[var(--ink-muted)] font-semibold'
+                                    }`}
+                                  >
+                                    {ch.daysSince !== null ? `${ch.daysSince}d` : '—'}
+                                  </text>
+                                </g>
+                              </g>
+                            );
+                          })}
+
+                          <line
+                            x1={cx}
+                            y1={cy - rOuter - 2}
+                            x2={cx}
+                            y2={cy - rHub}
+                            stroke="var(--border-strong)"
+                            strokeWidth="1.75"
+                          />
+                          <line
+                            x1={cx}
+                            y1={cy + rHub}
+                            x2={cx}
+                            y2={cy + rOuter + 2}
+                            stroke="var(--border-strong)"
+                            strokeWidth="1.75"
+                          />
+                          <path
+                            d={describeSvgArc(cx, cy, rGroupArc, 93, 267)}
+                            fill="none"
+                            stroke="#7e6bc4"
+                            strokeWidth="3.5"
+                            strokeLinecap="round"
+                          />
+                          <path
+                            d={describeSvgArc(cx, cy, rGroupArc, -87, 87)}
+                            fill="none"
+                            stroke="#0284c7"
+                            strokeWidth="3.5"
+                            strokeLinecap="round"
+                          />
+
+                          <circle
+                            cx={cx}
+                            cy={cy}
+                            r={rHub}
+                            fill="var(--bg-surface)"
+                            stroke="var(--border-strong)"
+                            strokeWidth="1.25"
+                          />
+                          <text
+                            x={cx}
+                            y={cy + 3}
+                            textAnchor="middle"
+                            className="fill-[var(--ink-primary)] text-[18px] font-extrabold tabular-nums"
+                          >
+                            {engagementStats.total}
+                          </text>
+                          <text
+                            x={cx}
+                            y={cy + 15}
+                            textAnchor="middle"
+                            className="fill-[var(--ink-muted)] text-[8px] font-bold uppercase tracking-wider"
+                          >
+                            {engagementView === 'generados'
+                              ? 'Generados'
+                              : engagementView === 'recibidos'
+                              ? 'Recibidos'
+                              : 'Totales'}
+                          </text>
+                        </svg>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Two-column group breakdown table in Expanded Viewer */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {(
+                      [
+                        ['social', 'Redes Sociales', '#7e6bc4'],
+                        ['tradicional', 'Canales Tradicionales', '#0284c7'],
+                      ] as const
+                    ).map(([groupKey, groupTitle, groupColor]) => {
+                      const groupChannels = engagementStats.channels.filter((c) => c.group === groupKey);
+                      return (
+                        <div
+                          key={groupKey}
+                          className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] overflow-hidden"
+                        >
+                          <div className="px-3.5 py-2 border-b border-[var(--border-subtle)] flex items-center justify-between text-xs font-bold">
+                            <span className="inline-flex items-center gap-2 text-[var(--ink-primary)]">
+                              <span
+                                className="w-2.5 h-2.5 rounded-sm shrink-0"
+                                style={{ backgroundColor: groupColor }}
+                              />
+                              <span>{groupTitle}</span>
+                            </span>
+                            <span className="text-[var(--ink-muted)] tabular-nums">
+                              {groupKey === 'social'
+                                ? engagementStats.socialTotal
+                                : engagementStats.tradicionalTotal}
+                            </span>
+                          </div>
+                          <div className="divide-y divide-[var(--border-subtle)]">
+                            {groupChannels.map((ch) => {
+                              const Icon = ch.icon;
+                              const isSelected = activeEngChannelKey === ch.key;
+                              const isAlert = ch.daysSince !== null && ch.daysSince > 6;
+                              return (
+                                <button
+                                  key={ch.key}
+                                  type="button"
+                                  onClick={() =>
+                                    setActiveEngChannelKey((prev) => (prev === ch.key ? null : ch.key))
+                                  }
+                                  className={`w-full px-3.5 py-2 flex items-center justify-between gap-2 text-left text-xs transition cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-indigo-600/10 dark:bg-indigo-500/15'
+                                      : 'hover:bg-[var(--bg-elevated)]'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <Icon
+                                      className={`w-3.5 h-3.5 shrink-0 ${
+                                        ch.group === 'social'
+                                          ? 'text-[#7e6bc4] dark:text-[#BFB2EA]'
+                                          : 'text-[#0284c7] dark:text-sky-400'
+                                      }`}
+                                    />
+                                    <span className="font-semibold text-[var(--ink-primary)] truncate">
+                                      {ch.name}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-3 text-[11px] tabular-nums shrink-0">
+                                    <span className="text-[var(--ink-muted)]">
+                                      G:{ch.generadosCount} / R:{ch.recibidosCount}
+                                    </span>
+                                    <span className="font-extrabold text-[var(--ink-primary)] w-6 text-right">
+                                      {ch.count}
+                                    </span>
+                                    <span
+                                      className={`w-8 text-right font-bold ${
+                                        isAlert
+                                          ? 'text-amber-600 dark:text-amber-400'
+                                          : 'text-[var(--ink-muted)]'
+                                      }`}
+                                    >
+                                      {ch.daysSince !== null ? `${ch.daysSince}d` : '—'}
+                                    </span>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
             </div>
 
@@ -2728,9 +3125,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <Plus className="w-3.5 h-3.5" />
                   <span>Agendar nuevo hito</span>
                 </button>
-              ) : (
+              ) : expandedPanel === 'activity' ? (
                 <span className="text-[11px] text-[var(--ink-secondary)]">
                   Mostrando {activityStats.items.length} interacciones recientes
+                </span>
+              ) : (
+                <span className="text-[11px] text-[var(--ink-secondary)]">
+                  Canal líder:{' '}
+                  <strong className="text-[var(--ink-primary)]">
+                    {engagementStats.topCh.name} ({engagementStats.topCh.count})
+                  </strong>
+                  {' · '}Último contacto hace {engagementStats.minDays}{' '}
+                  {engagementStats.minDays === 1 ? 'día' : 'días'}
                 </span>
               )}
               <button
