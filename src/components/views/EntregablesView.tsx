@@ -31,9 +31,9 @@ import {
   buildClienteSelectOptions,
   buildProyectoSelectOptions,
   DEFAULT_CATALOG_FALLBACKS,
+  DRIVE_ROOT_FOLDER_ID,
   DRIVE_ROOT_FOLDER_URL,
   DRIVE_TOP_SECTIONS,
-  DriveTopSection,
   extractProjectKey,
   fetchDriveListing,
   FileTypeKind,
@@ -84,15 +84,20 @@ interface EntregablesViewProps {
 const ESTADOS = DEFAULT_CATALOG_FALLBACKS.estadosDoc;
 const CATEGORIAS = DEFAULT_CATALOG_FALLBACKS.categoriasDoc;
 
-type FolderTone = 'indigo' | 'amber' | 'sky' | 'neutral';
+function normalizeFolderKey(name: string): string {
+  return String(name || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 interface DisplayFolderCard {
   key: string;
   id?: string;
   name: string;
-  subtitle: string;
   countLabel?: string;
-  tone: FolderTone;
   driveUrl?: string;
   onOpen: () => void;
 }
@@ -118,111 +123,76 @@ interface UnifiedFileRow {
   canEdit: boolean;
 }
 
-function getFolderToneForSection(sectionName: string): FolderTone {
-  const s = sectionName.toLowerCase();
-  if (s.includes('legal')) return 'amber';
-  if (s.includes('biblioteca') || s.includes('conocimiento')) return 'sky';
-  if (s.includes('clientes')) return 'indigo';
-  return 'indigo';
-}
-
-const ThemedFolderGraphic: React.FC<{
-  tone?: FolderTone;
-  size?: 'sm' | 'lg';
-}> = ({ tone = 'indigo', size = 'lg' }) => {
-  const palettes: Record<
-    FolderTone,
-    { back: string; tab: string; frontFrom: string; frontTo: string; stroke: string; badge: string }
-  > = {
-    indigo: {
-      back: '#4338ca',
-      tab: '#6366f1',
-      frontFrom: '#6366f1',
-      frontTo: '#4f46e5',
-      stroke: 'rgba(191,178,234,0.65)',
-      badge: '#BFB2EA',
-    },
-    amber: {
-      back: '#b45309',
-      tab: '#d97706',
-      frontFrom: '#f59e0b',
-      frontTo: '#d97706',
-      stroke: 'rgba(253,230,138,0.65)',
-      badge: '#fde68a',
-    },
-    sky: {
-      back: '#0369a1',
-      tab: '#0284c7',
-      frontFrom: '#0ea5e9',
-      frontTo: '#0284c7',
-      stroke: 'rgba(186,230,253,0.65)',
-      badge: '#bae6fd',
-    },
-    neutral: {
-      back: '#475569',
-      tab: '#64748b',
-      frontFrom: '#64748b',
-      frontTo: '#475569',
-      stroke: 'rgba(203,213,225,0.6)',
-      badge: '#e2e8f0',
-    },
-  };
-  const p = palettes[tone];
-  const dims = size === 'sm' ? 'w-10 h-8' : 'w-16 h-13';
+/**
+ * Ilustración de carpeta inspirada en Finder / macOS, adaptada estrictamente a los tokens
+ * Papel Claro y Modo Oscuro (--folder-back, --folder-paper, --folder-front-top/bottom).
+ */
+const ThemedFolderGraphic: React.FC<{ size?: 'sm' | 'lg' }> = ({ size = 'lg' }) => {
   const uid = useId();
-  const gradId = `folder-grad-${tone}-${size}-${uid.replace(/:/g, '')}`;
+  const safeId = uid.replace(/:/g, '');
+  const gradId = `outside-folder-grad-${size}-${safeId}`;
+  const backGradId = `outside-folder-back-${size}-${safeId}`;
+  const dims = size === 'sm' ? 'w-9 h-7' : 'w-16 h-13';
 
   return (
     <svg
-      viewBox="0 0 80 64"
+      viewBox="0 0 88 70"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className={`${dims} shrink-0 drop-shadow-xs`}
+      className={`${dims} shrink-0`}
+      style={{ filter: 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.14))' }}
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id={gradId} x1="0" y1="14" x2="80" y2="62" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor={p.frontFrom} />
-          <stop offset="100%" stopColor={p.frontTo} />
+        <linearGradient id={backGradId} x1="44" y1="6" x2="44" y2="30" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="var(--folder-back)" />
+          <stop offset="100%" stopColor="var(--folder-front-bottom)" />
+        </linearGradient>
+        <linearGradient id={gradId} x1="44" y1="18" x2="44" y2="64" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="var(--folder-front-top)" />
+          <stop offset="100%" stopColor="var(--folder-front-bottom)" />
         </linearGradient>
       </defs>
-      {/* Back plate & tab */}
+
+      {/* Back plate with smooth Finder-style rounded tab */}
       <path
-        d="M6 12C6 8.68629 8.68629 6 12 6H29.1716C30.7629 6 32.289 6.63214 33.4142 7.75736L37.6569 12H68C71.3137 12 74 14.6863 74 18V50C74 53.3137 71.3137 56 68 56H12C8.68629 56 6 53.3137 6 50V12Z"
-        fill={p.back}
-      />
-      <path
-        d="M12 6H29.1716C30.7629 6 32.289 6.63214 33.4142 7.75736L37.6569 12H12C8.68629 12 6 9.31371 6 6C6 6 8.68629 6 12 6Z"
-        fill={p.tab}
-        opacity="0.7"
-      />
-      {/* Inner sheet peeking out */}
-      <rect
-        x="12"
-        y="15"
-        width="56"
-        height="14"
-        rx="3"
-        fill="var(--bg-surface)"
-        stroke="var(--border-subtle)"
+        d="M6 15C6 9.47715 10.4772 5 16 5H30.3431C32.4649 5 34.4997 5.84285 36 7.34315L39.6569 11C41.1571 12.5003 43.192 13.3431 45.3137 13.3431H72C77.5228 13.3431 82 17.8203 82 23.3431V54C82 59.5228 77.5228 64 72 64H16C10.4772 64 6 59.5228 6 54V15Z"
+        fill={`url(#${backGradId})`}
+        stroke="var(--folder-stroke)"
         strokeWidth="1"
       />
-      <rect x="17" y="19" width="24" height="2.2" rx="1.1" fill={p.badge} opacity="0.8" />
-      {/* Front flap */}
+
+      {/* Crisp document sheet peeking cleanly */}
       <rect
-        x="4"
-        y="21"
-        width="72"
-        height="37"
-        rx="7"
-        fill={`url(#${gradId})`}
-        stroke={p.stroke}
-        strokeWidth="1.2"
+        x="11.5"
+        y="15.5"
+        width="65"
+        height="18"
+        rx="4.5"
+        fill="var(--folder-paper)"
+        stroke="var(--folder-stroke)"
+        strokeWidth="0.75"
       />
-      {/* Top highlight & subtle emblem bar */}
-      <path d="M10 23.5H70" stroke="rgba(255,255,255,0.28)" strokeWidth="1" strokeLinecap="round" />
-      <rect x="14" y="45" width="20" height="3" rx="1.5" fill="rgba(255,255,255,0.45)" />
-      <circle cx="63" cy="46.5" r="2.2" fill="rgba(255,255,255,0.55)" />
+
+      {/* Rounded front body */}
+      <rect
+        x="6"
+        y="20"
+        width="76"
+        height="44"
+        rx="10"
+        fill={`url(#${gradId})`}
+        stroke="var(--folder-stroke)"
+        strokeWidth="1"
+      />
+
+      {/* Subtle top rim highlight */}
+      <path
+        d="M15 21.25H73"
+        stroke="var(--folder-highlight)"
+        strokeWidth="1.25"
+        strokeLinecap="round"
+      />
     </svg>
   );
 };
@@ -272,7 +242,7 @@ const FILE_KIND_STYLE: Record<
   },
   text: {
     Icon: FileEarmarkText,
-    boxClass: 'bg-indigo-500/10 border-[var(--border-subtle)]',
+    boxClass: 'bg-[var(--bg-well)] border-[var(--border-subtle)]',
     iconClass: 'text-[var(--ink-secondary)]',
   },
 };
@@ -406,9 +376,12 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
   const [estadoFilter, setEstadoFilter] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
-  // Navigation within Outside Co. Drive structure: Root -> (Clientes | Legal | Biblioteca de Conocimiento) -> Client/Subfolders
-  const [activeSection, setActiveSection] = useState<DriveTopSection | null>(null);
+  // Navigation within Outside Co. Drive structure (Root ID: 1IuifGGgeLQR44UhD0bNin6gvJj4caBku)
+  const [rootFolders, setRootFolders] = useState<DriveItemFolder[]>([]);
+  const [activeSection, setActiveSection] = useState<string | null>(null);
+  const [activeSectionFolderId, setActiveSectionFolderId] = useState<string | null>(null);
   const [activeClienteFolder, setActiveClienteFolder] = useState<string | null>(null);
+  const [activeClienteFolderId, setActiveClienteFolderId] = useState<string | null>(null);
   const [driveTrail, setDriveTrail] = useState<Array<{ id: string; name: string; url?: string }>>([]);
 
   // Live Drive listing for current folder
@@ -464,6 +437,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
   });
 
   const isLiveConnected = Boolean(scriptUrl && authToken);
+  const isClientesSection = activeSection ? normalizeFolderKey(activeSection) === 'clientes' : false;
 
   useEffect(() => {
     if (externalViewerDoc) {
@@ -472,61 +446,150 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     }
   }, [externalViewerDoc, onClearExternalViewer]);
 
-  // If user selects a global cliente filter while inside Root or Clientes, keep sync clear
+  // Keep global cliente filter aligned if browsing Clientes/<Cliente>
   useEffect(() => {
-    if (filters.cliente && activeSection === 'Clientes' && activeClienteFolder && activeClienteFolder.toLowerCase() !== filters.cliente.toLowerCase()) {
+    if (
+      filters.cliente &&
+      isClientesSection &&
+      activeClienteFolder &&
+      activeClienteFolder.toLowerCase() !== filters.cliente.toLowerCase()
+    ) {
       setActiveClienteFolder(filters.cliente);
+      setActiveClienteFolderId(null);
       setDriveTrail([]);
     }
-  }, [filters.cliente, activeSection, activeClienteFolder]);
+  }, [filters.cliente, isClientesSection, activeClienteFolder]);
 
-  // Fetch Drive folder contents for active section / subfolder when Live connected (or resolve Demo contents)
+  // Fetch Drive folder contents for current directory level, ALWAYS using explicit folderId when Live connected
+  // so legacy or current Apps Script never falls back to DriveApp.getRootFolder() ("My Drive").
   const loadActiveDirectory = useCallback(async () => {
     setDriveWarnings([]);
-    if (!activeSection) {
-      setLiveFolderUrl(DRIVE_ROOT_FOLDER_URL);
-      setLiveSubfolders([]);
-      setLiveFiles([]);
-      return;
-    }
 
     if (!isLiveConnected) {
       setLiveFolderUrl(DRIVE_ROOT_FOLDER_URL);
-      if (activeSection === 'Clientes') {
+      if (!activeSection) {
         setLiveSubfolders([]);
         setLiveFiles([]);
+        return;
+      }
+      if (normalizeFolderKey(activeSection) === 'clientes') {
+        setLiveSubfolders([]);
+        setLiveFiles([]);
+        return;
+      }
+      const demoKey =
+        normalizeFolderKey(activeSection) === 'legal' ? 'Legal' : 'Biblioteca de Conocimiento';
+      const demoSec = DEMO_SECTION_CONTENT[demoKey];
+      const currentTrail = driveTrail[driveTrail.length - 1];
+      if (currentTrail) {
+        const matchedSub = demoSec.subfolders.find((sf) => sf.id === currentTrail.id);
+        setLiveSubfolders([]);
+        setLiveFiles(matchedSub ? matchedSub.files : []);
       } else {
-        const demoSec = DEMO_SECTION_CONTENT[activeSection];
-        const currentTrail = driveTrail[driveTrail.length - 1];
-        if (currentTrail) {
-          const matchedSub = demoSec.subfolders.find((sf) => sf.id === currentTrail.id);
-          setLiveSubfolders([]);
-          setLiveFiles(matchedSub ? matchedSub.files : []);
-        } else {
-          setLiveSubfolders(demoSec.subfolders.map((sf) => ({ id: sf.id, name: sf.name, itemCount: sf.files.length })));
-          setLiveFiles(demoSec.files);
-        }
+        setLiveSubfolders(
+          demoSec.subfolders.map((sf) => ({ id: sf.id, name: sf.name, itemCount: sf.files.length }))
+        );
+        setLiveFiles(demoSec.files);
       }
       return;
     }
 
     setDriveSectionLoading(true);
     try {
+      // 1) Ensure we have resolved the exact subfolder IDs inside DRIVE_ROOT_FOLDER_ID (1IuifGGgeLQR44UhD0bNin6gvJj4caBku)
+      let knownRootFolders = rootFolders;
+      if (!activeSection || (knownRootFolders.length === 0 && !activeSectionFolderId)) {
+        const rootRes = await fetchDriveListing(scriptUrl, authToken, {
+          folderId: DRIVE_ROOT_FOLDER_ID,
+          ignoreProjectFolder: true,
+        });
+        knownRootFolders = rootRes.folders;
+        setRootFolders(rootRes.folders);
+
+        if (!activeSection) {
+          setLiveFolderUrl(rootRes.folderUrl || DRIVE_ROOT_FOLDER_URL);
+          setLiveSubfolders(rootRes.folders);
+          setLiveFiles(rootRes.files);
+          setDriveWarnings(rootRes.warnings || []);
+          return;
+        }
+      }
+
+      // 2) Deepest trail subfolder (explicit ID)
       const deepestTrail = driveTrail[driveTrail.length - 1];
-      const res = await fetchDriveListing(
-        scriptUrl,
-        authToken,
-        deepestTrail
-          ? { folderId: deepestTrail.id }
-          : {
-              section: activeSection,
-              cliente: activeSection === 'Clientes' ? activeClienteFolder || '' : '',
-            }
+      if (deepestTrail) {
+        const res = await fetchDriveListing(scriptUrl, authToken, {
+          folderId: deepestTrail.id,
+          ignoreProjectFolder: true,
+        });
+        setLiveFolderUrl(res.folderUrl || deepestTrail.url || DRIVE_ROOT_FOLDER_URL);
+        setLiveSubfolders(res.folders);
+        setLiveFiles(res.files);
+        setDriveWarnings(res.warnings || []);
+        return;
+      }
+
+      // 3) Resolve exact ID for activeSection (Clientes / Legal / Biblioteca de Conocimiento)
+      const matchedSection = knownRootFolders.find(
+        (f) => normalizeFolderKey(f.name) === normalizeFolderKey(activeSection)
       );
-      setLiveFolderUrl(res.folderUrl || DRIVE_ROOT_FOLDER_URL);
-      setLiveSubfolders(res.folders);
-      setLiveFiles(res.files);
-      setDriveWarnings(res.warnings || []);
+      const targetSectionId = activeSectionFolderId || matchedSection?.id || '';
+
+      if (!targetSectionId) {
+        setLiveSubfolders([]);
+        setLiveFiles([]);
+        setDriveWarnings([
+          `La carpeta "${activeSection}" no fue encontrada o no tienes permisos en Google Drive.`,
+        ]);
+        return;
+      }
+
+      // 4) If inside Clientes/<Cliente>, resolve or use exact client folder ID inside Clientes
+      if (normalizeFolderKey(activeSection) === 'clientes' && activeClienteFolder) {
+        let targetCliId = activeClienteFolderId || '';
+        let targetCliUrl = '';
+        if (!targetCliId) {
+          const cliListRes = await fetchDriveListing(scriptUrl, authToken, {
+            folderId: targetSectionId,
+            ignoreProjectFolder: true,
+          });
+          const matchedCli = cliListRes.folders.find(
+            (sf) => normalizeFolderKey(sf.name) === normalizeFolderKey(activeClienteFolder)
+          );
+          if (matchedCli) {
+            targetCliId = matchedCli.id;
+            targetCliUrl = matchedCli.url || '';
+          }
+        }
+        if (!targetCliId) {
+          setLiveFolderUrl(DRIVE_ROOT_FOLDER_URL);
+          setLiveSubfolders([]);
+          setLiveFiles([]);
+          setDriveWarnings([
+            `Aún no existe la subcarpeta "${activeClienteFolder}" dentro de "Clientes" en Google Drive.`,
+          ]);
+          return;
+        }
+        const cliRes = await fetchDriveListing(scriptUrl, authToken, {
+          folderId: targetCliId,
+          ignoreProjectFolder: true,
+        });
+        setLiveFolderUrl(cliRes.folderUrl || targetCliUrl || DRIVE_ROOT_FOLDER_URL);
+        setLiveSubfolders(cliRes.folders);
+        setLiveFiles(cliRes.files);
+        setDriveWarnings(cliRes.warnings || []);
+        return;
+      }
+
+      // 5) Listing directly inside activeSection (Clientes root, Legal root, or Biblioteca de Conocimiento root)
+      const secRes = await fetchDriveListing(scriptUrl, authToken, {
+        folderId: targetSectionId,
+        ignoreProjectFolder: true,
+      });
+      setLiveFolderUrl(secRes.folderUrl || matchedSection?.url || DRIVE_ROOT_FOLDER_URL);
+      setLiveSubfolders(secRes.folders);
+      setLiveFiles(secRes.files);
+      setDriveWarnings(secRes.warnings || []);
     } catch (err) {
       setLiveSubfolders([]);
       setLiveFiles([]);
@@ -538,7 +601,17 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     } finally {
       setDriveSectionLoading(false);
     }
-  }, [activeSection, activeClienteFolder, driveTrail, isLiveConnected, scriptUrl, authToken]);
+  }, [
+    isLiveConnected,
+    activeSection,
+    activeSectionFolderId,
+    activeClienteFolder,
+    activeClienteFolderId,
+    driveTrail,
+    rootFolders,
+    scriptUrl,
+    authToken,
+  ]);
 
   useEffect(() => {
     void loadActiveDirectory();
@@ -599,10 +672,9 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     [data.entregables, data.proyectos, filters]
   );
 
-  // Scoped client entregables when browsing Root, Clientes, or Clientes/<Cliente>
   const scopedEntregables = useMemo(() => {
     let list = baseList;
-    if (activeSection === 'Clientes' && activeClienteFolder) {
+    if (isClientesSection && activeClienteFolder) {
       const target = activeClienteFolder.trim().toLowerCase();
       list = list.filter((d) => d.cliente.trim().toLowerCase() === target);
     }
@@ -610,101 +682,135 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       list = list.filter((d) => d.estado.toLowerCase() === estadoFilter.toLowerCase());
     }
     return list;
-  }, [baseList, activeSection, activeClienteFolder, estadoFilter]);
+  }, [baseList, isClientesSection, activeClienteFolder, estadoFilter]);
 
-  // Known client folders (combining CRM Clientes + Entregables clientes + Live Drive subfolders inside Clientes)
   const clientFolderNames = useMemo(() => {
     const seen = new Map<string, string>();
     const pushName = (raw: string) => {
       const clean = String(raw || '').trim();
       if (!clean) return;
-      const key = clean.toLowerCase();
+      const key = normalizeFolderKey(clean);
       if (!seen.has(key)) seen.set(key, clean);
     };
-    data.clientes.forEach((c) => pushName(c.empresa));
-    data.entregables.forEach((d) => pushName(d.cliente));
-    if (activeSection === 'Clientes' && !activeClienteFolder) {
+    if (isLiveConnected && isClientesSection && !activeClienteFolder) {
+      // Prioritize real folders inside Drive/Clientes first
       liveSubfolders.forEach((f) => pushName(f.name));
     }
+    data.clientes.forEach((c) => pushName(c.empresa));
+    data.entregables.forEach((d) => pushName(d.cliente));
+
     const all = Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'es'));
     if (filters.cliente) {
-      return all.filter((n) => n.toLowerCase() === filters.cliente.trim().toLowerCase());
+      return all.filter((n) => normalizeFolderKey(n) === normalizeFolderKey(filters.cliente));
     }
     if (filters.search) {
       const q = filters.search.trim().toLowerCase();
       return all.filter((n) => n.toLowerCase().includes(q));
     }
     return all;
-  }, [data.clientes, data.entregables, activeSection, activeClienteFolder, liveSubfolders, filters.cliente, filters.search]);
+  }, [
+    isLiveConnected,
+    isClientesSection,
+    activeClienteFolder,
+    liveSubfolders,
+    data.clientes,
+    data.entregables,
+    filters.cliente,
+    filters.search,
+  ]);
 
-  // Folders to display for the current directory level
+  // Folders to display for current level (no filler subtitles)
   const visibleFolders = useMemo<DisplayFolderCard[]>(() => {
     if (!activeSection) {
-      return DRIVE_TOP_SECTIONS.map((sec) => {
-        const countText =
-          sec === 'Clientes'
-            ? `${clientFolderNames.length} carpeta${clientFolderNames.length === 1 ? '' : 's'} de clientes`
-            : sec === 'Legal'
-            ? 'Contratos, NDA y anexos'
-            : 'Playbooks, guías y benchmarks';
+      const sourceSections: Array<{ id?: string; name: string; url?: string }> =
+        isLiveConnected && rootFolders.length > 0
+          ? rootFolders
+          : DRIVE_TOP_SECTIONS.map((secName) => ({ name: secName }));
+
+      // Keep canonical order: Clientes, Legal, Biblioteca de Conocimiento
+      const orderRank = (name: string) => {
+        const k = normalizeFolderKey(name);
+        if (k === 'clientes') return 0;
+        if (k === 'legal') return 1;
+        if (k.includes('biblioteca')) return 2;
+        return 3;
+      };
+
+      const sorted = [...sourceSections].sort(
+        (a, b) => orderRank(a.name) - orderRank(b.name) || a.name.localeCompare(b.name, 'es')
+      );
+
+      return sorted.map((sec) => {
+        const isCli = normalizeFolderKey(sec.name) === 'clientes';
         return {
-          key: `root-${sec}`,
-          name: sec,
-          subtitle:
-            sec === 'Clientes'
-              ? 'Respaldos y entregables por cliente'
-              : sec === 'Legal'
-              ? 'Documentación legal y contractual'
-              : 'Repositorio interno Outside Co.',
-          countLabel: countText,
-          tone: getFolderToneForSection(sec),
+          key: `root-${sec.id || sec.name}`,
+          id: sec.id,
+          name: sec.name,
+          countLabel: isCli ? `${clientFolderNames.length} carpetas` : undefined,
+          driveUrl: sec.url,
           onOpen: () => {
-            setActiveSection(sec);
+            setActiveSection(sec.name);
+            setActiveSectionFolderId(sec.id || null);
             setActiveClienteFolder(null);
+            setActiveClienteFolderId(null);
             setDriveTrail([]);
           },
         };
       });
     }
 
-    if (activeSection === 'Clientes' && !activeClienteFolder) {
+    if (isClientesSection && !activeClienteFolder) {
       return clientFolderNames.map((cliName) => {
-        const cliDocs = baseList.filter((d) => d.cliente.trim().toLowerCase() === cliName.toLowerCase()).length;
+        const cliDocs = baseList.filter(
+          (d) => normalizeFolderKey(d.cliente) === normalizeFolderKey(cliName)
+        ).length;
         const matchedDriveFolder = liveSubfolders.find(
-          (sf) => sf.name.trim().toLowerCase() === cliName.toLowerCase()
+          (sf) => normalizeFolderKey(sf.name) === normalizeFolderKey(cliName)
         );
         return {
           key: `cli-${cliName}`,
           id: matchedDriveFolder?.id,
           name: cliName,
-          subtitle: `Clientes/${cliName}`,
-          countLabel: `${cliDocs} archivo${cliDocs === 1 ? '' : 's'}`,
-          tone: 'indigo',
+          countLabel: cliDocs > 0 ? `${cliDocs} archivo${cliDocs === 1 ? '' : 's'}` : undefined,
           driveUrl: matchedDriveFolder?.url,
           onOpen: () => {
             setActiveClienteFolder(cliName);
+            setActiveClienteFolderId(matchedDriveFolder?.id || null);
             setDriveTrail([]);
           },
         };
       });
     }
 
-    // Inside Clientes/<Cliente>, Legal, or Biblioteca de Conocimiento -> show live/demo Drive subfolders
+    // Subfolders inside Clientes/<Cliente>, Legal, or Biblioteca de Conocimiento
     return liveSubfolders.map((sf) => ({
       key: `sub-${sf.id}`,
       id: sf.id,
       name: sf.name,
-      subtitle: 'Subcarpeta Google Drive',
       countLabel: sf.itemCount !== undefined ? `${sf.itemCount} archivos` : undefined,
-      tone: getFolderToneForSection(activeSection),
       driveUrl: sf.url,
       onOpen: () => {
         setDriveTrail((prev) => [...prev, { id: sf.id, name: sf.name, url: sf.url }]);
       },
     }));
-  }, [activeSection, activeClienteFolder, clientFolderNames, baseList, liveSubfolders]);
+  }, [
+    activeSection,
+    isLiveConnected,
+    rootFolders,
+    isClientesSection,
+    activeClienteFolder,
+    clientFolderNames,
+    baseList,
+    liveSubfolders,
+  ]);
 
-  const openCreateModal = (prefill?: { titulo?: string; driveUrl?: string; mimeType?: string; cliente?: string; categoria?: string }) => {
+  const openCreateModal = (prefill?: {
+    titulo?: string;
+    driveUrl?: string;
+    mimeType?: string;
+    cliente?: string;
+    categoria?: string;
+  }) => {
     setFormError('');
     const defaultEstado =
       createEstadoOptions.find((st) => st.toLowerCase() === 'borrador') ||
@@ -762,8 +868,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
 
   // Unified list of files to display in Grid or List mode
   const visibleFiles = useMemo<UnifiedFileRow[]>(() => {
-    // In Legal or Biblioteca de Conocimiento, display files directly from that Drive folder
-    if (activeSection === 'Legal' || activeSection === 'Biblioteca de Conocimiento') {
+    if (activeSection && !isClientesSection) {
       const q = filters.search.trim().toLowerCase();
       return liveFiles
         .filter((f) => !q || f.name.toLowerCase().includes(q))
@@ -777,9 +882,9 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
           fecha: f.updatedAt,
           version: 'v1.0',
           estado: f.accessRole || 'Google Drive',
-          notas: isLiveConnected
-            ? `Carpeta ${activeSection}${driveTrail.length ? ` / ${driveTrail.map((t) => t.name).join(' / ')}` : ''}`
-            : `Vista demo · Carpeta ${activeSection}`,
+          notas: driveTrail.length
+            ? `${activeSection} / ${driveTrail.map((t) => t.name).join(' / ')}`
+            : activeSection,
           cliente: '',
           proyecto: '',
           driveUrl: sanitizeHttpsUrl(f.url) || DRIVE_ROOT_FOLDER_URL,
@@ -789,7 +894,6 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         }));
     }
 
-    // In Root, Clientes, or Clientes/<Cliente>: show Entregables from Sheets/CRM
     const rows: UnifiedFileRow[] = scopedEntregables.map((d) => ({
       key: d.id,
       entregable: d,
@@ -809,8 +913,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       canEdit: true,
     }));
 
-    // If inside a specific Client folder in Live mode and Drive has extra files not yet in Sheets, append them smoothly
-    if (activeSection === 'Clientes' && activeClienteFolder && liveFiles.length > 0) {
+    if (isClientesSection && activeClienteFolder && liveFiles.length > 0) {
       const knownIds = new Set(scopedEntregables.map((d) => d.driveFileId).filter(Boolean));
       const knownNames = new Set(scopedEntregables.map((d) => d.titulo.trim().toLowerCase()));
       const q = filters.search.trim().toLowerCase();
@@ -821,13 +924,13 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
           key: `unsynced-${f.id}`,
           isDriveOnly: true,
           driveFile: f,
-          idLabel: 'SIN VINCULAR',
+          idLabel: 'DRIVE',
           titulo: f.name,
-          categoria: 'Drive · Por Sincronizar',
+          categoria: 'Drive',
           fecha: f.updatedAt,
           version: 'v1.0',
           estado: 'En Drive',
-          notas: `Detectado en Clientes/${activeClienteFolder}. Presiona Sincronizar Drive o Editar para catalogar.`,
+          notas: `Clientes/${activeClienteFolder}`,
           cliente: activeClienteFolder,
           proyecto: '',
           driveUrl: sanitizeHttpsUrl(f.url) || DRIVE_ROOT_FOLDER_URL,
@@ -841,12 +944,12 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     return rows;
   }, [
     activeSection,
+    isClientesSection,
     activeClienteFolder,
     driveTrail,
     liveFiles,
     scopedEntregables,
     filters.search,
-    isLiveConnected,
   ]);
 
   const handleRowOpenViewer = (row: UnifiedFileRow) => {
@@ -884,9 +987,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         driveUrl: row.driveUrl,
         mimeType: row.driveFile.mimeType,
         cliente: row.cliente || '',
-        categoria: row.categoria === 'Legal' || row.categoria === 'Biblioteca de Conocimiento'
-          ? createCategoriaOptions[0]
-          : undefined,
+        categoria: createCategoriaOptions[0],
       });
     }
   };
@@ -922,12 +1023,16 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const loadDriveFolder = async (folderId = '', query = '') => {
+  const loadDriveFolder = async (folderId = DRIVE_ROOT_FOLDER_ID, query = '') => {
     setDriveLoading(true);
     setFormError('');
     try {
       if (scriptUrl && authToken) {
-        const res = await fetchDriveListing(scriptUrl, authToken, { folderId, query });
+        const res = await fetchDriveListing(scriptUrl, authToken, {
+          folderId: query ? '' : folderId || DRIVE_ROOT_FOLDER_ID,
+          query,
+          ignoreProjectFolder: true,
+        });
         setDriveFolderName(res.folderName || 'Repositorio Outside Co.');
         setDriveFolders(res.folders);
         setDriveFiles(res.files);
@@ -968,7 +1073,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     setDriveStack([]);
     setDriveQuery('');
     setDriveModalOpen(true);
-    void loadDriveFolder('', '');
+    void loadDriveFolder(DRIVE_ROOT_FOLDER_ID, '');
   };
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
@@ -1031,19 +1136,21 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     }
     if (activeClienteFolder) {
       setActiveClienteFolder(null);
+      setActiveClienteFolderId(null);
       return;
     }
     setActiveSection(null);
+    setActiveSectionFolderId(null);
   };
 
-  const isDriveOnlyViewer = viewerDoc?.id === 'DRIVE' || viewerDoc?.id === 'SIN VINCULAR';
+  const isDriveOnlyViewer = viewerDoc?.id === 'DRIVE';
 
   return (
     <div className="space-y-4 sm:space-y-5 pb-8">
       {/* Toolbar */}
       <SemanticCard accent="amber" className="p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Status filter tabs (apply to Clientes / Root deliverables) */}
+          {/* Status filter tabs */}
           <div className="flex items-center gap-1.5 flex-wrap">
             {filterEstadoTabs.map((st) => {
               const count = st
@@ -1106,10 +1213,12 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
               type="button"
               disabled={isSyncing}
               onClick={() =>
-                void onSyncDriveEntregables(activeSection === 'Clientes' && activeClienteFolder ? activeClienteFolder : undefined)
+                void onSyncDriveEntregables(
+                  isClientesSection && activeClienteFolder ? activeClienteFolder : undefined
+                )
               }
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-well)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60 transition"
-              title="Rescatar y sincronizar archivos desde Drive/Clientes/<Cliente>"
+              title="Rescatar y sincronizar archivos desde Drive/Clientes"
             >
               <ArrowClockwise
                 className={`w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA] ${isSyncing ? 'animate-spin' : ''}`}
@@ -1153,7 +1262,9 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
               type="button"
               onClick={() => {
                 setActiveSection(null);
+                setActiveSectionFolderId(null);
                 setActiveClienteFolder(null);
+                setActiveClienteFolderId(null);
                 setDriveTrail([]);
               }}
               className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
@@ -1172,6 +1283,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                   type="button"
                   onClick={() => {
                     setActiveClienteFolder(null);
+                    setActiveClienteFolderId(null);
                     setDriveTrail([]);
                   }}
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
@@ -1263,9 +1375,9 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
           <div className="flex items-center justify-between px-1">
             <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
               {!activeSection
-                ? 'Carpetas Principales · Repositorio Outside Co.'
-                : activeSection === 'Clientes' && !activeClienteFolder
-                ? `Carpetas de Clientes (${visibleFolders.length})`
+                ? 'Carpetas'
+                : isClientesSection && !activeClienteFolder
+                ? `Clientes (${visibleFolders.length})`
                 : `Subcarpetas (${visibleFolders.length})`}
             </h2>
             {driveSectionLoading && (
@@ -1277,24 +1389,21 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
           </div>
 
           {viewMode === 'grid' ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5">
               {visibleFolders.map((folder) => (
                 <button
                   key={folder.key}
                   type="button"
                   onClick={folder.onOpen}
-                  className="group text-left p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:-translate-y-0.5 hover:shadow-md transition-all flex items-center gap-3.5 cursor-pointer"
+                  className="group p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:-translate-y-0.5 hover:shadow-md transition-all flex flex-col items-center text-center gap-2.5 cursor-pointer"
                 >
-                  <ThemedFolderGraphic tone={folder.tone} size="lg" />
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="text-sm font-bold text-[var(--ink-primary)] truncate group-hover:text-indigo-600 dark:group-hover:text-[#BFB2EA] transition-colors">
+                  <ThemedFolderGraphic size="lg" />
+                  <div className="w-full min-w-0 space-y-0.5">
+                    <div className="text-xs font-bold text-[var(--ink-primary)] truncate group-hover:text-indigo-600 dark:group-hover:text-[#BFB2EA] transition-colors">
                       {folder.name}
                     </div>
-                    <div className="text-[11px] text-[var(--ink-secondary)] truncate">{folder.subtitle}</div>
                     {folder.countLabel && (
-                      <div className="text-[10px] font-semibold text-indigo-600 dark:text-[#BFB2EA] pt-0.5">
-                        {folder.countLabel}
-                      </div>
+                      <div className="text-[11px] text-[var(--ink-muted)] truncate">{folder.countLabel}</div>
                     )}
                   </div>
                 </button>
@@ -1310,15 +1419,12 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                   className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--bg-well)] transition-colors text-left cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <ThemedFolderGraphic tone={folder.tone} size="sm" />
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-[var(--ink-primary)] truncate">{folder.name}</div>
-                      <div className="text-[11px] text-[var(--ink-muted)] truncate">{folder.subtitle}</div>
-                    </div>
+                    <ThemedFolderGraphic size="sm" />
+                    <div className="text-xs font-bold text-[var(--ink-primary)] truncate">{folder.name}</div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     {folder.countLabel && (
-                      <span className="text-[11px] font-medium text-[var(--ink-secondary)] hidden sm:inline">
+                      <span className="text-[11px] text-[var(--ink-muted)] hidden sm:inline">
                         {folder.countLabel}
                       </span>
                     )}
@@ -1335,7 +1441,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       <section className="space-y-2.5">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-            {activeSection === 'Legal' || activeSection === 'Biblioteca de Conocimiento'
+            {activeSection && !isClientesSection
               ? `Archivos en ${activeSection} (${visibleFiles.length})`
               : activeClienteFolder
               ? `Documentos de ${activeClienteFolder} (${visibleFiles.length})`
@@ -1586,7 +1692,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                 onClick={openDriveExplorer}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] font-semibold cursor-pointer transition"
               >
-                <FolderOpen className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <FolderOpen className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
                 <span>Explorar Google Drive</span>
               </button>
             </div>
@@ -2060,7 +2166,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                   next.pop();
                   const prevFolder = next[next.length - 1];
                   setDriveStack(next);
-                  void loadDriveFolder(prevFolder?.id || '', '');
+                  void loadDriveFolder(prevFolder?.id || DRIVE_ROOT_FOLDER_ID, '');
                 }}
                 className="p-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] cursor-pointer"
                 title="Volver"
@@ -2077,7 +2183,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    void loadDriveFolder('', driveQuery);
+                    void loadDriveFolder(DRIVE_ROOT_FOLDER_ID, driveQuery);
                   }
                 }}
                 placeholder="Buscar archivo en Drive..."
@@ -2087,7 +2193,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
             <button
               type="button"
               disabled={driveLoading}
-              onClick={() => void loadDriveFolder('', driveQuery)}
+              onClick={() => void loadDriveFolder(DRIVE_ROOT_FOLDER_ID, driveQuery)}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-semibold cursor-pointer"
             >
               {driveLoading && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
@@ -2113,7 +2219,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                     }}
                     className="w-full flex items-center gap-2.5 p-2.5 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-left cursor-pointer"
                   >
-                    <ThemedFolderGraphic tone={getFolderToneForSection(f.name)} size="sm" />
+                    <ThemedFolderGraphic size="sm" />
                     <span className="font-semibold truncate">{f.name}</span>
                   </button>
                 ))}

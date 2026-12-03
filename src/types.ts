@@ -246,3 +246,20 @@ export interface ToastItem {
   type: 'success' | 'warning' | 'info' | 'error';
   onUndo?: () => void;
 }
+
+export interface RoadmapPreset {
+  sourceLabel: string;
+  titulo: string;
+  cliente: string;
+  proyecto: string;
+  fecha: string;
+  bloque: string;
+  tipoEvento: string;
+  lane: RoadmapLaneId;
+  channel: RoadmapChannelId;
+  estado: string;
+  ubicacion: string;
+  participantes: string;
+  notas: string;
+}
+

@@ -13,14 +13,17 @@ import {
   Trash as Trash2,
   ArrowRepeat as Loader2,
   Star,
+  CalendarPlus,
 } from 'react-bootstrap-icons';
-import { AppData, Cliente, Contacto, GlobalFilters } from '../../types';
+import { AppData, Cliente, Contacto, GlobalFilters, Hito, RoadmapLaneId, RoadmapPreset } from '../../types';
 import {
+  buildHitoPresetFromCliente,
   buildResponsableOptions,
   DEFAULT_CATALOG_FALLBACKS,
   matchOptionByNormalized,
   matchesCommonFilters,
   mergeSelectOptions,
+  ROADMAP_LANE_OPTIONS,
   sanitizeHttpsUrl,
 } from '../../services/api';
 import {
@@ -43,6 +46,8 @@ interface ClientesViewProps {
   onDeleteContacto: (id: string) => Promise<void>;
   onOpenEmail: (cliente?: string, proyectoId?: string, clienteId?: string, contactoId?: string) => void;
   onOpenWhatsApp: (cliente?: string, proyectoId?: string, clienteId?: string, contactoId?: string) => void;
+  onCreateHito: (payload: Omit<Hito, 'id'>) => Promise<void>;
+  onSendToRoadmap: (preset: RoadmapPreset) => void;
 }
 
 const EMPTY_CLIENT_FORM = {
@@ -81,6 +86,8 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
   onDeleteContacto,
   onOpenEmail,
   onOpenWhatsApp,
+  onCreateHito,
+  onSendToRoadmap,
 }) => {
   const [viewMode, setViewMode] = useState<'clientes' | 'contactos'>('clientes');
 
@@ -90,6 +97,9 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
   const [detailCliente, setDetailCliente] = useState<Cliente | null>(null);
   const [clienteForm, setClienteForm] = useState(EMPTY_CLIENT_FORM);
   const [savingCliente, setSavingCliente] = useState(false);
+  const [sendClienteToRoadmap, setSendClienteToRoadmap] = useState(false);
+  const [clienteHitoFecha, setClienteHitoFecha] = useState(() => new Date().toISOString().slice(0, 10));
+  const [clienteHitoLane, setClienteHitoLane] = useState<RoadmapLaneId>('tronco');
 
   // Contacto modal states
   const [contactoFormOpen, setContactoFormOpen] = useState(false);
@@ -210,6 +220,9 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
       sponsor: defaultResp,
       responsable: defaultResp,
     });
+    setSendClienteToRoadmap(false);
+    setClienteHitoFecha(new Date().toISOString().slice(0, 10));
+    setClienteHitoLane('tronco');
     setClienteFormOpen(true);
   };
 
@@ -240,6 +253,7 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
       estadoCuenta: matchOptionByNormalized(estadoOpts, c.estadoCuenta),
       notas: c.notas,
     });
+    setSendClienteToRoadmap(false);
     setClienteFormOpen(true);
   };
 
@@ -266,6 +280,25 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
         }
       } else {
         await onCreateCliente(payload);
+        if (sendClienteToRoadmap) {
+          const preset = buildHitoPresetFromCliente(payload, data.sheetOptions);
+          await onCreateHito({
+            fecha: clienteHitoFecha || preset.fecha,
+            bloque: preset.bloque,
+            cliente: preset.cliente,
+            proyecto: preset.proyecto,
+            tipoEvento: preset.tipoEvento,
+            titulo: preset.titulo,
+            participantes: preset.participantes,
+            estado: preset.estado,
+            notas: preset.notas,
+            ubicacion: preset.ubicacion,
+            mapsUrl: '',
+            syncCalendar: 'Programado',
+            lane: clienteHitoLane,
+            channel: preset.channel,
+          });
+        }
       }
       setClienteFormOpen(false);
     } finally {
@@ -878,7 +911,15 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onSendToRoadmap(buildHitoPresetFromCliente(detailCliente, data.sheetOptions))}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-well)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-indigo-600 dark:text-[#BFB2EA] font-semibold cursor-pointer"
+                >
+                  <CalendarPlus className="w-3.5 h-3.5" />
+                  <span>Enviar a Cronograma</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setDeleteTarget({ kind: 'cliente', item: detailCliente })}
@@ -1187,20 +1228,76 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
             />
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
-            <div>
+          {!editingClienteId && (
+            <div className="p-3 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-2.5">
+              <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={sendClienteToRoadmap}
+                  onChange={(e) => setSendClienteToRoadmap(e.target.checked)}
+                  className="rounded border-[var(--border-strong)] accent-indigo-600"
+                />
+                <CalendarPlus className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA] shrink-0" />
+                <span className="font-semibold text-[var(--ink-primary)]">
+                  Enviar también al Roadmap / Cronograma / Tabla
+                </span>
+              </label>
+              {sendClienteToRoadmap && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
+                  <div>
+                    <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Fecha en Cronograma</label>
+                    <input
+                      type="date"
+                      value={clienteHitoFecha}
+                      onChange={(e) => setClienteHitoFecha(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Carril Roadmap</label>
+                    <select
+                      value={clienteHitoLane}
+                      onChange={(e) => setClienteHitoLane(e.target.value as RoadmapLaneId)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                    >
+                      {ROADMAP_LANE_OPTIONS.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="flex items-center gap-1.5 flex-wrap">
               {editingClienteId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const found = data.clientes.find((c) => c.id === editingClienteId) || null;
-                    if (found) setDeleteTarget({ kind: 'cliente', item: found });
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Eliminar Cliente</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const found = data.clientes.find((c) => c.id === editingClienteId) || null;
+                      if (found) setDeleteTarget({ kind: 'cliente', item: found });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Eliminar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSendToRoadmap(buildHitoPresetFromCliente(clienteForm, data.sheetOptions))
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-well)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-indigo-600 dark:text-[#BFB2EA] font-semibold cursor-pointer"
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5" />
+                    <span>Enviar a Cronograma</span>
+                  </button>
+                </>
               )}
             </div>
             <div className="flex items-center gap-2">

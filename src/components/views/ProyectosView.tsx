@@ -12,9 +12,11 @@ import {
   ArrowRepeat as Loader2,
   Trash as Trash2,
   Sliders,
+  CalendarPlus,
 } from 'react-bootstrap-icons';
-import { AppData, Entregable, GlobalFilters, Proyecto } from '../../types';
+import { AppData, Entregable, GlobalFilters, Hito, Proyecto, RoadmapLaneId, RoadmapPreset } from '../../types';
 import {
+  buildHitoPresetFromProyecto,
   buildResponsableOptions,
   DEFAULT_CATALOG_FALLBACKS,
   formatCLP,
@@ -23,6 +25,7 @@ import {
   matchOptionByNormalized,
   matchesCommonFilters,
   mergeSelectOptions,
+  ROADMAP_LANE_OPTIONS,
 } from '../../services/api';
 import {
   ConfirmDeleteModal,
@@ -38,13 +41,15 @@ interface ProyectosViewProps {
   filters: GlobalFilters;
   externalEditingId?: string | null;
   onClearExternalEditing?: () => void;
-  onCreateProyecto: (payload: Omit<Proyecto, 'id'>) => Promise<void>;
+  onCreateProyecto: (payload: Omit<Proyecto, 'id'>) => Promise<Proyecto>;
   onUpdateProyecto: (id: string, updates: Partial<Proyecto>) => Promise<void>;
   onDeleteProyecto: (id: string) => Promise<void>;
   onOpenEmail: (cliente?: string, proyectoId?: string) => void;
   onOpenWhatsApp: (cliente?: string, proyectoId?: string) => void;
   onViewEntregable: (doc: Entregable) => void;
   onOpenVariables?: () => void;
+  onCreateHito: (payload: Omit<Hito, 'id'>) => Promise<void>;
+  onSendToRoadmap: (preset: RoadmapPreset) => void;
 }
 
 const ETAPAS = DEFAULT_CATALOG_FALLBACKS.etapas;
@@ -64,12 +69,17 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   onOpenWhatsApp,
   onViewEntregable,
   onOpenVariables,
+  onCreateHito,
+  onSendToRoadmap,
 }) => {
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
   const [createOpen, setCreateOpen] = useState(false);
   const [drawerProyectoId, setDrawerProyectoId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Proyecto | null>(null);
   const [saving, setSaving] = useState(false);
+  const [sendToRoadmap, setSendToRoadmap] = useState(false);
+  const [hitoFecha, setHitoFecha] = useState(() => new Date().toISOString().slice(0, 10));
+  const [hitoLane, setHitoLane] = useState<RoadmapLaneId>('tronco');
   const drawerMouseDownBackdropRef = React.useRef(false);
 
   const activeDrawerId = externalEditingId || drawerProyectoId;
@@ -156,6 +166,9 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
       driveUrl: '',
       proximoPaso: '',
     });
+    setSendToRoadmap(false);
+    setHitoFecha(new Date().toISOString().slice(0, 10));
+    setHitoLane('tronco');
     setCreateOpen(true);
   };
 
@@ -213,7 +226,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
     e.preventDefault();
     setSaving(true);
     try {
-      await onCreateProyecto({
+      const createdProyecto = await onCreateProyecto({
         cliente: newForm.cliente.trim(),
         iniciativa: newForm.iniciativa.trim(),
         linea: newForm.linea,
@@ -240,6 +253,25 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
         ultimoResumen: 'Creado desde Portal SaaS Outside Co.',
         driveUrl: newForm.driveUrl.trim(),
       });
+      if (sendToRoadmap) {
+        const preset = buildHitoPresetFromProyecto(createdProyecto, data.sheetOptions);
+        await onCreateHito({
+          fecha: hitoFecha || preset.fecha,
+          bloque: preset.bloque,
+          cliente: preset.cliente,
+          proyecto: createdProyecto.id,
+          tipoEvento: preset.tipoEvento,
+          titulo: preset.titulo,
+          participantes: preset.participantes,
+          estado: preset.estado,
+          notas: preset.notas,
+          ubicacion: preset.ubicacion,
+          mapsUrl: '',
+          syncCalendar: 'Programado',
+          lane: hitoLane,
+          channel: preset.channel,
+        });
+      }
       setCreateOpen(false);
     } finally {
       setSaving(false);
@@ -680,6 +712,61 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
             />
           </div>
 
+          <div className="p-3 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-2.5">
+            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={sendToRoadmap}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setSendToRoadmap(checked);
+                  if (checked) {
+                    const preset = buildHitoPresetFromProyecto(newForm, data.sheetOptions);
+                    setHitoLane(preset.lane);
+                  }
+                }}
+                className="rounded border-[var(--border-strong)] accent-indigo-600"
+              />
+              <CalendarPlus className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA] shrink-0" />
+              <span className="font-semibold text-[var(--ink-primary)]">
+                Enviar también al Roadmap / Cronograma / Tabla
+              </span>
+            </label>
+            {sendToRoadmap && (
+              <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Fecha Hito</label>
+                    <input
+                      type="date"
+                      value={hitoFecha}
+                      onChange={(e) => setHitoFecha(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Carril Roadmap</label>
+                    <select
+                      value={hitoLane}
+                      onChange={(e) => setHitoLane(e.target.value as RoadmapLaneId)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                    >
+                      {ROADMAP_LANE_OPTIONS.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <p className="text-[11px] text-[var(--ink-muted)]">
+                  Se registrará con estado <strong className="text-[var(--ink-primary)]">{newForm.estado}</strong> y honorarios{' '}
+                  <strong className="text-[var(--ink-primary)]">{formatCLP(newForm.honorarios)}</strong>.
+                </p>
+              </div>
+            )}
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
             {onOpenVariables ? (
               <button
@@ -880,7 +967,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <IconActionBtn
                     icon={Mail}
                     size="md"
@@ -895,6 +982,21 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     title="Enviar WhatsApp"
                     onClick={() => onOpenWhatsApp(activeProyecto.cliente, activeProyecto.id)}
                   />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSendToRoadmap(
+                        buildHitoPresetFromProyecto(
+                          { ...activeProyecto, ...editDraft },
+                          data.sheetOptions
+                        )
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-well)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-indigo-600 dark:text-[#BFB2EA] font-semibold cursor-pointer"
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5" />
+                    <span>Enviar a Cronograma</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setDeleteTarget(activeProyecto)}

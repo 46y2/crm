@@ -16,10 +16,12 @@ import {
   Pencil,
   Trash as Trash2,
   ArrowRepeat as Loader2,
+  CalendarPlus,
 } from 'react-bootstrap-icons';
-import { AppData, Comunicacion, GlobalFilters } from '../../types';
+import { AppData, Comunicacion, GlobalFilters, Hito, RoadmapLaneId, RoadmapPreset } from '../../types';
 import {
   buildClienteSelectOptions,
+  buildHitoPresetFromComunicacion,
   buildProyectoSelectOptions,
   buildResponsableOptions,
   DEFAULT_CATALOG_FALLBACKS,
@@ -28,6 +30,7 @@ import {
   matchOptionByNormalized,
   matchesCommonFilters,
   mergeSelectOptions,
+  ROADMAP_LANE_OPTIONS,
 } from '../../services/api';
 import { AccentTone, ConfirmDeleteModal, IconActionBtn, ModalShell, SemanticCard } from '../ui/CardPrimitives';
 
@@ -39,6 +42,8 @@ interface ComunicacionesViewProps {
   onCreateComunicacion: (payload: Omit<Comunicacion, 'id'>) => Promise<void>;
   onUpdateComunicacion: (id: string, updates: Partial<Comunicacion>) => Promise<void>;
   onDeleteComunicacion: (id: string) => Promise<void>;
+  onCreateHito: (payload: Omit<Hito, 'id'>) => Promise<void>;
+  onSendToRoadmap: (preset: RoadmapPreset) => void;
 }
 
 function canalMatchesFilter(itemCanal: string, filterCanal: string): boolean {
@@ -96,6 +101,8 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
   onCreateComunicacion,
   onUpdateComunicacion,
   onDeleteComunicacion,
+  onCreateHito,
+  onSendToRoadmap,
 }) => {
   const [canalFilter, setCanalFilter] = useState('');
   const [detailCom, setDetailCom] = useState<Comunicacion | null>(null);
@@ -103,6 +110,9 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [sendToRoadmap, setSendToRoadmap] = useState(false);
+  const [hitoFecha, setHitoFecha] = useState(() => new Date().toISOString().slice(0, 10));
+  const [hitoLane, setHitoLane] = useState<RoadmapLaneId>('tronco');
 
   const [formState, setFormState] = useState({
     fecha: new Date().toISOString().slice(0, 10),
@@ -196,6 +206,9 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
       responsable: defaultResp,
       fechaLimite: '',
     });
+    setSendToRoadmap(false);
+    setHitoFecha(new Date().toISOString().slice(0, 10));
+    setHitoLane('tronco');
     setFormOpen(true);
   };
 
@@ -230,6 +243,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
       responsable: matchOptionByNormalized(respOpts, m.responsable || 'Christian Díaz'),
       fechaLimite: m.fechaLimite || '',
     });
+    setSendToRoadmap(false);
     setFormOpen(true);
   };
 
@@ -241,6 +255,25 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
         await onUpdateComunicacion(editingId, formState);
       } else {
         await onCreateComunicacion(formState);
+        if (sendToRoadmap) {
+          const preset = buildHitoPresetFromComunicacion(formState, data.sheetOptions);
+          await onCreateHito({
+            fecha: hitoFecha || preset.fecha,
+            bloque: preset.bloque,
+            cliente: preset.cliente,
+            proyecto: preset.proyecto,
+            tipoEvento: preset.tipoEvento,
+            titulo: preset.titulo,
+            participantes: preset.participantes,
+            estado: preset.estado,
+            notas: preset.notas,
+            ubicacion: preset.ubicacion,
+            mapsUrl: '',
+            syncCalendar: 'Programado',
+            lane: hitoLane,
+            channel: preset.channel,
+          });
+        }
       }
       setFormOpen(false);
     } finally {
@@ -419,7 +452,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
               <button
                 type="button"
                 onClick={() => setDeleteTarget(detailCom)}
@@ -428,7 +461,17 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Eliminar</span>
               </button>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSendToRoadmap(buildHitoPresetFromComunicacion(detailCom, data.sheetOptions))
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-well)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-indigo-600 dark:text-[#BFB2EA] font-semibold cursor-pointer"
+                >
+                  <CalendarPlus className="w-3.5 h-3.5" />
+                  <span>Enviar a Cronograma</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -610,20 +653,84 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
-            <div>
-              {editingId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const found = data.comunicaciones.find((c) => c.id === editingId) || null;
-                    if (found) setDeleteTarget(found);
+          {!editingId && (
+            <div className="p-3 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-2.5">
+              <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={sendToRoadmap}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setSendToRoadmap(checked);
+                    if (checked) {
+                      const preset = buildHitoPresetFromComunicacion(formState, data.sheetOptions);
+                      setHitoFecha(preset.fecha);
+                      setHitoLane(preset.lane);
+                    }
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Eliminar</span>
-                </button>
+                  className="rounded border-[var(--border-strong)] accent-indigo-600"
+                />
+                <CalendarPlus className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA] shrink-0" />
+                <span className="font-semibold text-[var(--ink-primary)]">
+                  Enviar también al Roadmap / Cronograma / Tabla
+                </span>
+              </label>
+              {sendToRoadmap && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
+                  <div>
+                    <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Fecha en Cronograma</label>
+                    <input
+                      type="date"
+                      value={hitoFecha}
+                      onChange={(e) => setHitoFecha(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Carril Roadmap</label>
+                    <select
+                      value={hitoLane}
+                      onChange={(e) => setHitoLane(e.target.value as RoadmapLaneId)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                    >
+                      {ROADMAP_LANE_OPTIONS.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {editingId && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const found = data.comunicaciones.find((c) => c.id === editingId) || null;
+                      if (found) setDeleteTarget(found);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Eliminar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSendToRoadmap(buildHitoPresetFromComunicacion(formState, data.sheetOptions))
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-well)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-indigo-600 dark:text-[#BFB2EA] font-semibold cursor-pointer"
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5" />
+                    <span>Enviar a Cronograma</span>
+                  </button>
+                </>
               )}
             </div>
             <div className="flex items-center gap-2">

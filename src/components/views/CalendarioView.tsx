@@ -365,11 +365,20 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
     };
   }, [subView, filteredEvents.length]);
 
-  // Roadmap Layout Math
+  // Roadmap Layout Math (Regla: si existe un único elemento o no hay cluster válido, no se puede contraer)
   const clusterChildrenIds = new Set(['HIT-002', 'HIT-003', 'HIT-004']);
-  const visibleRoadmapEvents = expandedCluster
-    ? filteredEvents
-    : filteredEvents.filter((e) => !clusterChildrenIds.has(e.id));
+  const hasClusterRoot = filteredEvents.some((e) => Boolean(e.cluster));
+  const hasClusterChildren = filteredEvents.some((e) => clusterChildrenIds.has(e.id));
+  const collapsedCandidates = filteredEvents.filter((e) => !clusterChildrenIds.has(e.id));
+  const canCollapseCluster =
+    filteredEvents.length > 1 &&
+    hasClusterRoot &&
+    hasClusterChildren &&
+    collapsedCandidates.length >= 1 &&
+    collapsedCandidates.length < filteredEvents.length;
+
+  const visibleRoadmapEvents =
+    !canCollapseCluster || expandedCluster ? filteredEvents : collapsedCandidates;
 
   const laneIndexMap: Record<RoadmapLaneId, number> = {
     minuta: 0,
@@ -634,7 +643,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                     const ch = CHANNELS[n.channel || 'entregable'] || CHANNELS.entregable;
                     const ChIcon = ch.icon;
                     const stDot = STATUS_DOT[n.estado] || STATUS_DOT.Programado;
-                    const isClusterRoot = n.cluster && !expandedCluster;
+                    const isClusterRoot = canCollapseCluster && Boolean(n.cluster) && !expandedCluster;
                     const openUpwards = n.lane === 'propuesta';
 
                     return (
@@ -760,7 +769,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                           <span className="block text-[11px] font-mono font-medium text-[var(--ink-secondary)]">
                             {formatDateDisplay(n.fecha)}
                           </span>
-                          {idx === 0 && (
+                          {idx === 0 && canCollapseCluster && (
                             <button
                               type="button"
                               onClick={() => setExpandedCluster((v) => !v)}

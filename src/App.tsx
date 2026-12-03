@@ -20,11 +20,13 @@ import {
   MovimientoTesoreria,
   NavViewId,
   Proyecto,
+  RoadmapPreset,
   SheetOptions,
   ThemeMode,
   ToastItem,
 } from './types';
 import {
+  buildHitoPresetFromComunicacion,
   callAppsScript,
   generateNextId,
   getProjectFilterKey,
@@ -46,6 +48,7 @@ import {
   EditProfileModal,
   LoginModal,
   SendEmailModal,
+  SendToRoadmapModal,
   SendWhatsAppModal,
   VariablesModal,
 } from './components/modals/WorkspaceModals';
@@ -146,6 +149,7 @@ export default function App() {
   const [externalViewerDoc, setExternalViewerDoc] = useState<Entregable | null>(null);
   const [externalEditHito, setExternalEditHito] = useState<Hito | null>(null);
   const [calCreateTrigger, setCalCreateTrigger] = useState<number>(0);
+  const [roadmapPreset, setRoadmapPreset] = useState<RoadmapPreset | null>(null);
 
   // Toasts
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -506,7 +510,7 @@ export default function App() {
   /* ============================================================================
      CRUD HANDLERS (PROYECTOS, CLIENTES, COMUNICACIONES, ENTREGABLES, HITOS, TESORERÍA)
   ============================================================================ */
-  const handleCreateProyecto = async (payload: Omit<Proyecto, 'id'>) => {
+  const handleCreateProyecto = async (payload: Omit<Proyecto, 'id'>): Promise<Proyecto> => {
     const nextId = generateNextId(data.proyectos, 'PRJ');
     const newProy: Proyecto = { id: nextId, ...payload };
     await runMutation(
@@ -515,6 +519,7 @@ export default function App() {
       (prev) => ({ ...prev, proyectos: [newProy, ...prev.proyectos] }),
       `Proyecto ${nextId} creado.`
     );
+    return newProy;
   };
 
   const handleUpdateProyecto = async (id: string, updates: Partial<Proyecto>) => {
@@ -1058,7 +1063,9 @@ export default function App() {
     subject: string;
     body: string;
     proximaAccion: string;
+    sendToRoadmap?: boolean;
   }) => {
+    const { sendToRoadmap, ...emailPayload } = payload;
     const newId = generateNextId(data.comunicaciones, 'COM');
     const localCom: Comunicacion = {
       id: newId,
@@ -1078,7 +1085,7 @@ export default function App() {
     if (isLiveConnected) {
       await runMutation(
         'sendEmailProyecto',
-        payload,
+        emailPayload,
         (prev) => ({ ...prev, comunicaciones: [localCom, ...prev.comunicaciones] }),
         `Correo enviado a ${payload.to} y registrado en Bitácora.`
       );
@@ -1090,6 +1097,26 @@ export default function App() {
       });
       pushToast(`Correo simulado para ${payload.to} y guardado en Bitácora (Modo Demo).`, 'success');
     }
+
+    if (sendToRoadmap) {
+      const preset = buildHitoPresetFromComunicacion(localCom, data.sheetOptions);
+      await handleCreateHito({
+        fecha: preset.fecha,
+        bloque: preset.bloque,
+        cliente: preset.cliente,
+        proyecto: preset.proyecto,
+        tipoEvento: preset.tipoEvento,
+        titulo: preset.titulo,
+        participantes: preset.participantes,
+        estado: preset.estado,
+        notas: preset.notas,
+        ubicacion: preset.ubicacion,
+        mapsUrl: '',
+        syncCalendar: 'Programado',
+        lane: preset.lane,
+        channel: preset.channel,
+      });
+    }
   };
 
   const handleLogWhatsApp = async (payload: {
@@ -1098,8 +1125,9 @@ export default function App() {
     phone: string;
     message: string;
     proximaAccion: string;
+    sendToRoadmap?: boolean;
   }) => {
-    await handleCreateComunicacion({
+    const comData: Omit<Comunicacion, 'id'> = {
       fecha: TODAY_ISO,
       cliente: payload.cliente,
       proyecto: payload.proyecto,
@@ -1111,7 +1139,28 @@ export default function App() {
       proximaAccion: payload.proximaAccion,
       responsable: authUser?.nombre || demoProfile.nombre,
       fechaLimite: TODAY_ISO,
-    });
+    };
+    await handleCreateComunicacion(comData);
+
+    if (payload.sendToRoadmap) {
+      const preset = buildHitoPresetFromComunicacion(comData, data.sheetOptions);
+      await handleCreateHito({
+        fecha: preset.fecha,
+        bloque: preset.bloque,
+        cliente: preset.cliente,
+        proyecto: preset.proyecto,
+        tipoEvento: preset.tipoEvento,
+        titulo: preset.titulo,
+        participantes: preset.participantes,
+        estado: preset.estado,
+        notas: preset.notas,
+        ubicacion: preset.ubicacion,
+        mapsUrl: '',
+        syncCalendar: 'Programado',
+        lane: preset.lane,
+        channel: preset.channel,
+      });
+    }
   };
 
   return (
@@ -1184,6 +1233,8 @@ export default function App() {
               setExternalViewerDoc(doc);
               setCurrentView('entregables');
             }}
+            onCreateHito={handleCreateHito}
+            onSendToRoadmap={setRoadmapPreset}
           />
         )}
 
@@ -1199,6 +1250,8 @@ export default function App() {
             onDeleteContacto={handleDeleteContacto}
             onOpenEmail={handleOpenEmail}
             onOpenWhatsApp={handleOpenWhatsApp}
+            onCreateHito={handleCreateHito}
+            onSendToRoadmap={setRoadmapPreset}
           />
         )}
 
@@ -1211,6 +1264,8 @@ export default function App() {
             onCreateComunicacion={handleCreateComunicacion}
             onUpdateComunicacion={handleUpdateComunicacion}
             onDeleteComunicacion={handleDeleteComunicacion}
+            onCreateHito={handleCreateHito}
+            onSendToRoadmap={setRoadmapPreset}
           />
         )}
 
@@ -1252,6 +1307,8 @@ export default function App() {
             onCreateMovimiento={handleCreateMovimiento}
             onUpdateMovimiento={handleUpdateMovimiento}
             onDeleteMovimiento={handleDeleteMovimiento}
+            onCreateHito={handleCreateHito}
+            onSendToRoadmap={setRoadmapPreset}
           />
         )}
       </LayoutShell>
@@ -1335,6 +1392,17 @@ export default function App() {
         contactos={data.contactos}
         proyectos={data.proyectos}
         onLogWhatsApp={handleLogWhatsApp}
+      />
+
+      <SendToRoadmapModal
+        open={Boolean(roadmapPreset)}
+        preset={roadmapPreset}
+        data={data}
+        onClose={() => setRoadmapPreset(null)}
+        onConfirmSend={async (payload, openRoadmap) => {
+          await handleCreateHito(payload);
+          if (openRoadmap) setCurrentView('calendario');
+        }}
       />
 
       {/* Toast Notifications (Bottom-left so it doesn't overlap Dashboard's bottom-right navigator) */}

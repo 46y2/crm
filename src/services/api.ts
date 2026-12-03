@@ -15,6 +15,7 @@ import {
   Proyecto,
   RoadmapChannelId,
   RoadmapLaneId,
+  RoadmapPreset,
   SheetOptions,
 } from '../types';
 import { OUTSIDE_INITIAL_DATA } from '../data/initialData';
@@ -552,6 +553,275 @@ export function inferChannel(h: Partial<Hito>): RoadmapChannelId {
   if (t.includes('whatsapp')) return 'whatsapp';
   if (t.includes('entrega') || t.includes('benchmark') || t.includes('manifiesto') || t.includes('capacidad') || t.includes('modelo')) return 'entregable';
   return 'reunion';
+}
+
+export const ROADMAP_LANE_OPTIONS: Array<{ id: RoadmapLaneId; label: string }> = [
+  { id: 'minuta', label: 'Minuta / Acta' },
+  { id: 'benchmark', label: 'Benchmark Report' },
+  { id: 'tronco', label: 'Tronco Comercial' },
+  { id: 'insumo', label: 'Insumo Cliente' },
+  { id: 'propuesta', label: 'Propuesta & Alcance' },
+];
+
+export const ROADMAP_CHANNEL_OPTIONS: Array<{ id: RoadmapChannelId; label: string }> = [
+  { id: 'lead', label: 'Lead / Contacto' },
+  { id: 'mail', label: 'Mail' },
+  { id: 'whatsapp', label: 'WhatsApp' },
+  { id: 'reunion', label: 'Reunión / Workshop' },
+  { id: 'entregable', label: 'Propuesta / Entregable' },
+];
+
+function pickCatalogMatch(
+  catalogList: string[] | undefined,
+  fallbackList: string[],
+  keywords: string[],
+  defaultIndex = 0
+): string {
+  const opts = mergeSelectOptions(catalogList, fallbackList);
+  for (const kw of keywords) {
+    const found = opts.find((o) => o.toLowerCase().includes(kw.toLowerCase()));
+    if (found) return found;
+  }
+  return opts[defaultIndex] || opts[0] || fallbackList[0] || '';
+}
+
+export function buildHitoPresetFromCliente(
+  cliente: Partial<Cliente>,
+  sheetOptions?: SheetOptions
+): RoadmapPreset {
+  const today = new Date().toISOString().slice(0, 10);
+  const empresa = String(cliente.empresa || '').trim() || 'Cliente Outside Co.';
+  const rel = String(cliente.tipoRelacion || '').trim();
+  const tituloBase = rel ? `${rel} · ${empresa}` : `Alta Cliente · ${empresa}`;
+  const notas = [
+    cliente.industria ? `Industria: ${cliente.industria}` : '',
+    cliente.estadoCuenta ? `Cuenta: ${cliente.estadoCuenta}` : '',
+    cliente.responsable ? `Responsable: ${cliente.responsable}` : '',
+    cliente.notas ? String(cliente.notas).trim() : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return {
+    sourceLabel: 'Cliente',
+    titulo: tituloBase,
+    cliente: empresa,
+    proyecto: '',
+    fecha: today,
+    bloque: 'Todo el día',
+    tipoEvento: pickCatalogMatch(
+      sheetOptions?.tiposEvento,
+      DEFAULT_CATALOG_FALLBACKS.tiposEvento,
+      ['reunión comercial', 'comercial', 'lead']
+    ),
+    lane: 'tronco',
+    channel: 'lead',
+    estado: pickCatalogMatch(
+      sheetOptions?.estadosHito,
+      DEFAULT_CATALOG_FALLBACKS.estadosHito,
+      rel.toLowerCase().includes('activo') ? ['confirmado', 'realizado'] : ['programado', 'confirmado']
+    ),
+    ubicacion:
+      String(cliente.direccion || '').trim() ||
+      mergeSelectOptions(sheetOptions?.ubicaciones, DEFAULT_CATALOG_FALLBACKS.ubicaciones)[0] ||
+      'Google Meet',
+    participantes: String(cliente.contacto || cliente.responsable || '').trim(),
+    notas: notas || `Registro de cuenta ${empresa} en directorio CRM.`,
+  };
+}
+
+export function buildHitoPresetFromProyecto(
+  proyecto: Partial<Proyecto> & { id?: string },
+  sheetOptions?: SheetOptions
+): RoadmapPreset {
+  const today = new Date().toISOString().slice(0, 10);
+  const estadoProy = String(proyecto.estado || '').trim();
+  const honorarios = Number(proyecto.honorarios || 0);
+  const estLow = estadoProy.toLowerCase();
+  const etapaLow = String(proyecto.etapa || '').toLowerCase();
+
+  let lane: RoadmapLaneId = 'tronco';
+  if (estLow.includes('propuesta') || estLow.includes('negoci') || etapaLow.includes('diseñ')) {
+    lane = 'propuesta';
+  } else if (etapaLow.includes('conocer')) {
+    lane = 'benchmark';
+  }
+
+  let channel: RoadmapChannelId = 'reunion';
+  if (estLow.includes('propuesta') || estLow.includes('cerr') || estLow.includes('revis')) {
+    channel = 'entregable';
+  } else if (estLow.includes('lead') || estLow.includes('descub')) {
+    channel = 'lead';
+  }
+
+  const estadoHitoKeywords = estLow.includes('cerr')
+    ? ['realizado', 'confirmado']
+    : estLow.includes('ejecu') || estLow.includes('negoci')
+    ? ['confirmado', 'programado']
+    : ['programado', 'por confirmar'];
+
+  const titulo = `${proyecto.iniciativa || 'Iniciativa'}${estadoProy ? ` · ${estadoProy}` : ''}${
+    honorarios > 0 ? ` (${formatShortCLP(honorarios)})` : ''
+  }`;
+
+  const notas = [
+    estadoProy ? `Estado: ${estadoProy}` : '',
+    `Honorarios: ${formatCLP(honorarios)}`,
+    proyecto.etapa ? `Etapa: ${proyecto.etapa}` : '',
+    proyecto.linea ? `Línea: ${proyecto.linea}` : '',
+    proyecto.proximoPaso ? `Próximo paso: ${proyecto.proximoPaso}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return {
+    sourceLabel: 'Proyecto',
+    titulo,
+    cliente: String(proyecto.cliente || '').trim(),
+    proyecto: String(proyecto.id || '').trim(),
+    fecha: String(proyecto.fechaEntrega || proyecto.fechaInicio || today).slice(0, 10) || today,
+    bloque: 'Hito Proyecto',
+    tipoEvento: pickCatalogMatch(
+      sheetOptions?.tiposEvento,
+      DEFAULT_CATALOG_FALLBACKS.tiposEvento,
+      ['entrega hito', 'comité', 'reunión comercial']
+    ),
+    lane,
+    channel,
+    estado: pickCatalogMatch(
+      sheetOptions?.estadosHito,
+      DEFAULT_CATALOG_FALLBACKS.estadosHito,
+      estadoHitoKeywords
+    ),
+    ubicacion:
+      mergeSelectOptions(sheetOptions?.ubicaciones, DEFAULT_CATALOG_FALLBACKS.ubicaciones)[0] ||
+      'Google Meet',
+    participantes: String(proyecto.responsable || '').trim(),
+    notas,
+  };
+}
+
+export function buildHitoPresetFromComunicacion(
+  com: Partial<Comunicacion>,
+  sheetOptions?: SheetOptions
+): RoadmapPreset {
+  const today = new Date().toISOString().slice(0, 10);
+  const canal = String(com.canal || 'Comunicación').trim();
+  const canalLow = canal.toLowerCase();
+
+  let channel: RoadmapChannelId = 'reunion';
+  if (canalLow.includes('mail') || canalLow.includes('correo')) channel = 'mail';
+  else if (canalLow.includes('whatsapp')) channel = 'whatsapp';
+  else if (canalLow.includes('reuni') || canalLow.includes('video') || canalLow.includes('tel')) channel = 'reunion';
+  else channel = 'lead';
+
+  const lane: RoadmapLaneId =
+    com.acuerdos || canalLow.includes('reuni') || canalLow.includes('video') ? 'minuta' : 'tronco';
+
+  const coreText = String(com.proximaAccion || com.resumen || 'Seguimiento').trim();
+  const shortText = coreText.length > 52 ? coreText.slice(0, 51).trimEnd() + '…' : coreText;
+  const titulo = `${canal}: ${shortText}`;
+
+  const tipoKeywords = canalLow.includes('mail')
+    ? ['mail', 'reunión comercial']
+    : canalLow.includes('whatsapp')
+    ? ['whatsapp', 'reunión comercial']
+    : canalLow.includes('workshop')
+    ? ['workshop', 'reunión']
+    : ['reunión comercial', 'minuta'];
+
+  const hasFuturePlan = Boolean(com.fechaLimite && com.proximaAccion);
+
+  const notas = [
+    com.resumen ? String(com.resumen).trim() : '',
+    com.acuerdos ? `Acuerdos: ${com.acuerdos}` : '',
+    com.proximaAccion ? `Próxima acción: ${com.proximaAccion}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return {
+    sourceLabel: 'Comunicación',
+    titulo,
+    cliente: String(com.cliente || '').trim(),
+    proyecto: String(com.proyecto || '').trim(),
+    fecha: String(com.fechaLimite || com.fecha || today).slice(0, 10) || today,
+    bloque: 'Bitácora',
+    tipoEvento: pickCatalogMatch(
+      sheetOptions?.tiposEvento,
+      DEFAULT_CATALOG_FALLBACKS.tiposEvento,
+      tipoKeywords
+    ),
+    lane,
+    channel,
+    estado: pickCatalogMatch(
+      sheetOptions?.estadosHito,
+      DEFAULT_CATALOG_FALLBACKS.estadosHito,
+      hasFuturePlan ? ['programado', 'confirmado'] : ['realizado', 'confirmado']
+    ),
+    ubicacion: canal || 'Google Meet',
+    participantes: String(com.participantes || com.responsable || '').trim(),
+    notas,
+  };
+}
+
+export function buildHitoPresetFromMovimiento(
+  mov: Partial<MovimientoTesoreria>,
+  sheetOptions?: SheetOptions
+): RoadmapPreset {
+  const today = new Date().toISOString().slice(0, 10);
+  const estadoCob = String(mov.estado || 'Presupuesto').trim();
+  const estLow = estadoCob.toLowerCase();
+  const docPrefix = [mov.tipoDocumento || 'Documento', mov.numDocumento ? `#${mov.numDocumento}` : '']
+    .filter(Boolean)
+    .join(' ');
+  const neto = Number(mov.neto || 0);
+  const titulo = `${docPrefix}: ${mov.glosa || estadoCob}${neto > 0 ? ` (${formatShortCLP(neto)})` : ''}`;
+
+  const estadoKeywords = estLow.includes('pagado')
+    ? ['realizado', 'confirmado']
+    : estLow.includes('rechaz') || estLow.includes('anul')
+    ? ['rechazado']
+    : estLow.includes('presup')
+    ? ['por confirmar', 'programado']
+    : ['confirmado', 'programado'];
+
+  const lane: RoadmapLaneId =
+    estLow.includes('presup') || estLow.includes('aprob') ? 'propuesta' : 'tronco';
+
+  const notas = [
+    `Estado cobranza: ${estadoCob}`,
+    `Monto Neto: ${formatCLP(neto)}`,
+    mov.montoPago ? `Monto Mov.: ${formatCLP(mov.montoPago)}` : '',
+    mov.bancoAbono ? `Banco: ${mov.bancoAbono}` : '',
+    mov.notas ? String(mov.notas).trim() : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return {
+    sourceLabel: 'Tesorería',
+    titulo,
+    cliente: String(mov.cliente || '').trim(),
+    proyecto: String(mov.proyecto || '').trim(),
+    fecha: String(mov.fechaPago || mov.fecha || today).slice(0, 10) || today,
+    bloque: 'Tesorería',
+    tipoEvento: pickCatalogMatch(
+      sheetOptions?.tiposEvento,
+      DEFAULT_CATALOG_FALLBACKS.tiposEvento,
+      ['entrega hito', 'comité', 'reunión comercial']
+    ),
+    lane,
+    channel: 'entregable',
+    estado: pickCatalogMatch(
+      sheetOptions?.estadosHito,
+      DEFAULT_CATALOG_FALLBACKS.estadosHito,
+      estadoKeywords
+    ),
+    ubicacion: mov.bancoAbono ? `Banco ${mov.bancoAbono}` : 'Tesorería Outside Co.',
+    participantes: '',
+    notas,
+  };
 }
 
 export function normalizeLivePayload(raw: Record<string, unknown>): AppData {

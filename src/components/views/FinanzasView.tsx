@@ -15,10 +15,20 @@ import {
   FileEarmarkCheck as FileCheck2,
   Trash as Trash2,
   ArrowRepeat as Loader2,
+  CalendarPlus,
 } from 'react-bootstrap-icons';
-import { AppData, GlobalFilters, MovimientoTesoreria, TreasuryAttachment } from '../../types';
+import {
+  AppData,
+  GlobalFilters,
+  Hito,
+  MovimientoTesoreria,
+  RoadmapLaneId,
+  RoadmapPreset,
+  TreasuryAttachment,
+} from '../../types';
 import {
   buildClienteSelectOptions,
+  buildHitoPresetFromMovimiento,
   buildProyectoSelectOptions,
   DEFAULT_CATALOG_FALLBACKS,
   extractProjectKey,
@@ -28,6 +38,7 @@ import {
   matchOptionByNormalized,
   matchesCommonFilters,
   mergeSelectOptions,
+  ROADMAP_LANE_OPTIONS,
 } from '../../services/api';
 import {
   ConfirmDeleteModal,
@@ -46,6 +57,8 @@ interface FinanzasViewProps {
   onCreateMovimiento: (payload: Omit<MovimientoTesoreria, 'id'>) => Promise<void>;
   onUpdateMovimiento: (id: string, updates: Partial<MovimientoTesoreria>) => Promise<void>;
   onDeleteMovimiento: (id: string) => Promise<void>;
+  onCreateHito: (payload: Omit<Hito, 'id'>) => Promise<void>;
+  onSendToRoadmap: (preset: RoadmapPreset) => void;
 }
 
 const COLLECTION_STATES = DEFAULT_CATALOG_FALLBACKS.estadosCobranza;
@@ -99,6 +112,8 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
   onCreateMovimiento,
   onUpdateMovimiento,
   onDeleteMovimiento,
+  onCreateHito,
+  onSendToRoadmap,
 }) => {
   const [localEstado, setLocalEstado] = useState<string>('ALL');
   const [localBanco, setLocalBanco] = useState<string>('ALL');
@@ -109,6 +124,9 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<MovimientoTesoreria | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [sendToRoadmap, setSendToRoadmap] = useState(false);
+  const [hitoFecha, setHitoFecha] = useState(() => new Date().toISOString().slice(0, 10));
+  const [hitoLane, setHitoLane] = useState<RoadmapLaneId>('tronco');
 
   const tableScrollRef = useRef<HTMLDivElement>(null);
 
@@ -463,6 +481,9 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
       });
       setPendingAttachment(null);
     }
+    setSendToRoadmap(false);
+    setHitoFecha(new Date().toISOString().slice(0, 10));
+    setHitoLane('tronco');
     setModalOpen(true);
   };
 
@@ -522,6 +543,25 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
         await onUpdateMovimiento(editingRec.id, payload);
       } else {
         await onCreateMovimiento(payload);
+        if (sendToRoadmap) {
+          const preset = buildHitoPresetFromMovimiento(payload, data.sheetOptions);
+          await onCreateHito({
+            fecha: hitoFecha || preset.fecha,
+            bloque: preset.bloque,
+            cliente: preset.cliente,
+            proyecto: preset.proyecto,
+            tipoEvento: preset.tipoEvento,
+            titulo: preset.titulo,
+            participantes: preset.participantes,
+            estado: preset.estado,
+            notas: preset.notas,
+            ubicacion: preset.ubicacion,
+            mapsUrl: '',
+            syncCalendar: 'Programado',
+            lane: hitoLane,
+            channel: preset.channel,
+          });
+        }
       }
       setModalOpen(false);
     } finally {
@@ -1431,17 +1471,81 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)]">
-            <div>
+          {!editingRec && (
+            <div className="p-3 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-2.5">
+              <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={sendToRoadmap}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setSendToRoadmap(checked);
+                    if (checked) {
+                      const preset = buildHitoPresetFromMovimiento(formState, data.sheetOptions);
+                      setHitoFecha(preset.fecha);
+                      setHitoLane(preset.lane);
+                    }
+                  }}
+                  className="rounded border-[var(--border-strong)] accent-indigo-600"
+                />
+                <CalendarPlus className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA] shrink-0" />
+                <span className="font-semibold text-[var(--ink-primary)]">
+                  Enviar también al Roadmap / Cronograma / Tabla
+                </span>
+              </label>
+              {sendToRoadmap && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
+                  <div>
+                    <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Fecha en Cronograma</label>
+                    <input
+                      type="date"
+                      value={hitoFecha}
+                      onChange={(e) => setHitoFecha(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Carril Roadmap</label>
+                    <select
+                      value={hitoLane}
+                      onChange={(e) => setHitoLane(e.target.value as RoadmapLaneId)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                    >
+                      {ROADMAP_LANE_OPTIONS.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)]">
+            <div className="flex items-center gap-1.5 flex-wrap">
               {editingRec && (
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(editingRec)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Eliminar</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(editingRec)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Eliminar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSendToRoadmap(buildHitoPresetFromMovimiento(formState, data.sheetOptions))
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-well)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-indigo-600 dark:text-[#BFB2EA] font-semibold cursor-pointer"
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5" />
+                    <span>Enviar a Cronograma</span>
+                  </button>
+                </>
               )}
             </div>
             <div className="flex items-center gap-2">
@@ -1557,6 +1661,16 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                 <span />
               )}
               <div className="flex items-center gap-2 flex-wrap justify-end">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSendToRoadmap(buildHitoPresetFromMovimiento(viewerRec, data.sheetOptions))
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-well)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-indigo-600 dark:text-[#BFB2EA] font-semibold cursor-pointer"
+                >
+                  <CalendarPlus className="w-3.5 h-3.5" />
+                  <span>Enviar a Cronograma</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setDeleteTarget(viewerRec)}

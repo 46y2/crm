@@ -15,15 +15,34 @@ import {
   Plus,
   GripVertical,
   XLg as X,
+  CalendarPlus,
 } from 'react-bootstrap-icons';
-import { AuthUser, CatalogColumn, Cliente, Contacto, Proyecto, SheetOptions, ThemeMode } from '../../types';
+import {
+  AppData,
+  AuthUser,
+  CatalogColumn,
+  Cliente,
+  Contacto,
+  Hito,
+  Proyecto,
+  RoadmapChannelId,
+  RoadmapLaneId,
+  RoadmapPreset,
+  SheetOptions,
+  ThemeMode,
+} from '../../types';
 import { ConfirmDeleteModal, ModalShell } from '../ui/CardPrimitives';
 import { FULL_APPS_SCRIPT_CODE } from '../../data/appsScriptCode';
 import {
+  buildClienteSelectOptions,
+  buildProyectoSelectOptions,
   DEFAULT_CATALOG_COLUMNS,
   DEFAULT_CATALOG_FALLBACKS,
   getUserInitials,
+  mergeSelectOptions,
   normalizeProfilePhotoUrl,
+  ROADMAP_CHANNEL_OPTIONS,
+  ROADMAP_LANE_OPTIONS,
 } from '../../services/api';
 
 /* ============================================================================
@@ -887,6 +906,7 @@ interface SendEmailModalProps {
     subject: string;
     body: string;
     proximaAccion: string;
+    sendToRoadmap?: boolean;
   }) => Promise<void>;
 }
 
@@ -910,6 +930,7 @@ export const SendEmailModal: React.FC<SendEmailModalProps> = ({
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [proximaAccion, setProximaAccion] = useState('');
+  const [sendToRoadmap, setSendToRoadmap] = useState(false);
   const [sending, setSending] = useState(false);
 
   const contactOptions = React.useMemo(() => {
@@ -981,6 +1002,7 @@ export const SendEmailModal: React.FC<SendEmailModalProps> = ({
       `Hola ${matchContact?.nombre || matchCliObj?.contacto || ''},\n\nTe comparto actualización de próximos pasos.\n\nSaludos,\nEquipo Outside Co.`
     );
     setProximaAccion(matchProy?.proximoPaso || 'Confirmar recepción y próximos pasos');
+    setSendToRoadmap(false);
   }, [open, initialCliente, initialProyectoId, initialClienteId, initialContactoId, clientes, contactOptions, proyectos]);
 
   const handleContactChange = (cid: string) => {
@@ -996,7 +1018,7 @@ export const SendEmailModal: React.FC<SendEmailModalProps> = ({
     e.preventDefault();
     setSending(true);
     try {
-      await onSendEmail({ cliente, proyecto, to, cc, subject, body, proximaAccion });
+      await onSendEmail({ cliente, proyecto, to, cc, subject, body, proximaAccion, sendToRoadmap });
       onClose();
     } finally {
       setSending(false);
@@ -1114,6 +1136,19 @@ export const SendEmailModal: React.FC<SendEmailModalProps> = ({
           />
         </div>
 
+        <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={sendToRoadmap}
+            onChange={(e) => setSendToRoadmap(e.target.checked)}
+            className="rounded border-[var(--border-strong)] accent-indigo-600"
+          />
+          <CalendarPlus className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA] shrink-0" />
+          <span className="font-semibold text-[var(--ink-primary)]">
+            Enviar también al Roadmap / Cronograma / Tabla
+          </span>
+        </label>
+
         <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
           <button
             type="button"
@@ -1155,6 +1190,7 @@ interface SendWhatsAppModalProps {
     phone: string;
     message: string;
     proximaAccion: string;
+    sendToRoadmap?: boolean;
   }) => Promise<void>;
 }
 
@@ -1176,6 +1212,7 @@ export const SendWhatsAppModal: React.FC<SendWhatsAppModalProps> = ({
   const [phone, setPhone] = useState('');
   const [message, setMessage] = useState('');
   const [proximaAccion, setProximaAccion] = useState('');
+  const [sendToRoadmap, setSendToRoadmap] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const contactOptions = React.useMemo(() => {
@@ -1243,6 +1280,7 @@ export const SendWhatsAppModal: React.FC<SendWhatsAppModalProps> = ({
       }.`
     );
     setProximaAccion(matchProy?.proximoPaso || 'Esperar confirmación por WhatsApp');
+    setSendToRoadmap(false);
   }, [open, initialCliente, initialProyectoId, initialClienteId, initialContactoId, clientes, contactOptions, proyectos]);
 
   const handleContactChange = (cid: string) => {
@@ -1261,7 +1299,7 @@ export const SendWhatsAppModal: React.FC<SendWhatsAppModalProps> = ({
     e.preventDefault();
     setSaving(true);
     try {
-      await onLogWhatsApp({ cliente, proyecto, phone, message, proximaAccion });
+      await onLogWhatsApp({ cliente, proyecto, phone, message, proximaAccion, sendToRoadmap });
       if (digits) {
         const a = document.createElement('a');
         a.href = waHref;
@@ -1334,6 +1372,19 @@ export const SendWhatsAppModal: React.FC<SendWhatsAppModalProps> = ({
             className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
           />
         </div>
+
+        <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={sendToRoadmap}
+            onChange={(e) => setSendToRoadmap(e.target.checked)}
+            className="rounded border-[var(--border-strong)] accent-indigo-600"
+          />
+          <CalendarPlus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <span className="font-semibold text-[var(--ink-primary)]">
+            Enviar también al Roadmap / Cronograma / Tabla
+          </span>
+        </label>
 
         <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
           {digits ? (
@@ -1989,5 +2040,309 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
     </ModalShell>
   );
 };
+
+/* ============================================================================
+   8. ENVIAR A ROADMAP / CRONOGRAMA / TABLA MODAL
+============================================================================ */
+interface SendToRoadmapModalProps {
+  open: boolean;
+  preset: RoadmapPreset | null;
+  data: AppData;
+  onClose: () => void;
+  onConfirmSend: (payload: Omit<Hito, 'id'>, openRoadmapView: boolean) => Promise<void>;
+}
+
+export const SendToRoadmapModal: React.FC<SendToRoadmapModalProps> = ({
+  open,
+  preset,
+  data,
+  onClose,
+  onConfirmSend,
+}) => {
+  const [titulo, setTitulo] = useState('');
+  const [cliente, setCliente] = useState('');
+  const [proyecto, setProyecto] = useState('');
+  const [fecha, setFecha] = useState('');
+  const [bloque, setBloque] = useState('Todo el día');
+  const [tipoEvento, setTipoEvento] = useState('Reunión Comercial');
+  const [lane, setLane] = useState<RoadmapLaneId>('tronco');
+  const [channel, setChannel] = useState<RoadmapChannelId>('reunion');
+  const [estado, setEstado] = useState('Programado');
+  const [ubicacion, setUbicacion] = useState('Google Meet');
+  const [participantes, setParticipantes] = useState('');
+  const [notas, setNotas] = useState('');
+  const [openRoadmapAfter, setOpenRoadmapAfter] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open || !preset) return;
+    setTitulo(preset.titulo);
+    setCliente(preset.cliente);
+    setProyecto(preset.proyecto);
+    setFecha(preset.fecha || new Date().toISOString().slice(0, 10));
+    setBloque(preset.bloque || 'Todo el día');
+    setTipoEvento(preset.tipoEvento || DEFAULT_CATALOG_FALLBACKS.tiposEvento[0]);
+    setLane(preset.lane || 'tronco');
+    setChannel(preset.channel || 'reunion');
+    setEstado(preset.estado || DEFAULT_CATALOG_FALLBACKS.estadosHito[0]);
+    setUbicacion(preset.ubicacion || 'Google Meet');
+    setParticipantes(preset.participantes || '');
+    setNotas(preset.notas || '');
+    setOpenRoadmapAfter(false);
+  }, [open, preset]);
+
+  const clienteOptions = React.useMemo(
+    () => buildClienteSelectOptions(data, cliente, true),
+    [data, cliente]
+  );
+
+  const proyectoOptions = React.useMemo(
+    () => buildProyectoSelectOptions(data, cliente, proyecto, true),
+    [data, cliente, proyecto]
+  );
+
+  const tipoEventoOptions = React.useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.tiposEvento, DEFAULT_CATALOG_FALLBACKS.tiposEvento, tipoEvento, true),
+    [data.sheetOptions?.tiposEvento, tipoEvento]
+  );
+
+  const estadoHitoOptions = React.useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.estadosHito, DEFAULT_CATALOG_FALLBACKS.estadosHito, estado, true),
+    [data.sheetOptions?.estadosHito, estado]
+  );
+
+  const ubicacionOptions = React.useMemo(
+    () => mergeSelectOptions(data.sheetOptions?.ubicaciones, DEFAULT_CATALOG_FALLBACKS.ubicaciones),
+    [data.sheetOptions?.ubicaciones]
+  );
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await onConfirmSend(
+        {
+          fecha,
+          bloque: bloque.trim(),
+          cliente: cliente.trim(),
+          proyecto: proyecto.trim(),
+          tipoEvento,
+          titulo: titulo.trim(),
+          participantes: participantes.trim(),
+          estado,
+          notas: notas.trim(),
+          ubicacion: ubicacion.trim(),
+          mapsUrl: '',
+          syncCalendar: 'Programado',
+          lane,
+          channel,
+        },
+        openRoadmapAfter
+      );
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      title="Enviar a Cronograma / Roadmap"
+      subtitle={preset ? `Origen: ${preset.sourceLabel} · Se reflejará en Roadmap, Cronograma y Tabla` : 'Calendario & Hitos'}
+      maxWidthClass="max-w-xl"
+      zIndexClass="z-[60]"
+    >
+      <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+        <div>
+          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">
+            Título del hito en Roadmap / Cronograma
+          </label>
+          <input
+            type="text"
+            required
+            value={titulo}
+            onChange={(e) => setTitulo(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-semibold"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Cliente</label>
+            <select
+              required
+              value={cliente}
+              onChange={(e) => {
+                const nextCli = e.target.value;
+                setCliente(nextCli);
+                const belongs = data.proyectos.some(
+                  (p) => p.id === proyecto && p.cliente.trim().toLowerCase() === nextCli.trim().toLowerCase()
+                );
+                if (!belongs) setProyecto('');
+              }}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+            >
+              <option value="" disabled>
+                Selecciona un cliente...
+              </option>
+              {clienteOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Proyecto</label>
+            <select
+              value={proyecto}
+              onChange={(e) => setProyecto(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+            >
+              <option value="">— Sin proyecto específico —</option>
+              {proyectoOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Fecha</label>
+            <input
+              type="date"
+              required
+              value={fecha}
+              onChange={(e) => setFecha(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Tipo Evento</label>
+            <select
+              value={tipoEvento}
+              onChange={(e) => setTipoEvento(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+            >
+              {tipoEventoOptions.map((te) => (
+                <option key={te} value={te}>
+                  {te}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Estado</label>
+            <select
+              value={estado}
+              onChange={(e) => setEstado(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+            >
+              {estadoHitoOptions.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Carril Roadmap</label>
+            <select
+              value={lane}
+              onChange={(e) => setLane(e.target.value as RoadmapLaneId)}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+            >
+              {ROADMAP_LANE_OPTIONS.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Ícono Roadmap</label>
+            <select
+              value={channel}
+              onChange={(e) => setChannel(e.target.value as RoadmapChannelId)}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+            >
+              {ROADMAP_CHANNEL_OPTIONS.map((ch) => (
+                <option key={ch.id} value={ch.id}>
+                  {ch.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Ubicación / Sala</label>
+            <input
+              type="text"
+              list="roadmapUbicacionesList"
+              value={ubicacion}
+              onChange={(e) => setUbicacion(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+            />
+            <datalist id="roadmapUbicacionesList">
+              {ubicacionOptions.map((u) => (
+                <option key={u} value={u} />
+              ))}
+            </datalist>
+          </div>
+        </div>
+
+        <div>
+          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Detalle / Respaldo</label>
+          <textarea
+            rows={2}
+            value={notas}
+            onChange={(e) => setNotas(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+          />
+        </div>
+
+        <label className="inline-flex items-center gap-2 cursor-pointer select-none text-[var(--ink-secondary)]">
+          <input
+            type="checkbox"
+            checked={openRoadmapAfter}
+            onChange={(e) => setOpenRoadmapAfter(e.target.checked)}
+            className="rounded border-[var(--border-strong)] accent-indigo-600"
+          />
+          <span>Abrir vista Calendario &amp; Roadmap al enviar</span>
+        </label>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
+          >
+            {saving ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            ) : (
+              <CalendarPlus className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>{saving ? 'Enviando...' : 'Enviar a Cronograma'}</span>
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};
+
 
 

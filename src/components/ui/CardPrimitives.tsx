@@ -207,6 +207,7 @@ interface ModalShellProps {
   title: string;
   subtitle?: string;
   maxWidthClass?: string;
+  zIndexClass?: string;
   headerActions?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -217,6 +218,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   title,
   subtitle,
   maxWidthClass = 'max-w-lg',
+  zIndexClass = 'z-50',
   headerActions,
   children,
 }) => {
@@ -246,7 +248,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 pt-6 sm:pt-10 pb-8 overflow-y-auto"
+      className={`fixed inset-0 ${zIndexClass} bg-black/70 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 pt-6 sm:pt-10 pb-8 overflow-y-auto`}
       onMouseDown={(e) => {
         mouseDownBackdropRef.current = e.target === e.currentTarget;
       }}
