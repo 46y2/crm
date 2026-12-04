@@ -305,6 +305,13 @@ interface ConfirmDeleteModalProps {
   onClose: () => void;
   onConfirm: () => Promise<void> | void;
   itemLabel?: string;
+  warningText?: string;
+  confirmLabel?: string;
+  extraCheckbox?: {
+    label: string;
+    checked: boolean;
+    onChange: (checked: boolean) => void;
+  };
 }
 
 export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
@@ -312,6 +319,9 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
   onClose,
   onConfirm,
   itemLabel,
+  warningText,
+  confirmLabel = 'Eliminar',
+  extraCheckbox,
 }) => {
   const [deleting, setDeleting] = useState(false);
 
@@ -353,6 +363,26 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
           </div>
         </div>
 
+        {warningText && (
+          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed">
+            {warningText}
+          </div>
+        )}
+
+        {extraCheckbox && (
+          <label className="flex items-center gap-2.5 p-3 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={extraCheckbox.checked}
+              onChange={(e) => extraCheckbox.onChange(e.target.checked)}
+              className="rounded border-[var(--border-strong)] accent-rose-600"
+            />
+            <span className="text-[11px] font-semibold text-[var(--ink-primary)]">
+              {extraCheckbox.label}
+            </span>
+          </label>
+        )}
+
         <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
           <button
             type="button"
@@ -376,7 +406,7 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
             ) : (
               <>
                 <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                <span>Eliminar</span>
+                <span>{confirmLabel}</span>
               </>
             )}
           </button>

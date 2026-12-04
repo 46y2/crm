@@ -2,13 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Envelope as Mail,
   Whatsapp as MessageCircle,
-  Copy,
-  CheckLg as Check,
-  Database,
   Upload,
-  Key as KeyRound,
   Person as UserIcon,
-  BoxArrowUpRight as ExternalLink,
   Trash as Trash2,
   ArrowRepeat as Loader2,
   Gear,
@@ -16,9 +11,18 @@ import {
   GripVertical,
   XLg as X,
   CalendarPlus,
+  CheckCircle as CheckCircle2,
+  ExclamationCircle as AlertCircle,
+  BoxArrowUpRight as ExternalLink,
+  People,
+  ShieldCheck,
+  PersonPlus,
+  ListUl,
 } from 'react-bootstrap-icons';
 import {
   AppData,
+  AuthorizedUserEntry,
+  AuthorizedUserRole,
   AuthUser,
   CatalogColumn,
   Cliente,
@@ -32,7 +36,6 @@ import {
   ThemeMode,
 } from '../../types';
 import { ConfirmDeleteModal, ModalShell } from '../ui/CardPrimitives';
-import { FULL_APPS_SCRIPT_CODE } from '../../data/appsScriptCode';
 import {
   buildClienteSelectOptions,
   buildProyectoSelectOptions,
@@ -45,6 +48,12 @@ import {
   ROADMAP_LANE_OPTIONS,
   sanitizeHttpsUrl,
 } from '../../services/api';
+import {
+  addCloudAuthorizedUser,
+  deleteCloudAuthorizedUser,
+  fetchAuthorizedUsers,
+  updateCloudAuthorizedUserRole,
+} from '../../services/cloudApi';
 
 /* ============================================================================
    1. LOGIN MODAL WITH BOKEH PARTICLE CANVAS
@@ -52,26 +61,29 @@ import {
 interface LoginModalProps {
   open: boolean;
   onClose: () => void;
-  scriptUrl: string;
   theme: ThemeMode;
-  onOpenConfig: () => void;
-  onSubmitLogin: (email: string, password: string, remember: boolean) => Promise<void>;
+  onGoogleSignIn: () => Promise<void>;
+  externalError?: string;
+  onClearExternalError?: () => void;
 }
 
 export const LoginModal: React.FC<LoginModalProps> = ({
   open,
   onClose,
-  scriptUrl,
   theme,
-  onOpenConfig,
-  onSubmitLogin,
+  onGoogleSignIn,
+  externalError = '',
+  onClearExternalError,
 }) => {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    if (open) {
+      setError('');
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -291,18 +303,21 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       ? `${import.meta.env.BASE_URL}assets/aistudio/outside-logo-white_c11b21a9.png`
       : `${import.meta.env.BASE_URL}assets/aistudio/outside-logo-black_d7ddb54f.png`;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleGoogleClick = async () => {
+    if (loading) return;
     setError('');
+    onClearExternalError?.();
     setLoading(true);
     try {
-      await onSubmitLogin(email.trim(), password, remember);
+      await onGoogleSignIn();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo iniciar sesión.');
+      setError(err instanceof Error ? err.message : 'No se pudo iniciar sesión con Google.');
     } finally {
       setLoading(false);
     }
   };
+
+  const displayError = error || externalError;
 
   return (
     <div
@@ -320,99 +335,98 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       />
       <canvas ref={canvasRef} className="fixed inset-0 pointer-events-none blur-[0.8px]" />
       <div className="relative z-10 w-full max-w-[400px] rounded-2xl bg-[var(--bg-surface)]/92 backdrop-blur-xl border border-[var(--border-strong)] px-6 py-7 shadow-[0_24px_80px_-16px_rgba(79,70,229,0.28)] space-y-5">
-        <div className="flex justify-center pb-5 border-b border-[var(--border-subtle)]">
+        <div className="flex flex-col items-center gap-2 pb-5 border-b border-[var(--border-subtle)]">
           <img
             src={logoSrc}
             alt="Outside Co."
             className={`h-14 w-auto object-contain ${theme === 'dark' ? 'mix-blend-screen' : 'mix-blend-multiply'}`}
           />
+          <p className="text-[11px] text-[var(--ink-secondary)] text-center">
+            Control de Gestión &amp; Google Workspace
+          </p>
         </div>
 
-        {error && (
+        {displayError && (
           <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300">
-            {error}
+            {displayError}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-          <div>
-            <label className="block font-semibold text-[var(--ink-primary)] mb-1.5">
-              Correo electrónico *
-            </label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="nombre@outsidecompany.cl"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-indigo-500"
-            />
-          </div>
-          <div>
-            <label className="block font-semibold text-[var(--ink-primary)] mb-1.5">
-              Contraseña *
-            </label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-indigo-500"
-            />
-          </div>
+        <div className="space-y-4 text-xs">
+          <p className="text-[var(--ink-secondary)] text-center leading-relaxed">
+            Inicia sesión con tu cuenta de Google para activar la sincronización automática con{' '}
+            <strong className="text-[var(--ink-primary)]">Gmail</strong>,{' '}
+            <strong className="text-[var(--ink-primary)]">Google Drive</strong> y{' '}
+            <strong className="text-[var(--ink-primary)]">Google Calendar</strong>.
+          </p>
 
-          <label className="inline-flex items-center gap-2 cursor-pointer text-[var(--ink-secondary)]">
-            <input
-              type="checkbox"
-              checked={remember}
-              onChange={(e) => setRemember(e.target.checked)}
-              className="rounded border-[var(--border-strong)] accent-indigo-600"
-            />
-            <span>Mantener sesión iniciada en este navegador (7 días)</span>
-          </label>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold transition cursor-pointer flex items-center justify-center gap-2 shadow-sm"
-          >
-            {loading && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
-            <span>{loading ? 'Verificando...' : 'Ingresar al Portal'}</span>
-          </button>
-
-          <div className="pt-1 flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
+          <div className="flex justify-center">
             <button
               type="button"
-              onClick={() => {
-                onOpenConfig();
-              }}
-              className="hover:text-[var(--ink-primary)] transition cursor-pointer"
+              onClick={handleGoogleClick}
+              disabled={loading}
+              className="gsi-material-button w-full max-w-[300px]"
             >
-              Configurar URL Apps Script
+              <div className="gsi-material-button-state" />
+              <div className="gsi-material-button-content-wrapper">
+                <div className="gsi-material-button-icon">
+                  <svg
+                    version="1.1"
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 48 48"
+                    style={{ display: 'block' }}
+                  >
+                    <path
+                      fill="#EA4335"
+                      d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                    />
+                    <path
+                      fill="#4285F4"
+                      d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                    />
+                    <path fill="none" d="M0 0h48v48H0z" />
+                  </svg>
+                </div>
+                <span className="gsi-material-button-contents">
+                  {loading ? 'Conectando...' : 'Ingresar con Google'}
+                </span>
+                <span style={{ display: 'none' }}>Ingresar con Google</span>
+              </div>
             </button>
+          </div>
+
+          <div className="pt-2 flex items-center justify-center border-t border-[var(--border-subtle)] text-[11px] text-[var(--ink-secondary)]">
             <button
               type="button"
               onClick={onClose}
-              className="hover:text-[var(--ink-primary)] transition cursor-pointer"
+              className="hover:text-[var(--ink-primary)] transition cursor-pointer font-medium"
             >
-              Seguir en Demo
+              Seguir en Demo local
             </button>
           </div>
-        </form>
+        </div>
       </div>
     </div>
   );
 };
 
 /* ============================================================================
-   2. CONFIG MODAL (APPS SCRIPT URL + CODE COPY)
+   2. CONFIG MODAL (GOOGLE WORKSPACE CONNECTION + VARIABLES ACCESS)
 ============================================================================ */
 interface ConfigModalProps {
   open: boolean;
   onClose: () => void;
-  scriptUrl: string;
-  onSaveUrl: (url: string, shouldSync: boolean) => Promise<void>;
+  authUser: AuthUser | null;
+  hasWorkspaceToken: boolean;
+  onReconnectWorkspace: () => Promise<void>;
   onOpenLogin: () => void;
   onOpenVariables?: () => void;
 }
@@ -420,37 +434,37 @@ interface ConfigModalProps {
 export const ConfigModal: React.FC<ConfigModalProps> = ({
   open,
   onClose,
-  scriptUrl,
-  onSaveUrl,
+  authUser,
+  hasWorkspaceToken,
+  onReconnectWorkspace,
   onOpenLogin,
   onOpenVariables,
 }) => {
-  const [urlInput, setUrlInput] = useState(scriptUrl);
-  const [copied, setCopied] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
-    if (open) setUrlInput(scriptUrl);
-  }, [open, scriptUrl]);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(FULL_APPS_SCRIPT_CODE);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    } catch {
-      // ignore clipboard errors
+    if (open) {
+      setFeedback(null);
     }
-  };
+  }, [open]);
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
+  const handleReconnect = async () => {
+    setFeedback(null);
+    setReconnecting(true);
     try {
-      await onSaveUrl(urlInput.trim(), true);
-      onClose();
+      await onReconnectWorkspace();
+      setFeedback({
+        type: 'success',
+        text: 'Permisos de Gmail, Google Drive y Google Calendar activos en esta sesión.',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'No se pudo conectar Google Workspace.',
+      });
     } finally {
-      setSaving(false);
+      setReconnecting(false);
     }
   };
 
@@ -458,70 +472,82 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
     <ModalShell
       open={open}
       onClose={onClose}
-      title="Conexión Google Sheets & Apps Script"
-      subtitle="Base de datos en vivo · Outside Co."
-      maxWidthClass="max-w-2xl"
+      title="Conexión Google Workspace"
+      subtitle="Sincronización automática · Outside Co."
+      maxWidthClass="max-w-xl"
     >
-      <form onSubmit={handleSave} className="space-y-4 text-xs">
-        <div>
-          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">
-            URL Web App de Google Apps Script (/exec)
-          </label>
-          <input
-            type="url"
-            value={urlInput}
-            onChange={(e) => setUrlInput(e.target.value)}
-            placeholder="https://script.google.com/macros/s/.../exec"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-mono text-[11px] focus:outline-none focus:border-indigo-500"
-          />
-          <p className="text-[11px] text-[var(--ink-muted)] mt-1">
-            Déjala vacía si deseas trabajar exclusivamente en Modo Demo local sin sincronización.
-          </p>
-        </div>
-
-        <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-3.5 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Database className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
-              <span className="font-bold text-[var(--ink-primary)]">
-                Código Apps Script v2.4 Completo (Bandeja "A revisar", Sync Gmail, Webhook Web, Drive, Tesorería y Roadmap)
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] font-semibold cursor-pointer"
-            >
-              {copied ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Copiado</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5 text-indigo-500" />
-                  <span>Copiar .gs</span>
-                </>
-              )}
-            </button>
+      <div className="space-y-4 text-xs">
+        {feedback && (
+          <div
+            className={`p-3 rounded-xl border text-xs ${
+              feedback.type === 'success'
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-300'
+            }`}
+          >
+            {feedback.text}
           </div>
-          <p className="text-[11px] text-[var(--ink-secondary)] leading-relaxed">
-            Pega este código completo en <span className="font-mono">Extensiones &gt; Apps Script</span> de tu Google Sheet y publica una <span className="font-semibold text-[var(--ink-primary)]">Nueva implementación</span> (Aplicación Web) para activar todas las hojas y columnas automáticas (<span className="font-mono">Contactos</span>, <span className="font-mono">Tesorería</span>, <span className="font-mono">Estado Revisión</span>, <span className="font-mono">Origen Ingesta</span>).
+        )}
+
+        {/* Workspace OAuth Status */}
+        <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {authUser && hasWorkspaceToken ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
+              )}
+              <div>
+                <div className="font-bold text-[var(--ink-primary)]">
+                  Sincronización Directa Google Workspace
+                </div>
+                <div className="text-[11px] text-[var(--ink-secondary)]">
+                  {authUser
+                    ? hasWorkspaceToken
+                      ? `Conectado como ${authUser.email} · Gmail, Drive y Calendar activos`
+                      : `Sesión iniciada (${authUser.email}) · Autoriza Gmail, Drive y Calendar en esta sesión`
+                    : 'Trabajando en Modo Demo Local sin cuenta conectada'}
+                </div>
+              </div>
+            </div>
+
+            {authUser ? (
+              <button
+                type="button"
+                disabled={reconnecting}
+                onClick={handleReconnect}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-semibold cursor-pointer"
+              >
+                {reconnecting && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                <span>
+                  {reconnecting
+                    ? 'Conectando...'
+                    : hasWorkspaceToken
+                    ? 'Renovar permisos'
+                    : 'Conectar Google Workspace'}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenLogin();
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
+              >
+                Ingresar con Google
+              </button>
+            )}
+          </div>
+          <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed">
+            Al estar conectado, el CRM sincroniza automáticamente los correos de clientes hacia &quot;A revisar&quot;, explora y sube archivos a Google Drive, y sincroniza hitos con tu Google Calendar.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenLogin();
-              }}
-              className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-semibold hover:border-[var(--border-strong)] cursor-pointer"
-            >
-              Ir a Iniciar Sesión
-            </button>
+          <div>
             {onOpenVariables && (
               <button
                 type="button"
@@ -532,29 +558,19 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-semibold hover:border-[var(--border-strong)] text-[var(--ink-primary)] cursor-pointer"
               >
                 <Gear className="w-3.5 h-3.5 text-indigo-500 dark:text-[#BFB2EA]" />
-                <span>Variables & Catálogo</span>
+                <span>Variables &amp; Catálogo</span>
               </button>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
-            >
-              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
-              <span>{saving ? 'Conectando...' : 'Guardar y Sincronizar'}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-semibold cursor-pointer"
+          >
+            Cerrar
+          </button>
         </div>
-      </form>
+      </div>
     </ModalShell>
   );
 };
@@ -601,7 +617,6 @@ interface EditProfileModalProps {
   user: AuthUser;
   isLive: boolean;
   onSaveProfile: (nombre: string, fotoUrl: string) => Promise<void>;
-  onOpenChangePassword: () => void;
 }
 
 export const EditProfileModal: React.FC<EditProfileModalProps> = ({
@@ -610,7 +625,6 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   user,
   isLive,
   onSaveProfile,
-  onOpenChangePassword,
 }) => {
   const [nombre, setNombre] = useState(user.nombre);
   const [fotoUrl, setFotoUrl] = useState(user.fotoUrl || '');
@@ -736,21 +750,9 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
         </div>
 
         <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
-          {isLive ? (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenChangePassword();
-              }}
-              className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-semibold hover:underline cursor-pointer"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>Cambiar clave</span>
-            </button>
-          ) : (
-            <span className="text-[11px] text-[var(--ink-muted)]">Perfil local Demo</span>
-          )}
+          <span className="text-[11px] text-[var(--ink-muted)]">
+            {isLive ? 'Cuenta conectada con Google' : 'Perfil local Demo'}
+          </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -778,110 +780,6 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
           setFotoUrl('');
         }}
       />
-    </ModalShell>
-  );
-};
-
-/* ============================================================================
-   4. CHANGE PASSWORD MODAL
-============================================================================ */
-interface ChangePasswordModalProps {
-  open: boolean;
-  onClose: () => void;
-  onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
-}
-
-export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
-  open,
-  onClose,
-  onChangePassword,
-}) => {
-  const [currPass, setCurrPass] = useState('');
-  const [newPass, setNewPass] = useState('');
-  const [confirmPass, setConfirmPass] = useState('');
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newPass.length < 6) {
-      setError('La nueva clave debe tener al menos 6 caracteres.');
-      return;
-    }
-    if (newPass !== confirmPass) {
-      setError('Las contraseñas no coinciden.');
-      return;
-    }
-    setSaving(true);
-    try {
-      await onChangePassword(currPass, newPass);
-      setCurrPass('');
-      setNewPass('');
-      setConfirmPass('');
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo cambiar la clave');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <ModalShell open={open} onClose={onClose} title="Modificar Contraseña" subtitle="Seguridad de cuenta">
-      <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-        {error && (
-          <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-300">
-            {error}
-          </div>
-        )}
-        <div>
-          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Contraseña actual</label>
-          <input
-            type="password"
-            required
-            value={currPass}
-            onChange={(e) => setCurrPass(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-          />
-        </div>
-        <div>
-          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Nueva contraseña</label>
-          <input
-            type="password"
-            required
-            value={newPass}
-            onChange={(e) => setNewPass(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-          />
-        </div>
-        <div>
-          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Confirmar contraseña</label>
-          <input
-            type="password"
-            required
-            value={confirmPass}
-            onChange={(e) => setConfirmPass(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-          />
-        </div>
-        <div className="flex justify-end gap-2 pt-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer"
-          >
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
-          >
-            {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
-            <span>{saving ? 'Actualizando...' : 'Actualizar Clave'}</span>
-          </button>
-        </div>
-      </form>
     </ModalShell>
   );
 };
@@ -1031,7 +929,7 @@ export const SendEmailModal: React.FC<SendEmailModalProps> = ({
       open={open}
       onClose={onClose}
       title="Enviar Correo & Registrar en Bitácora"
-      subtitle="Integración Gmail / Bitácora Outside Co."
+      subtitle="Se enviará desde tu cuenta Gmail conectada · Bitácora Outside Co."
       maxWidthClass="max-w-xl"
     >
       <form onSubmit={handleSubmit} className="space-y-3 text-xs">
@@ -1459,8 +1357,10 @@ interface VariablesModalProps {
   sheetOptions?: SheetOptions;
   catalogColumns?: CatalogColumn[];
   isLiveConnected: boolean;
+  isAuthenticated?: boolean;
   onOpenConfig?: () => void;
   onSaveCatalog: (payload: { columns: CatalogColumn[]; sheetOptions: SheetOptions }) => Promise<void>;
+  onNotify?: (message: string, type?: 'success' | 'warning' | 'info' | 'error') => void;
 }
 
 interface CatalogDraftItem {
@@ -1494,9 +1394,12 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
   sheetOptions,
   catalogColumns,
   isLiveConnected,
+  isAuthenticated = false,
   onOpenConfig,
   onSaveCatalog,
+  onNotify,
 }) => {
+  const [activeTab, setActiveTab] = useState<'catalog' | 'users'>('catalog');
   const [columns, setColumns] = useState<CatalogDraftColumn[]>([]);
   const [activeUid, setActiveUid] = useState<string>('');
   const [newItemText, setNewItemText] = useState('');
@@ -1504,6 +1407,18 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
   const [newColHeader, setNewColHeader] = useState('');
   const [saving, setSaving] = useState(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
+
+  // Authorized users management state
+  const [authUsersList, setAuthUsersList] = useState<AuthorizedUserEntry[]>([]);
+  const [isUserAdmin, setIsUserAdmin] = useState(false);
+  const [currentAuthEmail, setCurrentAuthEmail] = useState('');
+  const [loadingAuthUsers, setLoadingAuthUsers] = useState(false);
+  const [authUsersError, setAuthUsersError] = useState('');
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserNombre, setNewUserNombre] = useState('');
+  const [newUserRol, setNewUserRol] = useState<AuthorizedUserRole>('Consultor');
+  const [savingAuthUser, setSavingAuthUser] = useState(false);
+  const [confirmRemoveEmail, setConfirmRemoveEmail] = useState<string | null>(null);
 
   const itemSeqRef = useRef(1);
   const colSeqRef = useRef(1);
@@ -1554,7 +1469,46 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
     setAddingColOpen(false);
     setNewColHeader('');
     setDraggingId(null);
+    setActiveTab('catalog');
+    setAuthUsersError('');
+    setNewUserEmail('');
+    setNewUserNombre('');
+    setNewUserRol('Consultor');
+    setConfirmRemoveEmail(null);
   }, [open, catalogColumns, sheetOptions]);
+
+  useEffect(() => {
+    if (!open || !isAuthenticated) {
+      if (!isAuthenticated) {
+        setAuthUsersList([]);
+        setIsUserAdmin(false);
+        setCurrentAuthEmail('');
+      }
+      return;
+    }
+    let cancelled = false;
+    setLoadingAuthUsers(true);
+    setAuthUsersError('');
+    fetchAuthorizedUsers()
+      .then((res) => {
+        if (cancelled) return;
+        setAuthUsersList(res.users);
+        setIsUserAdmin(res.isAdmin);
+        setCurrentAuthEmail(res.currentEmail);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setAuthUsersError(
+          err instanceof Error ? err.message : 'No se pudo cargar la lista de usuarios autorizados.'
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAuthUsers(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, isAuthenticated]);
 
   const activeColumn = columns.find((c) => c.uid === activeUid) || columns[0] || null;
   const currentList = activeColumn?.items || [];
@@ -1768,7 +1722,60 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
     }
   };
 
-  const needsScriptUpdateForCols = isLiveConnected && (!catalogColumns || catalogColumns.length === 0);
+  const handleAddAuthorizedUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const email = newUserEmail.trim().toLowerCase();
+    if (!email) return;
+    setAuthUsersError('');
+    setSavingAuthUser(true);
+    try {
+      const res = await addCloudAuthorizedUser({
+        email,
+        nombre: newUserNombre.trim() || undefined,
+        rol: newUserRol,
+      });
+      setAuthUsersList(res.users);
+      setNewUserEmail('');
+      setNewUserNombre('');
+      setNewUserRol('Consultor');
+      onNotify?.(res.message, 'success');
+    } catch (err) {
+      setAuthUsersError(err instanceof Error ? err.message : 'No se pudo autorizar el correo.');
+    } finally {
+      setSavingAuthUser(false);
+    }
+  };
+
+  const handleChangeUserRole = async (email: string, nextRol: AuthorizedUserRole) => {
+    setAuthUsersError('');
+    setSavingAuthUser(true);
+    try {
+      const res = await updateCloudAuthorizedUserRole(email, nextRol);
+      setAuthUsersList(res.users);
+      onNotify?.(res.message, 'success');
+    } catch (err) {
+      setAuthUsersError(err instanceof Error ? err.message : 'No se pudo actualizar el rol.');
+    } finally {
+      setSavingAuthUser(false);
+    }
+  };
+
+  const handleRemoveAuthorizedUser = async (email: string) => {
+    setAuthUsersError('');
+    setSavingAuthUser(true);
+    try {
+      const res = await deleteCloudAuthorizedUser(email);
+      setAuthUsersList(res.users);
+      setConfirmRemoveEmail(null);
+      onNotify?.(res.message, 'success');
+    } catch (err) {
+      setAuthUsersError(err instanceof Error ? err.message : 'No se pudo revocar el acceso.');
+    } finally {
+      setSavingAuthUser(false);
+    }
+  };
+
+  const adminCount = authUsersList.filter((u) => u.rol === 'Admin').length;
 
   return (
     <ModalShell
@@ -1777,31 +1784,67 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
       title="Configuración de Variables & Catálogo"
       subtitle={
         isLiveConnected
-          ? `Sincronizado con Parámetros & Catálogo (${columns.length} columnas detectadas)`
-          : 'Modo Demo local · Define todas las listas desplegables (A–L)'
+          ? `Catálogo activo (${columns.length} columnas) · ${authUsersList.length} usuario(s) autorizado(s)`
+          : 'Modo Demo local · Define listas desplegables y permisos de acceso'
       }
       maxWidthClass="max-w-4xl"
     >
-      <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-        {needsScriptUpdateForCols && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px]">
-            <span>
-              Tu Apps Script actual no reporta aún todas las columnas A–L de <span className="font-mono">Parámetros &amp; Catálogo</span>. Actualiza el código <span className="font-mono">.gs</span> (v2.2) en Configuración y publica una Nueva implementación.
-            </span>
-            {onOpenConfig && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenConfig();
-                }}
-                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 font-bold cursor-pointer shrink-0"
-              >
-                Abrir Configuración
-              </button>
-            )}
+      <div className="space-y-4 text-xs">
+        {/* Section Tabs */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+            <button
+              type="button"
+              onClick={() => setActiveTab('catalog')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                activeTab === 'catalog'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <ListUl className="w-3.5 h-3.5" />
+              <span>Variables &amp; Catálogo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('users')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                activeTab === 'users'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <People className="w-3.5 h-3.5" />
+              <span>Usuarios autorizados</span>
+              {isAuthenticated && authUsersList.length > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums ${
+                    activeTab === 'users'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-[var(--bg-elevated)] text-[var(--ink-muted)]'
+                  }`}
+                >
+                  {authUsersList.length}
+                </span>
+              )}
+            </button>
           </div>
-        )}
+          {onOpenConfig && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenConfig();
+              }}
+              className="text-[11px] font-semibold text-indigo-600 dark:text-[#BFB2EA] hover:underline cursor-pointer"
+            >
+              Conexión Google Workspace →
+            </button>
+          )}
+        </div>
+
+        {activeTab === 'catalog' ? (
+          <form onSubmit={handleSubmit} className="space-y-4">
 
         <div className="grid grid-cols-1 md:grid-cols-[245px_1fr] gap-4 items-start">
           {/* Column selector (A - L+) */}
@@ -2038,6 +2081,213 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
           </div>
         </div>
       </form>
+        ) : (
+          <div className="space-y-4">
+            <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-3.5 flex items-start gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+              <div className="space-y-1 text-[11px] text-[var(--ink-secondary)] leading-relaxed">
+                <p className="font-semibold text-[var(--ink-primary)]">
+                  Control de acceso por correo de Google
+                </p>
+                <p>
+                  Solo las cuentas de Google incluidas en esta lista pueden ingresar y consultar datos del CRM.
+                  Si la pantalla OAuth de Google Cloud sigue en modo Prueba, recuerda agregar también los correos externos en{' '}
+                  <span className="font-semibold text-[var(--ink-primary)]">Test users</span> (o cambiar la app a Interna / Producción).
+                </p>
+              </div>
+            </div>
+
+            {authUsersError && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300">
+                {authUsersError}
+              </div>
+            )}
+
+            {!isAuthenticated ? (
+              <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-6 text-center space-y-2">
+                <p className="font-semibold text-[var(--ink-primary)]">
+                  Sesión de Google requerida
+                </p>
+                <p className="text-[11px] text-[var(--ink-muted)]">
+                  Inicia sesión con tu cuenta administradora de Google para ver y gestionar los usuarios autorizados.
+                </p>
+              </div>
+            ) : loadingAuthUsers ? (
+              <div className="py-8 flex items-center justify-center gap-2 text-[var(--ink-muted)]">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Cargando usuarios autorizados...</span>
+              </div>
+            ) : (
+              <>
+                {isUserAdmin ? (
+                  <form
+                    onSubmit={handleAddAuthorizedUser}
+                    className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-center gap-1.5 font-bold text-[var(--ink-primary)]">
+                      <PersonPlus className="w-3.5 h-3.5 text-indigo-500 dark:text-[#BFB2EA]" />
+                      <span>Autorizar nuevo usuario</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-[1.4fr_1fr_130px_auto] gap-2 items-center">
+                      <input
+                        type="email"
+                        required
+                        value={newUserEmail}
+                        onChange={(e) => setNewUserEmail(e.target.value)}
+                        placeholder="correo@outsidecompany.cl"
+                        className="w-full px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-indigo-500"
+                      />
+                      <input
+                        type="text"
+                        value={newUserNombre}
+                        onChange={(e) => setNewUserNombre(e.target.value)}
+                        placeholder="Nombre (opcional)"
+                        className="w-full px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-indigo-500"
+                      />
+                      <select
+                        value={newUserRol}
+                        onChange={(e) => setNewUserRol(e.target.value as AuthorizedUserRole)}
+                        className="w-full px-2.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-indigo-500"
+                      >
+                        <option value="Consultor">Consultor</option>
+                        <option value="Admin">Admin</option>
+                      </select>
+                      <button
+                        type="submit"
+                        disabled={savingAuthUser}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer whitespace-nowrap"
+                      >
+                        {savingAuthUser ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        ) : (
+                          <PersonPlus className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>Autorizar</span>
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="p-3 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[11px] text-[var(--ink-muted)]">
+                    Solo los usuarios con rol <strong className="text-[var(--ink-primary)]">Admin</strong> pueden agregar, modificar o revocar accesos.
+                  </div>
+                )}
+
+                <div className="rounded-xl border border-[var(--border-subtle)] overflow-hidden">
+                  <div className="max-h-72 overflow-y-auto custom-scrollbar divide-y divide-[var(--border-subtle)]">
+                    {authUsersList.length === 0 ? (
+                      <div className="p-6 text-center text-[var(--ink-muted)]">
+                        No hay usuarios autorizados configurados.
+                      </div>
+                    ) : (
+                      authUsersList.map((entry) => {
+                        const isSelf = entry.email === currentAuthEmail;
+                        const isLastAdmin = entry.rol === 'Admin' && adminCount <= 1;
+                        const confirmingDelete = confirmRemoveEmail === entry.email;
+
+                        return (
+                          <div
+                            key={entry.email}
+                            className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-[var(--bg-surface)] hover:bg-[var(--bg-well)]/60 transition-colors"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-[var(--ink-primary)] truncate">
+                                  {entry.email}
+                                </span>
+                                {isSelf && (
+                                  <span className="px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-600 dark:text-[#BFB2EA] text-[10px] font-bold">
+                                    Tú
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                                {entry.nombre ? `${entry.nombre} · ` : ''}
+                                Autorizado el {entry.addedAt}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              {isUserAdmin ? (
+                                <select
+                                  value={entry.rol}
+                                  disabled={savingAuthUser || isLastAdmin}
+                                  title={
+                                    isLastAdmin
+                                      ? 'Debe permanecer al menos un Admin activo'
+                                      : 'Cambiar rol de acceso'
+                                  }
+                                  onChange={(e) =>
+                                    void handleChangeUserRole(
+                                      entry.email,
+                                      e.target.value as AuthorizedUserRole
+                                    )
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-semibold text-[11px] disabled:opacity-60"
+                                >
+                                  <option value="Admin">Admin</option>
+                                  <option value="Consultor">Consultor</option>
+                                </select>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--ink-secondary)]">
+                                  {entry.rol}
+                                </span>
+                              )}
+
+                              {isUserAdmin && !isSelf && !isLastAdmin && (
+                                confirmingDelete ? (
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={savingAuthUser}
+                                      onClick={() => void handleRemoveAuthorizedUser(entry.email)}
+                                      className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold cursor-pointer"
+                                    >
+                                      Revocar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={savingAuthUser}
+                                      onClick={() => setConfirmRemoveEmail(null)}
+                                      className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] text-[var(--ink-secondary)] text-[10px] font-semibold cursor-pointer"
+                                    >
+                                      Cancelar
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={savingAuthUser}
+                                    onClick={() => setConfirmRemoveEmail(entry.email)}
+                                    title={`Revocar acceso a ${entry.email}`}
+                                    aria-label={`Revocar acceso a ${entry.email}`}
+                                    className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+
+            <div className="flex justify-end pt-2 border-t border-[var(--border-subtle)]">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-semibold cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </ModalShell>
   );
 };

@@ -51,15 +51,14 @@ interface LayoutShellProps {
   extraClientes: string[];
   authUser: AuthUser | null;
   demoProfile: AuthUser;
-  scriptUrl: string;
   isLiveConnected: boolean;
+  hasWorkspaceToken: boolean;
   isSyncing: boolean;
   onSync: () => void;
   onOpenConfig: () => void;
   onOpenVariables: () => void;
   onOpenLogin: () => void;
   onOpenEditProfile: () => void;
-  onOpenChangePassword: () => void;
   onLogout: () => void;
   children: React.ReactNode;
 }
@@ -138,15 +137,14 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   extraClientes,
   authUser,
   demoProfile,
-  scriptUrl,
   isLiveConnected,
+  hasWorkspaceToken,
   isSyncing,
   onSync,
   onOpenConfig,
   onOpenVariables,
   onOpenLogin,
   onOpenEditProfile,
-  onOpenChangePassword,
   onLogout,
   children,
 }) => {
@@ -363,13 +361,9 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             type="button"
             onClick={onToggleTheme}
             title={theme === 'dark' ? 'Cambiar a Papel Claro' : 'Cambiar a Modo Oscuro'}
-            className="w-full flex items-center px-[21px] py-2 rounded-xl bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] transition-colors cursor-pointer overflow-hidden"
+            className="w-full flex items-center px-[21px] py-2 rounded-xl bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer overflow-hidden"
           >
-            <CircleHalf
-              className={`w-4 h-4 shrink-0 transition-colors ${
-                theme === 'dark' ? 'text-amber-400' : 'text-indigo-600'
-              }`}
-            />
+            <CircleHalf className="w-4 h-4 shrink-0 text-[var(--ink-primary)] dark:text-[#fcf8f8] drop-shadow-[0_0_6px_rgba(99,102,241,0.55)] dark:drop-shadow-[0_0_7px_rgba(191,178,234,0.65)]" />
             <span
               className={`whitespace-nowrap overflow-hidden transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 collapsed ? 'max-w-0 opacity-0 ml-0' : 'max-w-[175px] opacity-100 ml-2.5'
@@ -389,7 +383,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             title="Configuración de Variables & Catálogo"
             className="w-full flex items-center px-[21px] py-2 rounded-xl bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer overflow-hidden"
           >
-            <Gear className="w-4 h-4 shrink-0 text-indigo-500 dark:text-[#BFB2EA]" />
+            <Gear className="w-4 h-4 shrink-0 text-[var(--ink-primary)] dark:text-[#fcf8f8] drop-shadow-[0_0_6px_rgba(99,102,241,0.55)] dark:drop-shadow-[0_0_7px_rgba(191,178,234,0.65)]" />
             <span
               className={`whitespace-nowrap overflow-hidden transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 collapsed ? 'max-w-0 opacity-0 ml-0' : 'max-w-[175px] opacity-100 ml-2.5'
@@ -399,23 +393,33 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             </span>
           </button>
 
-          {/* Sheets Connection Status */}
+          {/* Google Workspace Connection Status */}
           <button
             type="button"
             onClick={onOpenConfig}
-            title={isLiveConnected ? 'Conectado a Google Sheets' : 'Configurar conexión Google Sheets'}
+            title={
+              isLiveConnected
+                ? hasWorkspaceToken
+                  ? 'Google Workspace conectado (Gmail, Drive y Calendar)'
+                  : 'Sesión activa · Conectar permisos de Google Workspace'
+                : 'Configurar Google Workspace'
+            }
             className="w-full flex items-center px-[21px] py-2 rounded-xl bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer overflow-hidden"
           >
-            <Database className="w-4 h-4 shrink-0 text-[var(--ink-primary)] dark:text-[#fcf8f8]" />
+            <Database className="w-4 h-4 shrink-0 text-[var(--ink-primary)] dark:text-[#fcf8f8] drop-shadow-[0_0_6px_rgba(99,102,241,0.55)] dark:drop-shadow-[0_0_7px_rgba(191,178,234,0.65)]" />
             <span
               className={`flex-1 flex items-center justify-between gap-2 min-w-0 overflow-hidden transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 collapsed ? 'max-w-0 opacity-0 ml-0' : 'max-w-[175px] opacity-100 ml-2.5'
               }`}
             >
               <span className="truncate whitespace-nowrap">
-                {isLiveConnected ? 'Sheets Conectado' : scriptUrl ? 'Sheets (Sin sesión)' : 'Modo Demo Local'}
+                {isLiveConnected
+                  ? hasWorkspaceToken
+                    ? 'Workspace Conectado'
+                    : 'Reconectar Workspace'
+                  : 'Modo Demo Local'}
               </span>
-              {isLiveConnected ? (
+              {isLiveConnected && hasWorkspaceToken ? (
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
               ) : (
                 <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
@@ -488,19 +492,6 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                   <Camera className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400" />
                   <span>Foto de perfil (PC o Drive)</span>
                 </button>
-                {authUser && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      onOpenChangePassword();
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-[var(--bg-elevated)] text-[var(--ink-primary)] cursor-pointer"
-                  >
-                    <KeyRound className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
-                    <span>Modificar clave</span>
-                  </button>
-                )}
                 {!authUser && (
                   <button
                     type="button"
@@ -511,7 +502,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                     className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-indigo-500/10 text-indigo-600 dark:text-[#BFB2EA] font-semibold cursor-pointer"
                   >
                     <KeyRound className="w-3.5 h-3.5" />
-                    <span>Iniciar sesión con usuario y clave</span>
+                    <span>Ingresar con Google</span>
                   </button>
                 )}
                 <div className="border-t border-[var(--border-subtle)] my-1" />
@@ -605,7 +596,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                   type="button"
                   onClick={onSync}
                   disabled={isSyncing}
-                  title="Sincronizar con Google Sheets"
+                  title="Sincronizar CRM y Google Workspace"
                   className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] sm:text-xs font-semibold text-[var(--ink-primary)] transition cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw

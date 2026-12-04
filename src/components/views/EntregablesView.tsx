@@ -46,7 +46,6 @@ import {
   DRIVE_ROOT_FOLDER_URL,
   DRIVE_TOP_SECTIONS,
   extractProjectKey,
-  fetchDriveListing,
   FileTypeKind,
   formatDateDisplay,
   inferFileTypeInfo,
@@ -57,6 +56,10 @@ import {
   sanitizeHttpsUrl,
   toDrivePreviewUrl,
 } from '../../services/api';
+import {
+  listWorkspaceDrive,
+  WorkspaceAuthRequiredError,
+} from '../../services/cloudApi';
 import {
   ConfirmDeleteModal,
   getStatusAccentTone,
@@ -69,11 +72,13 @@ import {
 interface EntregablesViewProps {
   data: AppData;
   filters: GlobalFilters;
-  scriptUrl: string;
-  authToken: string;
+  isAuthenticated: boolean;
+  hasWorkspaceToken: boolean;
   isSyncing?: boolean;
   externalViewerDoc?: Entregable | null;
   onClearExternalViewer?: () => void;
+  onReconnectWorkspace: () => Promise<void>;
+  onWorkspaceAuthExpired?: () => void;
   onCreateEntregable: (payload: {
     cliente: string;
     proyecto: string;
@@ -89,7 +94,7 @@ interface EntregablesViewProps {
     localPreviewUrl?: string;
   }) => Promise<Entregable>;
   onUpdateEntregable: (id: string, updates: Partial<Entregable>) => Promise<void>;
-  onDeleteEntregable: (id: string) => Promise<void>;
+  onDeleteEntregable: (id: string, trashDrive?: boolean) => Promise<void>;
   onSyncDriveEntregables: (clienteFilter?: string) => Promise<void>;
   onCreateHito: (payload: Omit<Hito, 'id'>) => Promise<void>;
   onSendToRoadmap: (preset: RoadmapPreset) => void;
@@ -377,11 +382,13 @@ const DEMO_SECTION_CONTENT: Record<
 export const EntregablesView: React.FC<EntregablesViewProps> = ({
   data,
   filters,
-  scriptUrl,
-  authToken,
+  isAuthenticated,
+  hasWorkspaceToken,
   isSyncing = false,
   externalViewerDoc,
   onClearExternalViewer,
+  onReconnectWorkspace,
+  onWorkspaceAuthExpired,
   onCreateEntregable,
   onUpdateEntregable,
   onDeleteEntregable,
@@ -411,6 +418,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
   const [createOpen, setCreateOpen] = useState(false);
   const [editDoc, setEditDoc] = useState<Entregable | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Entregable | null>(null);
+  const [trashDriveOnDelete, setTrashDriveOnDelete] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
   const [formError, setFormError] = useState('');
@@ -455,8 +463,12 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     notas: '',
   });
 
-  const isLiveConnected = Boolean(scriptUrl && authToken);
+  const isLiveConnected = Boolean(isAuthenticated && hasWorkspaceToken);
   const isClientesSection = activeSection ? normalizeFolderKey(activeSection) === 'clientes' : false;
+
+  useEffect(() => {
+    setTrashDriveOnDelete(false);
+  }, [deleteTarget?.id]);
 
   useEffect(() => {
     if (externalViewerDoc) {
@@ -479,12 +491,11 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     }
   }, [filters.cliente, isClientesSection, activeClienteFolder]);
 
-  // Fetch Drive folder contents for current directory level, ALWAYS using explicit folderId when Live connected
-  // so legacy or current Apps Script never falls back to DriveApp.getRootFolder() ("My Drive").
+  // Fetch Drive folder contents for current directory level via direct Google Drive OAuth
   const loadActiveDirectory = useCallback(async () => {
     setDriveWarnings([]);
 
-    if (!isLiveConnected) {
+    if (!isAuthenticated) {
       setLiveFolderUrl(DRIVE_ROOT_FOLDER_URL);
       if (!activeSection) {
         setLiveSubfolders([]);
@@ -513,12 +524,22 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       return;
     }
 
+    if (!hasWorkspaceToken) {
+      setLiveFolderUrl(DRIVE_ROOT_FOLDER_URL);
+      setLiveSubfolders([]);
+      setLiveFiles([]);
+      setDriveWarnings([
+        'Conecta permisos de Google Drive en esta sesión para explorar carpetas reales y sincronizar archivos.',
+      ]);
+      return;
+    }
+
     setDriveSectionLoading(true);
     try {
       // 1) Ensure we have resolved the exact subfolder IDs inside DRIVE_ROOT_FOLDER_ID (1IuifGGgeLQR44UhD0bNin6gvJj4caBku)
       let knownRootFolders = rootFolders;
       if (!activeSection || (knownRootFolders.length === 0 && !activeSectionFolderId)) {
-        const rootRes = await fetchDriveListing(scriptUrl, authToken, {
+        const rootRes = await listWorkspaceDrive({
           folderId: DRIVE_ROOT_FOLDER_ID,
           ignoreProjectFolder: true,
         });
@@ -537,7 +558,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       // 2) Deepest trail subfolder (explicit ID)
       const deepestTrail = driveTrail[driveTrail.length - 1];
       if (deepestTrail) {
-        const res = await fetchDriveListing(scriptUrl, authToken, {
+        const res = await listWorkspaceDrive({
           folderId: deepestTrail.id,
           ignoreProjectFolder: true,
         });
@@ -568,7 +589,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         let targetCliId = activeClienteFolderId || '';
         let targetCliUrl = '';
         if (!targetCliId) {
-          const cliListRes = await fetchDriveListing(scriptUrl, authToken, {
+          const cliListRes = await listWorkspaceDrive({
             folderId: targetSectionId,
             ignoreProjectFolder: true,
           });
@@ -589,7 +610,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
           ]);
           return;
         }
-        const cliRes = await fetchDriveListing(scriptUrl, authToken, {
+        const cliRes = await listWorkspaceDrive({
           folderId: targetCliId,
           ignoreProjectFolder: true,
         });
@@ -601,7 +622,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       }
 
       // 5) Listing directly inside activeSection (Clientes root, Legal root, or Biblioteca de Conocimiento root)
-      const secRes = await fetchDriveListing(scriptUrl, authToken, {
+      const secRes = await listWorkspaceDrive({
         folderId: targetSectionId,
         ignoreProjectFolder: true,
       });
@@ -612,24 +633,31 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     } catch (err) {
       setLiveSubfolders([]);
       setLiveFiles([]);
-      setDriveWarnings([
-        err instanceof Error
-          ? err.message
-          : 'No se pudo acceder a la carpeta en Google Drive según tus permisos.',
-      ]);
+      if (err instanceof WorkspaceAuthRequiredError) {
+        onWorkspaceAuthExpired?.();
+        setDriveWarnings([
+          'Tu permiso de Google Drive expiró. Haz clic en "Conectar Google Drive" para continuar.',
+        ]);
+      } else {
+        setDriveWarnings([
+          err instanceof Error
+            ? err.message
+            : 'No se pudo acceder a la carpeta en Google Drive según tus permisos.',
+        ]);
+      }
     } finally {
       setDriveSectionLoading(false);
     }
   }, [
-    isLiveConnected,
+    isAuthenticated,
+    hasWorkspaceToken,
     activeSection,
     activeSectionFolderId,
     activeClienteFolder,
     activeClienteFolderId,
     driveTrail,
     rootFolders,
-    scriptUrl,
-    authToken,
+    onWorkspaceAuthExpired,
   ]);
 
   useEffect(() => {
@@ -1065,8 +1093,8 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     setDriveLoading(true);
     setFormError('');
     try {
-      if (scriptUrl && authToken) {
-        const res = await fetchDriveListing(scriptUrl, authToken, {
+      if (isAuthenticated && hasWorkspaceToken) {
+        const res = await listWorkspaceDrive({
           folderId: query ? '' : folderId || DRIVE_ROOT_FOLDER_ID,
           query,
           ignoreProjectFolder: true,
@@ -1074,6 +1102,11 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         setDriveFolderName(res.folderName || 'Repositorio Outside Co.');
         setDriveFolders(res.folders);
         setDriveFiles(res.files);
+      } else if (isAuthenticated && !hasWorkspaceToken) {
+        setDriveFolderName('Google Drive (Permisos pendientes)');
+        setDriveFolders([]);
+        setDriveFiles([]);
+        setFormError('Conecta Google Drive para explorar tus carpetas reales.');
       } else {
         setDriveFolderName('Repositorio Outside Co. (Demo)');
         setDriveFolders([
@@ -1101,7 +1134,12 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         ]);
       }
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Error listando Google Drive');
+      if (err instanceof WorkspaceAuthRequiredError) {
+        onWorkspaceAuthExpired?.();
+        setFormError('Tu permiso de Google Drive expiró. Vuelve a conectar Google Workspace.');
+      } else {
+        setFormError(err instanceof Error ? err.message : 'Error listando Google Drive');
+      }
     } finally {
       setDriveLoading(false);
     }
@@ -1416,13 +1454,24 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
 
       {/* Drive permission / folder warnings */}
       {driveWarnings.length > 0 && (
-        <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-200">
-          <ShieldLock className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-          <div className="space-y-0.5">
-            {driveWarnings.map((w, i) => (
-              <p key={i}>{w}</p>
-            ))}
+        <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2.5 text-xs text-amber-800 dark:text-amber-200">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <ShieldLock className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+            <div className="space-y-0.5">
+              {driveWarnings.map((w, i) => (
+                <p key={i}>{w}</p>
+              ))}
+            </div>
           </div>
+          {isAuthenticated && !hasWorkspaceToken && (
+            <button
+              type="button"
+              onClick={() => void onReconnectWorkspace()}
+              className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 font-bold text-amber-900 dark:text-amber-100 cursor-pointer shrink-0"
+            >
+              Conectar Google Drive
+            </button>
+          )}
         </div>
       )}
 
@@ -2417,11 +2466,23 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
 
       <ConfirmDeleteModal
         open={Boolean(deleteTarget)}
-        onClose={() => setDeleteTarget(null)}
+        onClose={() => {
+          setDeleteTarget(null);
+          setTrashDriveOnDelete(false);
+        }}
         itemLabel={deleteTarget ? `${deleteTarget.id} · ${deleteTarget.titulo}` : ''}
+        extraCheckbox={
+          deleteTarget?.driveFileId
+            ? {
+                label: 'También mover archivo a la papelera de Google Drive',
+                checked: trashDriveOnDelete,
+                onChange: setTrashDriveOnDelete,
+              }
+            : undefined
+        }
         onConfirm={async () => {
           if (!deleteTarget) return;
-          await onDeleteEntregable(deleteTarget.id);
+          await onDeleteEntregable(deleteTarget.id, Boolean(deleteTarget.driveFileId && trashDriveOnDelete));
           if (viewerDoc?.id === deleteTarget.id) setViewerDoc(null);
           if (editDoc?.id === deleteTarget.id) setEditDoc(null);
         }}

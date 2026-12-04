@@ -46,12 +46,14 @@ import {
 interface CalendarioViewProps {
   data: AppData;
   filters: GlobalFilters;
+  isSyncing?: boolean;
   externalCreateTrigger?: number;
   externalEditHito?: Hito | null;
   onClearExternalEdit?: () => void;
   onCreateHito: (payload: Omit<Hito, 'id'>) => Promise<void>;
   onUpdateHito: (id: string, updates: Partial<Hito>) => Promise<void>;
   onDeleteHito: (id: string) => Promise<void>;
+  onSyncCalendar?: () => Promise<void>;
   onViewEntregable?: (doc: Entregable) => void;
 }
 
@@ -87,12 +89,14 @@ const STATUS_DOT: Record<string, { color: string; label: string }> = {
 export const CalendarioView: React.FC<CalendarioViewProps> = ({
   data,
   filters,
+  isSyncing = false,
   externalCreateTrigger,
   externalEditHito,
   onClearExternalEdit,
   onCreateHito,
   onUpdateHito,
   onDeleteHito,
+  onSyncCalendar,
   onViewEntregable,
 }) => {
   const [subView, setSubView] = useState<'roadmap' | 'cronograma' | 'tabla'>('roadmap');
@@ -522,6 +526,19 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
               <span>Roadmap / Journey</span>
             </button>
           </div>
+
+          {onSyncCalendar && (
+            <button
+              type="button"
+              disabled={isSyncing}
+              onClick={() => void onSyncCalendar()}
+              title="Sincronizar hitos bidireccionalmente con Google Calendar"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] text-xs font-semibold transition cursor-pointer disabled:opacity-60"
+            >
+              <Loader2 className={`w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA] ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar Calendar'}</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -1127,8 +1144,13 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
               </div>
               <div>
                 <span className="text-[var(--ink-muted)] block">Estado</span>
-                <div className="mt-0.5">
+                <div className="mt-0.5 flex flex-wrap items-center gap-2">
                   <StatusDotBadge label={detailHito.estado} />
+                  <span className="text-[10px] font-medium text-[var(--ink-muted)]">
+                    {detailHito.googleEventId || detailHito.syncCalendar === 'Sincronizado'
+                      ? 'Sincronizado con Google Calendar'
+                      : 'Solo CRM'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -1468,6 +1490,11 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         itemLabel={deleteTarget ? `${deleteTarget.id} · ${deleteTarget.titulo}` : ''}
+        warningText={
+          deleteTarget?.googleEventId
+            ? 'Este hito está vinculado a Google Calendar; al eliminarlo también se borrará el evento en tu calendario.'
+            : undefined
+        }
         onConfirm={async () => {
           if (!deleteTarget) return;
           await onDeleteHito(deleteTarget.id);

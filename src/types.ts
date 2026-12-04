@@ -126,6 +126,7 @@ export interface Hito {
   ubicacion: string;
   mapsUrl: string;
   syncCalendar: string;
+  googleEventId?: string;
   lane?: RoadmapLaneId;
   channel?: RoadmapChannelId;
   cluster?: boolean;
@@ -211,6 +212,16 @@ export interface AuthUser {
   rol: string;
   fotoUrl?: string;
   exp?: number;
+}
+
+export type AuthorizedUserRole = 'Admin' | 'Consultor';
+
+export interface AuthorizedUserEntry {
+  email: string;
+  nombre?: string;
+  rol: AuthorizedUserRole;
+  addedBy?: string;
+  addedAt: string;
 }
 
 export interface GlobalFilters {

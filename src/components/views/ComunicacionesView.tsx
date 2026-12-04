@@ -46,16 +46,21 @@ import {
   ROADMAP_LANE_OPTIONS,
   sanitizeHttpsUrl,
 } from '../../services/api';
+import {
+  fetchCloudWebhookKey,
+  rotateCloudWebhookKey,
+} from '../../services/cloudApi';
 import { AccentTone, ConfirmDeleteModal, IconActionBtn, ModalShell, SemanticCard } from '../ui/CardPrimitives';
 
 interface ComunicacionesViewProps {
   data: AppData;
   filters: GlobalFilters;
-  scriptUrl: string;
   isLiveConnected: boolean;
+  hasWorkspaceToken: boolean;
   isSyncing: boolean;
   externalEditCom?: Comunicacion | null;
   onClearExternalEdit?: () => void;
+  onReconnectWorkspace: () => Promise<void>;
   onCreateComunicacion: (payload: Omit<Comunicacion, 'id'>) => Promise<void>;
   onUpdateComunicacion: (id: string, updates: Partial<Comunicacion>) => Promise<void>;
   onApproveComunicacion: (
@@ -188,11 +193,12 @@ function suggestCompanyFromSender(raw: string): string {
 export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
   data,
   filters,
-  scriptUrl,
   isLiveConnected,
+  hasWorkspaceToken,
   isSyncing,
   externalEditCom,
   onClearExternalEdit,
+  onReconnectWorkspace,
   onCreateComunicacion,
   onUpdateComunicacion,
   onApproveComunicacion,
@@ -209,7 +215,10 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
   const [triageDrafts, setTriageDrafts] = useState<Record<string, TriageDraft>>({});
   const [triageBusyId, setTriageBusyId] = useState<string | null>(null);
   const [flowModalOpen, setFlowModalOpen] = useState(false);
-  const [copiedKey, setCopiedKey] = useState<'payload' | 'snippet' | null>(null);
+  const [copiedKey, setCopiedKey] = useState<'payload' | 'snippet' | 'key' | null>(null);
+  const [webhookKey, setWebhookKey] = useState('');
+  const [loadingWebhook, setLoadingWebhook] = useState(false);
+  const [rotatingWebhook, setRotatingWebhook] = useState(false);
   const [simulatingSource, setSimulatingSource] = useState<'gmail' | 'web' | null>(null);
 
   const [canalFilter, setCanalFilter] = useState('');
@@ -597,20 +606,51 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
     }
   };
 
-  const webhookTargetUrl = scriptUrl || 'https://script.google.com/macros/s/TU_WEBAPP_ID/exec';
+  useEffect(() => {
+    if (!flowModalOpen || !isLiveConnected) return;
+    let active = true;
+    setLoadingWebhook(true);
+    void fetchCloudWebhookKey()
+      .then((res) => {
+        if (active) setWebhookKey(res.webhookKey || '');
+      })
+      .catch(() => {
+        // ignore fetch errors if user signed out mid-open
+      })
+      .finally(() => {
+        if (active) setLoadingWebhook(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [flowModalOpen, isLiveConnected]);
+
+  const handleRotateWebhookKey = async () => {
+    if (!isLiveConnected || rotatingWebhook) return;
+    setRotatingWebhook(true);
+    try {
+      const res = await rotateCloudWebhookKey();
+      setWebhookKey(res.webhookKey || '');
+    } finally {
+      setRotatingWebhook(false);
+    }
+  };
+
+  const webhookTargetUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/api/webhooks/lead`
+      : '/api/webhooks/lead';
+  const displayWebhookKey = webhookKey || 'TU_WEBHOOK_KEY';
   const webWebhookPayloadExample = JSON.stringify(
     {
-      action: 'ingestWebLead',
-      webhookKey: 'TU_WEBHOOK_KEY_DE_SHEETS',
-      data: {
-        nombre: 'Javiera Lagos',
-        empresa: 'Retail Andes',
-        email: 'jlagos@retailandes.cl',
-        telefono: '+56 9 8234 1122',
-        asunto: 'Diagnóstico Programa de Lealtad',
-        mensaje: 'Buscamos rediseñar el club de beneficios omnicanal para 2027.',
-        origenUrl: 'https://outside.cl/contacto',
-      },
+      webhookKey: displayWebhookKey,
+      nombre: 'Javiera Lagos',
+      empresa: 'Retail Andes',
+      email: 'jlagos@retailandes.cl',
+      telefono: '+56 9 8234 1122',
+      asunto: 'Diagnóstico Programa de Lealtad',
+      mensaje: 'Buscamos rediseñar el club de beneficios omnicanal para 2027.',
+      urlOrigen: 'https://outside.cl/contacto',
     },
     null,
     2
@@ -618,15 +658,20 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
 
   const webFetchSnippet = `await fetch('${webhookTargetUrl}', {
   method: 'POST',
-  headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+  headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
-    action: 'ingestWebLead',
     webhookKey: process.env.OUTSIDE_WEBHOOK_KEY,
-    data: { nombre, empresa, email, telefono, asunto, mensaje, origenUrl: window.location.href }
+    nombre,
+    empresa,
+    email,
+    telefono,
+    asunto,
+    mensaje,
+    urlOrigen: window.location.href
   })
 });`;
 
-  const handleCopyText = (key: 'payload' | 'snippet', text: string) => {
+  const handleCopyText = (key: 'payload' | 'snippet' | 'key', text: string) => {
     void navigator.clipboard.writeText(text);
     setCopiedKey(key);
     window.setTimeout(() => setCopiedKey(null), 1800);
@@ -1214,7 +1259,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
         open={flowModalOpen}
         onClose={() => setFlowModalOpen(false)}
         title="Flujo de Entrada Gmail & Formulario Web"
-        subtitle="Ingesta automática sobre Google Sheets & Apps Script v2.4"
+        subtitle="Sincronización automática con Google Workspace & Webhook Web"
         maxWidthClass="max-w-3xl"
       >
         <div className="space-y-4 text-xs">
@@ -1225,11 +1270,11 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                 01. Captura en Origen
               </div>
               <p className="text-[var(--ink-secondary)] leading-relaxed">
-                <strong className="text-[var(--ink-primary)]">Gmail:</strong> lee hilos por{' '}
+                <strong className="text-[var(--ink-primary)]">Gmail:</strong> lee hilos automáticamente por{' '}
                 <span className="font-mono">Etiqueta Gmail</span> de cada cliente o dominio corporativo (<span className="font-mono">@empresa.cl</span>), filtrando <span className="font-mono">no-reply</span> y boletines.
               </p>
               <p className="text-[var(--ink-secondary)] leading-relaxed">
-                <strong className="text-[var(--ink-primary)]">Web:</strong> el formulario envía un <span className="font-mono">POST</span> con <span className="font-mono">action: &quot;ingestWebLead&quot;</span>.
+                <strong className="text-[var(--ink-primary)]">Web:</strong> el formulario envía un <span className="font-mono">POST</span> con <span className="font-mono">webhookKey</span>.
               </p>
             </div>
 
@@ -1258,10 +1303,19 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
               <div className="flex items-center gap-2">
                 <Mail className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                 <span className="font-bold text-[var(--ink-primary)]">
-                  Conector Gmail (Apps Script + Trigger automático)
+                  Conector Gmail Directo (Sincronización automática en vivo)
                 </span>
               </div>
               <div className="flex items-center gap-2">
+                {isLiveConnected && !hasWorkspaceToken && (
+                  <button
+                    type="button"
+                    onClick={() => void onReconnectWorkspace()}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-[11px] font-bold text-amber-800 dark:text-amber-200 cursor-pointer whitespace-nowrap"
+                  >
+                    Conectar Gmail
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleSimulateIntake('gmail')}
@@ -1274,13 +1328,13 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
             </div>
             <ol className="list-decimal list-inside space-y-1 text-[var(--ink-secondary)] leading-relaxed">
               <li>
-                Actualiza el código de <strong className="text-[var(--ink-primary)]">Apps Script (v2.4)</strong> desde Configuración y publica una Nueva implementación.
+                Al ingresar con Google y autorizar Google Workspace, el CRM sincroniza tus hilos automáticamente cada pocos minutos y al abrir la sesión.
               </li>
               <li>
                 En cada Cliente, verifica su <span className="font-mono">Etiqueta Gmail</span> (ej. <span className="font-mono">Outside/CD-UC</span>) o su dominio de correo corporativo.
               </li>
               <li>
-                Usa el botón <strong className="text-[var(--ink-primary)]">Sincronizar Gmail</strong> en esta pantalla o crea un activador por tiempo en Apps Script cada 10 minutos sobre la función <span className="font-mono">cronSyncGmailComunicaciones</span>.
+                También puedes forzar una lectura inmediata desde el botón <strong className="text-[var(--ink-primary)]">Sincronizar Gmail</strong>.
               </li>
             </ol>
           </div>
@@ -1304,9 +1358,50 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
               </button>
             </div>
 
+            {isLiveConnected && (
+              <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+                <div className="min-w-0 flex-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)] block">
+                    Tu webhookKey activa
+                  </span>
+                  <span className="font-mono text-[11px] text-[var(--ink-primary)] break-all">
+                    {loadingWebhook ? 'Cargando...' : webhookKey || 'No disponible'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={!webhookKey}
+                    onClick={() => handleCopyText('key', webhookKey)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {copiedKey === 'key' ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-500" />
+                        <span>Copiada</span>
+                      </>
+                    ) : (
+                      <>
+                        <Clipboard className="w-3 h-3 text-indigo-500" />
+                        <span>Copiar clave</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={rotatingWebhook}
+                    onClick={() => void handleRotateWebhookKey()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    <ArrowCounterclockwise className={`w-3 h-3 ${rotatingWebhook ? 'animate-spin' : ''}`} />
+                    <span>{rotatingWebhook ? 'Rotando...' : 'Rotar clave'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             <p className="text-[var(--ink-secondary)] leading-relaxed">
-              Obtén tu <span className="font-mono">webhookKey</span> desde tu Google Sheet en el menú{' '}
-              <span className="font-mono">Outside Co. Auth &gt; Ver / Rotar Webhook Web</span> y configura tu formulario web (o Make/n8n) para enviar este JSON a{' '}
+              Configura tu formulario web (o Make/n8n) para enviar este JSON por <span className="font-mono">POST</span> a{' '}
               <span className="font-mono break-all">{webhookTargetUrl}</span>:
             </p>
 
@@ -1367,8 +1462,10 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
             <div className="text-[11px] text-[var(--ink-muted)]">
               {isLiveConnected
-                ? 'Conectado a Google Sheets en vivo.'
-                : 'Modo Demo activo · Conecta Apps Script v2.4 para ingesta real.'}
+                ? hasWorkspaceToken
+                  ? 'Google Workspace conectado en vivo.'
+                  : 'Sesión activa · Conecta Google Workspace para sincronizar Gmail.'
+                : 'Modo Demo activo · Ingresa con Google para activar el conector real.'}
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -1379,7 +1476,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
                 }}
                 className="px-3.5 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-semibold text-[var(--ink-primary)] cursor-pointer"
               >
-                Abrir Apps Script v2.4
+                Configurar Workspace
               </button>
               <button
                 type="button"

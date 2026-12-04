@@ -28,7 +28,6 @@ import {
 import {
   buildHitoPresetFromComunicacion,
   buildResponsableOptions,
-  callAppsScript,
   DEFAULT_CATALOG_FALLBACKS,
   deriveProjectTemperature,
   generateNextId,
@@ -37,21 +36,55 @@ import {
   inferLane,
   loadDemoProfile,
   loadInitialData,
-  loadSavedAuth,
   matchOptionByNormalized,
   mergeSelectOptions,
-  normalizeLivePayload,
   resolveCatalogCanal,
   resolveCatalogOptionByKeywords,
   sanitizeHttpsUrl,
   STORAGE_KEYS,
-  syncDriveEntregables,
-  syncGmailInbox,
   toDrivePreviewUrl,
 } from './services/api';
+import {
+  clearWorkspaceAccessToken,
+  getWorkspaceAccessToken,
+  signInWithGoogleWorkspace,
+  signOutFirebase,
+  subscribeFirebaseAuth,
+} from './lib/firebase';
+import {
+  ApiRequestError,
+  createCloudCliente,
+  createCloudComunicacion,
+  createCloudContacto,
+  createCloudEntregable,
+  createCloudHito,
+  createCloudProyecto,
+  createCloudTesoreria,
+  deleteCloudCliente,
+  deleteCloudComunicacion,
+  deleteCloudContacto,
+  deleteCloudEntregable,
+  deleteCloudHito,
+  deleteCloudProyecto,
+  deleteCloudTesoreria,
+  fetchCloudCrmData,
+  patchCloudUserProfile,
+  saveCloudCatalog,
+  sendWorkspaceGmail,
+  syncWorkspaceCalendar,
+  syncWorkspaceDrive,
+  syncWorkspaceGmail,
+  updateCloudCliente,
+  updateCloudComunicacion,
+  updateCloudContacto,
+  updateCloudEntregable,
+  updateCloudHito,
+  updateCloudProyecto,
+  updateCloudTesoreria,
+  WorkspaceAuthRequiredError,
+} from './services/cloudApi';
 import { LayoutShell } from './components/LayoutShell';
 import {
-  ChangePasswordModal,
   ConfigModal,
   EditProfileModal,
   LoginModal,
@@ -108,32 +141,27 @@ export default function App() {
   const [currentView, setCurrentView] = useState<NavViewId>('dashboard');
   const [filters, setFilters] = useState<GlobalFilters>(DEFAULT_FILTERS);
 
-  // Apps Script & Auth State
-  const [scriptUrl, setScriptUrl] = useState<string>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.SCRIPT_URL) || '';
-    } catch {
-      return '';
-    }
-  });
-
-  const [savedAuth] = useState(() => loadSavedAuth());
-  const [authToken, setAuthToken] = useState<string>(savedAuth.token);
-  const [authUser, setAuthUser] = useState<AuthUser | null>(savedAuth.user);
-  const [authPersistent, setAuthPersistent] = useState<boolean>(savedAuth.persistent);
+  // Firebase Auth + In-Memory Google Workspace OAuth State
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [hasWorkspaceToken, setHasWorkspaceToken] = useState<boolean>(() =>
+    Boolean(getWorkspaceAccessToken())
+  );
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [loginError, setLoginError] = useState<string>('');
   const [demoProfile, setDemoProfile] = useState<AuthUser>(() => loadDemoProfile());
 
-  const [data, setData] = useState<AppData>(() => loadInitialData(scriptUrl, savedAuth.token));
+  const [data, setData] = useState<AppData>(() => loadInitialData('', ''));
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
   const [demoSessionActive, setDemoSessionActive] = useState<boolean>(false);
+  const demoSessionRef = useRef(demoSessionActive);
+  demoSessionRef.current = demoSessionActive;
 
-  // Workspace Modals State (la página de inicio es usuario y clave si no hay sesión activa)
-  const [loginModalOpen, setLoginModalOpen] = useState<boolean>(() => !savedAuth.token);
+  // Workspace Modals State
+  const [loginModalOpen, setLoginModalOpen] = useState<boolean>(false);
   const [configModalOpen, setConfigModalOpen] = useState<boolean>(false);
   const [variablesModalOpen, setVariablesModalOpen] = useState<boolean>(false);
   const [editProfileOpen, setEditProfileOpen] = useState<boolean>(false);
-  const [changePassOpen, setChangePassOpen] = useState<boolean>(false);
 
   const [emailModalCtx, setEmailModalCtx] = useState<{
     open: boolean;
@@ -163,7 +191,7 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastCounterRef = useRef(1);
 
-  const isLiveConnected = Boolean(scriptUrl && authToken);
+  const isLiveConnected = isAuthenticated;
 
   const pushToast = useCallback(
     (message: string, type: ToastItem['type'] = 'info', onUndo?: () => void) => {
@@ -199,17 +227,13 @@ export default function App() {
     }
   }, []);
 
-  const persistAuth = useCallback((token: string, user: AuthUser | null, persistent: boolean) => {
+  // Clear any legacy local auth tokens on mount
+  useEffect(() => {
     try {
       localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
       localStorage.removeItem(STORAGE_KEYS.AUTH_USER);
       sessionStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
       sessionStorage.removeItem(STORAGE_KEYS.AUTH_USER);
-      if (token && user) {
-        const targetStore = persistent ? localStorage : sessionStorage;
-        targetStore.setItem(STORAGE_KEYS.AUTH_TOKEN, token);
-        targetStore.setItem(STORAGE_KEYS.AUTH_USER, JSON.stringify(user));
-      }
     } catch {
       // ignore storage errors
     }
@@ -253,162 +277,204 @@ export default function App() {
 
   const handleResetFilters = () => setFilters(DEFAULT_FILTERS);
 
-  // Sync live data from Google Apps Script
-  const syncAllData = useCallback(
-    async (urlOverride?: string, tokenOverride?: string, silent = false) => {
-      const targetUrl = urlOverride !== undefined ? urlOverride : scriptUrl;
-      const targetToken = tokenOverride !== undefined ? tokenOverride : authToken;
+  const handleWorkspaceAuthExpired = useCallback(() => {
+    clearWorkspaceAccessToken();
+    setHasWorkspaceToken(false);
+  }, []);
 
-      if (!targetUrl) {
-        if (!silent) {
-          pushToast('Modo Demo activo. Configura la URL de Apps Script para sincronizar Sheets.', 'info');
+  // Automatic Google Workspace sync (Gmail, Drive, Calendar)
+  const workspaceSyncRunningRef = useRef(false);
+  const runWorkspaceAutoSync = useCallback(
+    async (silent = true) => {
+      if (workspaceSyncRunningRef.current || !getWorkspaceAccessToken()) return;
+      workspaceSyncRunningRef.current = true;
+      if (!silent) setIsSyncing(true);
+      try {
+        let latestData: AppData | null = null;
+        let authExpired = false;
+        let addedGmail = 0;
+        let addedDrive = 0;
+        let calendarChanges = 0;
+
+        try {
+          const gmailRes = await syncWorkspaceGmail({ daysBack: 14, maxThreads: 25 });
+          latestData = gmailRes.data;
+          addedGmail = gmailRes.addedCount || 0;
+        } catch (err) {
+          if (err instanceof WorkspaceAuthRequiredError) {
+            authExpired = true;
+          }
         }
-        return;
+
+        if (!authExpired) {
+          try {
+            const driveRes = await syncWorkspaceDrive();
+            latestData = driveRes.data;
+            addedDrive = driveRes.syncSummary?.addedCount || 0;
+          } catch (err) {
+            if (err instanceof WorkspaceAuthRequiredError) {
+              authExpired = true;
+            }
+          }
+        }
+
+        if (!authExpired) {
+          try {
+            const calRes = await syncWorkspaceCalendar();
+            latestData = calRes.data;
+            calendarChanges =
+              (calRes.pushedCount || 0) + (calRes.pulledCount || 0) + (calRes.updatedCount || 0);
+          } catch (err) {
+            if (err instanceof WorkspaceAuthRequiredError) {
+              authExpired = true;
+            }
+          }
+        }
+
+        if (authExpired) {
+          handleWorkspaceAuthExpired();
+          if (!silent) {
+            pushToast('Tu sesión de Google Workspace expiró. Vuelve a conectar permisos.', 'warning');
+          }
+        } else if (latestData) {
+          setData(latestData);
+          persistCache(latestData);
+          if (!silent) {
+            const total = addedGmail + addedDrive + calendarChanges;
+            pushToast(
+              total > 0
+                ? `Workspace sincronizado (+${addedGmail} correos, +${addedDrive} archivos Drive, ${calendarChanges} eventos Calendar).`
+                : 'CRM y Google Workspace al día.',
+              total > 0 ? 'success' : 'info'
+            );
+          }
+        }
+      } finally {
+        workspaceSyncRunningRef.current = false;
+        if (!silent) setIsSyncing(false);
       }
-      if (!targetToken) {
-        if (!silent) setLoginModalOpen(true);
+    },
+    [handleWorkspaceAuthExpired, persistCache, pushToast]
+  );
+
+  // Sync CRM data (+ Workspace if token active)
+  const syncAllData = useCallback(
+    async (silent = false) => {
+      if (!isAuthenticated) {
+        if (!silent) {
+          pushToast('Modo Demo activo. Ingresa con Google para sincronizar tu espacio de trabajo.', 'info');
+        }
         return;
       }
 
       setIsSyncing(true);
       try {
-        const json = await callAppsScript(targetUrl, 'getData', targetToken);
-        if (json.status === 'error') {
-          if (
-            String(json.code || '').includes('AUTH') ||
-            String(json.message || '').toLowerCase().includes('autorizado') ||
-            String(json.message || '').toLowerCase().includes('token')
-          ) {
-            setAuthToken('');
-            setAuthUser(null);
-            persistAuth('', null, true);
-            setLoginModalOpen(true);
-            pushToast('Tu sesión expiró. Inicia sesión nuevamente.', 'warning');
-            return;
-          }
-          throw new Error(String(json.message || 'Error al sincronizar datos.'));
+        const res = await fetchCloudCrmData();
+        setData(res.data);
+        persistCache(res.data);
+        if (res.user) {
+          setAuthUser(res.user);
         }
 
-        const rawPayload = (json.data as Record<string, unknown>) || json;
-        const normalized = normalizeLivePayload(rawPayload);
-        setData(normalized);
-        persistCache(normalized);
-
-        if (json.user && typeof json.user === 'object') {
-          const updatedUser = json.user as AuthUser;
-          setAuthUser(updatedUser);
-          persistAuth(targetToken, updatedUser, authPersistent);
-        }
-
-        if (!silent) {
-          pushToast('Datos sincronizados en vivo desde Google Sheets.', 'success');
+        if (getWorkspaceAccessToken()) {
+          await runWorkspaceAutoSync(silent);
+        } else if (!silent) {
+          pushToast('Datos del CRM actualizados.', 'success');
         }
       } catch (err) {
-        pushToast(err instanceof Error ? err.message : 'Error conectando con Apps Script.', 'error');
+        if (err instanceof ApiRequestError && err.status === 403) {
+          await signOutFirebase();
+          setIsAuthenticated(false);
+          setHasWorkspaceToken(false);
+          setAuthUser(null);
+          setLoginError(err.message);
+          setLoginModalOpen(true);
+          pushToast(err.message, 'error');
+          return;
+        }
+        if (err instanceof ApiRequestError && err.status === 401) {
+          setIsAuthenticated(false);
+          setAuthUser(null);
+          setLoginModalOpen(true);
+          pushToast('Tu sesión expiró. Ingresa con Google nuevamente.', 'warning');
+          return;
+        }
+        if (!silent) {
+          pushToast(err instanceof Error ? err.message : 'Error sincronizando datos.', 'error');
+        }
       } finally {
         setIsSyncing(false);
       }
     },
-    [scriptUrl, authToken, authPersistent, persistAuth, persistCache, pushToast]
+    [isAuthenticated, persistCache, pushToast, runWorkspaceAutoSync]
   );
 
-  // Auto-sync on boot if live URL + token exist
-  const didBootSyncRef = useRef(false);
+  // Subscribe to Firebase Auth changes
   useEffect(() => {
-    if (didBootSyncRef.current) return;
-    didBootSyncRef.current = true;
-    if (scriptUrl && authToken) {
-      syncAllData(scriptUrl, authToken, true);
-    }
-  }, [scriptUrl, authToken, syncAllData]);
+    const unsubscribe = subscribeFirebaseAuth((fbUser) => {
+      if (fbUser) {
+        setIsAuthenticated(true);
+        setHasWorkspaceToken(Boolean(getWorkspaceAccessToken()));
+        setLoginModalOpen(false);
+        setDemoSessionActive(false);
+        setAuthUser((prev) =>
+          prev || {
+            email: fbUser.email || '',
+            nombre: fbUser.displayName || fbUser.email?.split('@')[0] || 'Usuario',
+            rol: 'Consultor',
+            fotoUrl: fbUser.photoURL || '',
+          }
+        );
+      } else {
+        setIsAuthenticated(false);
+        setHasWorkspaceToken(false);
+        setAuthUser(null);
+        if (!demoSessionRef.current) {
+          setLoginModalOpen(true);
+        }
+      }
+    });
+    return unsubscribe;
+  }, []);
 
-  // Generic mutation wrapper (Live Apps Script with local fallback + instant optimistic consistency)
-  const runMutation = useCallback(
-    async (
-      action: string,
-      payload: unknown,
+  // Load CRM data & run initial silent auto-sync when authenticated
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void syncAllData(true);
+  }, [isAuthenticated, syncAllData]);
+
+  // Automatic background Google Workspace sync every 3 minutes while tab is visible
+  useEffect(() => {
+    if (!isAuthenticated || !hasWorkspaceToken) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void runWorkspaceAutoSync(true);
+      }
+    }, 180000);
+    return () => window.clearInterval(timer);
+  }, [isAuthenticated, hasWorkspaceToken, runWorkspaceAutoSync]);
+
+  // Generic mutation wrapper (Authenticated REST API with Demo fallback)
+  const runCloudMutation = useCallback(
+    async <T = unknown>(
+      cloudCall: () => Promise<{ message: string; item?: T; data: AppData }>,
       localUpdater: (prev: AppData) => AppData,
-      successMsg: string,
+      fallbackMsg: string,
       onUndo?: () => void
-    ): Promise<AppData | null> => {
-      if (scriptUrl && authToken) {
+    ): Promise<{ data: AppData | null; item?: T }> => {
+      if (isAuthenticated) {
         setIsSyncing(true);
         try {
-          const json = await callAppsScript(scriptUrl, action, authToken, payload);
-          if (json.status === 'error') {
-            const msg = String(json.message || '');
-            if (msg.toLowerCase().includes('autorizado') || String(json.code || '').includes('AUTH')) {
-              setAuthToken('');
-              setAuthUser(null);
-              persistAuth('', null, true);
-              setLoginModalOpen(true);
-              pushToast('Sesión expirada. Inicia sesión para guardar cambios en vivo.', 'warning');
-              return null;
-            }
-            if (msg.toLowerCase().includes('no soportada')) {
-              setData((prev) => {
-                const next = localUpdater(prev);
-                persistCache(next);
-                return next;
-              });
-              pushToast(
-                'Actualizado localmente. Actualiza tu Apps Script v2 desde Configuración para persistir esta acción.',
-                'warning'
-              );
-              return null;
-            }
-            throw new Error(msg || 'No se pudo completar la operación.');
-          }
-
-          let syncedResult: AppData | null = null;
-          const rawPayload = (json.data as Record<string, unknown>) || json;
-          if (Array.isArray(rawPayload.proyectos)) {
-            const normalized = normalizeLivePayload(rawPayload);
-            setData((prev) => {
-              const localNext = localUpdater(prev);
-              const next: AppData = {
-                ...normalized,
-                contactos: Array.isArray(rawPayload.contactos) ? normalized.contactos : localNext.contactos,
-                tesoreria: Array.isArray(rawPayload.tesoreria) ? normalized.tesoreria : localNext.tesoreria,
-                sheetOptions: rawPayload.sheetOptions ? normalized.sheetOptions : localNext.sheetOptions,
-                catalogColumns: Array.isArray(rawPayload.catalogColumns)
-                  ? normalized.catalogColumns
-                  : localNext.catalogColumns,
-              };
-              persistCache(next);
-              return next;
-            });
-            syncedResult = normalized;
-
-            if (
-              action === 'createComunicacion' &&
-              payload &&
-              typeof payload === 'object' &&
-              (payload as Partial<Comunicacion>).estadoRevision === 'por_revisar'
-            ) {
-              const targetExt = String((payload as Partial<Comunicacion>).externalId || '').trim();
-              const matchedSaved = targetExt
-                ? normalized.comunicaciones.find((c) => c.externalId === targetExt)
-                : normalized.comunicaciones[normalized.comunicaciones.length - 1];
-              if (!matchedSaved || matchedSaved.estadoRevision !== 'por_revisar') {
-                pushToast(
-                  'Guardado en Sheets, pero falta actualizar Apps Script a v2.4 desde Configuración para persistir la bandeja "A revisar".',
-                  'warning'
-                );
-                return syncedResult;
-              }
-            }
-          } else {
-            setData((prev) => {
-              const next = localUpdater(prev);
-              persistCache(next);
-              return next;
-            });
-          }
-          pushToast(String(json.message || successMsg), 'success', onUndo);
-          return syncedResult;
+          const res = await cloudCall();
+          setData(res.data);
+          persistCache(res.data);
+          pushToast(res.message || fallbackMsg, 'success', onUndo);
+          return { data: res.data, item: res.item };
         } catch (err) {
-          pushToast(err instanceof Error ? err.message : 'Error en servidor Apps Script.', 'error');
+          if (err instanceof ApiRequestError && err.status === 401) {
+            setLoginModalOpen(true);
+          }
+          pushToast(err instanceof Error ? err.message : 'Error guardando cambios.', 'error');
           throw err;
         } finally {
           setIsSyncing(false);
@@ -419,83 +485,73 @@ export default function App() {
           persistCache(next);
           return next;
         });
-        pushToast(successMsg, 'success', onUndo);
-        return null;
+        pushToast(fallbackMsg, 'success', onUndo);
+        return { data: null };
       }
     },
-    [scriptUrl, authToken, persistAuth, persistCache, pushToast]
+    [isAuthenticated, persistCache, pushToast]
   );
 
   /* ============================================================================
-     AUTH & CONFIG HANDLERS
+     AUTH & WORKSPACE HANDLERS
   ============================================================================ */
-  const handleSaveScriptUrl = async (newUrl: string, shouldSync: boolean) => {
-    setScriptUrl(newUrl);
+  const handleGoogleSignIn = async () => {
+    setLoginError('');
+    const res = await signInWithGoogleWorkspace(false);
     try {
-      if (newUrl) localStorage.setItem(STORAGE_KEYS.SCRIPT_URL, newUrl);
-      else localStorage.removeItem(STORAGE_KEYS.SCRIPT_URL);
-    } catch {
-      // ignore
-    }
-    if (!newUrl) {
-      setAuthToken('');
-      setAuthUser(null);
-      persistAuth('', null, true);
-      pushToast('URL eliminada. Trabajando en Modo Demo local.', 'info');
-      return;
-    }
-    if (shouldSync) {
-      if (authToken) {
-        await syncAllData(newUrl, authToken, false);
-      } else {
-        setLoginModalOpen(true);
-        pushToast('URL guardada. Inicia sesión para sincronizar tus datos.', 'info');
+      const crmRes = await fetchCloudCrmData();
+      setData(crmRes.data);
+      persistCache(crmRes.data);
+      if (crmRes.user) {
+        setAuthUser(crmRes.user);
       }
+      setIsAuthenticated(true);
+      setHasWorkspaceToken(Boolean(res.workspaceAccessToken));
+      setDemoSessionActive(false);
+      setLoginModalOpen(false);
+      pushToast(`Bienvenido, ${crmRes.user?.nombre || res.user.displayName || res.user.email}`, 'success');
+      if (res.workspaceAccessToken) {
+        await runWorkspaceAutoSync(true);
+      }
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 403) {
+        await signOutFirebase();
+        setIsAuthenticated(false);
+        setHasWorkspaceToken(false);
+        setAuthUser(null);
+        setLoginError(err.message);
+        setLoginModalOpen(true);
+      }
+      throw err;
     }
   };
 
-  const handleSubmitLogin = async (email: string, password: string, remember: boolean) => {
-    if (!scriptUrl) {
-      throw new Error('Primero configura la URL /exec de Google Apps Script.');
+  const handleReconnectWorkspace = async () => {
+    const res = await signInWithGoogleWorkspace(true);
+    const hasTok = Boolean(res.workspaceAccessToken);
+    setIsAuthenticated(true);
+    setHasWorkspaceToken(hasTok);
+    if (!hasTok) {
+      throw new Error('No se recibieron permisos de Google Workspace. Intenta aceptar los accesos solicitados.');
     }
-    const json = await callAppsScript(scriptUrl, 'login', '', { email, password });
-    if (json.status === 'error') {
-      throw new Error(String(json.message || 'Credenciales incorrectas.'));
-    }
-    const token = String(json.token || '');
-    const user = json.user as AuthUser;
-    if (!token || !user) {
-      throw new Error('Respuesta de autenticación incompleta.');
-    }
-    setAuthToken(token);
-    setAuthUser(user);
-    setAuthPersistent(remember);
-    persistAuth(token, user, remember);
-    setDemoSessionActive(false);
-    setLoginModalOpen(false);
-    pushToast(`Bienvenido, ${user.nombre}`, 'success');
-    await syncAllData(scriptUrl, token, true);
+    await runWorkspaceAutoSync(false);
   };
 
-  const handleLogout = () => {
-    setAuthToken('');
+  const handleLogout = async () => {
+    await signOutFirebase();
+    setIsAuthenticated(false);
+    setHasWorkspaceToken(false);
     setAuthUser(null);
-    persistAuth('', null, true);
     setDemoSessionActive(false);
     setLoginModalOpen(true);
     pushToast('Sesión cerrada.', 'info');
   };
 
   const handleSaveProfile = async (nombre: string, fotoUrl: string) => {
-    if (isLiveConnected && authUser) {
-      const json = await callAppsScript(scriptUrl, 'updateProfile', authToken, { nombre, fotoUrl });
-      if (json.status === 'error') {
-        throw new Error(String(json.message || 'No se pudo actualizar perfil.'));
-      }
-      const nextUser: AuthUser = { ...authUser, nombre, fotoUrl };
-      setAuthUser(nextUser);
-      persistAuth(authToken, nextUser, authPersistent);
-      pushToast('Perfil actualizado en Google Sheets.', 'success');
+    if (isAuthenticated && authUser) {
+      const res = await patchCloudUserProfile(nombre, fotoUrl);
+      setAuthUser(res.user);
+      pushToast('Perfil actualizado correctamente.', 'success');
     } else {
       const nextDemo: AuthUser = { ...demoProfile, nombre, fotoUrl };
       setDemoProfile(nextDemo);
@@ -508,27 +564,12 @@ export default function App() {
     }
   };
 
-  const handleChangePassword = async (currentPassword: string, newPassword: string) => {
-    if (!isLiveConnected) {
-      throw new Error('Inicia sesión en vivo para cambiar la contraseña.');
-    }
-    const json = await callAppsScript(scriptUrl, 'changePassword', authToken, {
-      currentPassword,
-      newPassword,
-    });
-    if (json.status === 'error') {
-      throw new Error(String(json.message || 'No se pudo cambiar la contraseña.'));
-    }
-    pushToast('Contraseña actualizada correctamente.', 'success');
-  };
-
   const handleSaveCatalogVariables = async (payload: {
     columns: CatalogColumn[];
     sheetOptions: SheetOptions;
   }) => {
-    await runMutation(
-      'saveCatalogVariables',
-      { columns: payload.columns },
+    await runCloudMutation(
+      () => saveCloudCatalog(payload.columns, payload.sheetOptions),
       (prev) => ({
         ...prev,
         sheetOptions: payload.sheetOptions,
@@ -548,13 +589,12 @@ export default function App() {
       ...payload,
       temperatura: payload.temperatura || deriveProjectTemperature(payload.estado, payload.prioridad),
     };
-    await runMutation(
-      'createProyecto',
-      newProy,
+    const res = await runCloudMutation(
+      () => createCloudProyecto(newProy),
       (prev) => ({ ...prev, proyectos: [newProy, ...prev.proyectos] }),
       `Proyecto ${nextId} creado.`
     );
-    return newProy;
+    return res.item || newProy;
   };
 
   const handleUpdateProyecto = async (id: string, updates: Partial<Proyecto>) => {
@@ -570,9 +610,8 @@ export default function App() {
     const payloadUpdates: Partial<Proyecto> =
       derivedTemp !== undefined ? { ...updates, temperatura: derivedTemp } : updates;
 
-    await runMutation(
-      'updateProyecto',
-      { id, ...payloadUpdates },
+    await runCloudMutation(
+      () => updateCloudProyecto(id, payloadUpdates),
       (prev) => ({
         ...prev,
         proyectos: prev.proyectos.map((p) => (p.id === id ? { ...p, ...payloadUpdates } : p)),
@@ -583,9 +622,8 @@ export default function App() {
 
   const handleDeleteProyecto = async (id: string) => {
     const deletedItem = data.proyectos.find((p) => p.id === id);
-    await runMutation(
-      'deleteProyecto',
-      { id },
+    await runCloudMutation(
+      () => deleteCloudProyecto(id),
       (prev) => ({
         ...prev,
         proyectos: prev.proyectos.filter((p) => p.id !== id),
@@ -593,9 +631,8 @@ export default function App() {
       `Proyecto ${deletedItem?.id || id} eliminado.`,
       deletedItem
         ? () => {
-            void runMutation(
-              'createProyecto',
-              deletedItem,
+            void runCloudMutation(
+              () => createCloudProyecto(deletedItem),
               (prev) => ({ ...prev, proyectos: [deletedItem, ...prev.proyectos] }),
               `Proyecto ${deletedItem.id} restaurado.`
             );
@@ -607,9 +644,8 @@ export default function App() {
   const handleCreateCliente = async (payload: Omit<Cliente, 'id'>) => {
     const nextId = generateNextId(data.clientes, 'CLI');
     const newCli: Cliente = { id: nextId, ...payload };
-    await runMutation(
-      'createCliente',
-      { ...newCli, direccionCasaMatriz: newCli.direccion },
+    await runCloudMutation(
+      () => createCloudCliente(newCli),
       (prev) => ({ ...prev, clientes: [newCli, ...prev.clientes] }),
       `Cliente ${newCli.empresa} agregado.`
     );
@@ -617,9 +653,8 @@ export default function App() {
 
   const handleUpdateCliente = async (id: string, updates: Partial<Cliente>) => {
     const prevCliente = data.clientes.find((c) => c.id === id);
-    await runMutation(
-      'updateCliente',
-      { id, ...updates },
+    await runCloudMutation(
+      () => updateCloudCliente(id, updates),
       (prev) => ({
         ...prev,
         clientes: prev.clientes.map((c) => (c.id === id ? { ...c, ...updates } : c)),
@@ -638,9 +673,8 @@ export default function App() {
 
   const handleDeleteCliente = async (id: string) => {
     const deletedItem = data.clientes.find((c) => c.id === id);
-    await runMutation(
-      'deleteCliente',
-      { id },
+    await runCloudMutation(
+      () => deleteCloudCliente(id),
       (prev) => ({
         ...prev,
         clientes: prev.clientes.filter((c) => c.id !== id),
@@ -648,9 +682,8 @@ export default function App() {
       `Cliente ${deletedItem?.empresa || id} eliminado.`,
       deletedItem
         ? () => {
-            void runMutation(
-              'createCliente',
-              { ...deletedItem, direccionCasaMatriz: deletedItem.direccion },
+            void runCloudMutation(
+              () => createCloudCliente(deletedItem),
               (prev) => ({ ...prev, clientes: [deletedItem, ...prev.clientes] }),
               `Cliente ${deletedItem.empresa} restaurado.`
             );
@@ -662,9 +695,8 @@ export default function App() {
   const handleCreateContacto = async (payload: Omit<Contacto, 'id'>) => {
     const nextId = generateNextId(data.contactos, 'CON');
     const newContacto: Contacto = { id: nextId, ...payload };
-    await runMutation(
-      'createContacto',
-      newContacto,
+    await runCloudMutation(
+      () => createCloudContacto(newContacto),
       (prev) => {
         const nextContactos = payload.esPrincipal
           ? prev.contactos.map((ct) =>
@@ -698,9 +730,8 @@ export default function App() {
   const handleUpdateContacto = async (id: string, updates: Partial<Contacto>) => {
     const current = data.contactos.find((ct) => ct.id === id);
     const merged = { ...current, ...updates, id };
-    await runMutation(
-      'updateContacto',
-      merged,
+    await runCloudMutation(
+      () => updateCloudContacto(id, merged),
       (prev) => {
         const nextContactos = prev.contactos.map((ct) => {
           if (ct.id === id) return { ...ct, ...updates };
@@ -736,9 +767,8 @@ export default function App() {
 
   const handleDeleteContacto = async (id: string) => {
     const deletedItem = data.contactos.find((ct) => ct.id === id);
-    await runMutation(
-      'deleteContacto',
-      { id },
+    await runCloudMutation(
+      () => deleteCloudContacto(id),
       (prev) => ({
         ...prev,
         contactos: prev.contactos.filter((ct) => ct.id !== id),
@@ -746,9 +776,8 @@ export default function App() {
       `Contacto ${deletedItem?.nombre || id} eliminado.`,
       deletedItem
         ? () => {
-            void runMutation(
-              'createContacto',
-              deletedItem,
+            void runCloudMutation(
+              () => createCloudContacto(deletedItem),
               (prev) => ({ ...prev, contactos: [deletedItem, ...prev.contactos] }),
               `Contacto ${deletedItem.nombre} restaurado.`
             );
@@ -765,9 +794,8 @@ export default function App() {
       origenIngesta: 'manual',
       ...payload,
     };
-    await runMutation(
-      'createComunicacion',
-      newCom,
+    await runCloudMutation(
+      () => createCloudComunicacion(newCom),
       (prev) => ({ ...prev, comunicaciones: [newCom, ...prev.comunicaciones] }),
       payload.estadoRevision === 'por_revisar'
         ? 'Comunicación ingresada a bandeja "A revisar".'
@@ -778,9 +806,8 @@ export default function App() {
   const handleUpdateComunicacion = async (id: string, updates: Partial<Comunicacion>) => {
     const current = data.comunicaciones.find((c) => c.id === id);
     const merged = { ...current, ...updates, id };
-    await runMutation(
-      'updateComunicacion',
-      merged,
+    await runCloudMutation(
+      () => updateCloudComunicacion(id, merged),
       (prev) => ({
         ...prev,
         comunicaciones: prev.comunicaciones.map((c) => (c.id === id ? { ...c, ...updates } : c)),
@@ -865,9 +892,8 @@ export default function App() {
       fechaLimite: updates.fechaLimite || current?.fechaLimite || updates.fecha || current?.fecha || today,
       estadoRevision: 'aprobado',
     };
-    await runMutation(
-      'updateComunicacion',
-      merged,
+    await runCloudMutation(
+      () => updateCloudComunicacion(id, merged),
       (prev) => ({
         ...prev,
         comunicaciones: prev.comunicaciones.map((c) =>
@@ -889,9 +915,8 @@ export default function App() {
   const handleDiscardComunicacion = async (id: string) => {
     const current = data.comunicaciones.find((c) => c.id === id);
     const merged = { ...current, id, estadoRevision: 'descartado' as const };
-    await runMutation(
-      'updateComunicacion',
-      merged,
+    await runCloudMutation(
+      () => updateCloudComunicacion(id, merged),
       (prev) => ({
         ...prev,
         comunicaciones: prev.comunicaciones.map((c) =>
@@ -901,9 +926,8 @@ export default function App() {
       `Comunicación ${id} descartada (no volverá a reingresar).`,
       current
         ? () => {
-            void runMutation(
-              'updateComunicacion',
-              { ...current, id, estadoRevision: 'por_revisar' },
+            void runCloudMutation(
+              () => updateCloudComunicacion(id, { ...current, id, estadoRevision: 'por_revisar' }),
               (prev) => ({
                 ...prev,
                 comunicaciones: prev.comunicaciones.map((c) =>
@@ -920,9 +944,8 @@ export default function App() {
   const handleRestoreComunicacion = async (id: string) => {
     const current = data.comunicaciones.find((c) => c.id === id);
     const merged = { ...current, id, estadoRevision: 'por_revisar' as const };
-    await runMutation(
-      'updateComunicacion',
-      merged,
+    await runCloudMutation(
+      () => updateCloudComunicacion(id, merged),
       (prev) => ({
         ...prev,
         comunicaciones: prev.comunicaciones.map((c) =>
@@ -934,28 +957,33 @@ export default function App() {
   };
 
   const handleSyncGmailInbox = async () => {
-    if (!scriptUrl || !authToken) {
+    if (!isAuthenticated) {
       pushToast(
-        'Modo Demo: en vivo, Apps Script lee Gmail por etiqueta/dominio y envía los correos nuevos a "A revisar".',
+        'Modo Demo: ingresa con Google para sincronizar correos reales desde Gmail a "A revisar".',
         'info'
       );
       return;
     }
+    if (!hasWorkspaceToken) {
+      try {
+        await handleReconnectWorkspace();
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'Conecta permisos de Gmail primero.', 'warning');
+      }
+      return;
+    }
     setIsSyncing(true);
     try {
-      const res = await syncGmailInbox(scriptUrl, authToken, { daysBack: 14, maxThreads: 25 });
+      const res = await syncWorkspaceGmail({ daysBack: 14, maxThreads: 25 });
       setData(res.data);
       persistCache(res.data);
       pushToast(res.message, res.addedCount > 0 ? 'success' : 'info');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'No se pudo sincronizar Gmail.';
-      if (msg.toLowerCase().includes('no soportada')) {
-        pushToast(
-          'Actualiza tu código de Apps Script (v2.4) desde Configuración para activar Sync Gmail y Webhook Web.',
-          'warning'
-        );
+      if (err instanceof WorkspaceAuthRequiredError) {
+        handleWorkspaceAuthExpired();
+        pushToast('Conecta permisos de Google Workspace para sincronizar Gmail.', 'warning');
       } else {
-        pushToast(msg, 'error');
+        pushToast(err instanceof Error ? err.message : 'No se pudo sincronizar Gmail.', 'error');
       }
     } finally {
       setIsSyncing(false);
@@ -964,9 +992,8 @@ export default function App() {
 
   const handleDeleteComunicacion = async (id: string) => {
     const deletedItem = data.comunicaciones.find((c) => c.id === id);
-    await runMutation(
-      'deleteComunicacion',
-      { id },
+    await runCloudMutation(
+      () => deleteCloudComunicacion(id),
       (prev) => ({
         ...prev,
         comunicaciones: prev.comunicaciones.filter((c) => c.id !== id),
@@ -974,9 +1001,8 @@ export default function App() {
       `Registro ${id} eliminado.`,
       deletedItem
         ? () => {
-            void runMutation(
-              'createComunicacion',
-              deletedItem,
+            void runCloudMutation(
+              () => createCloudComunicacion(deletedItem),
               (prev) => ({ ...prev, comunicaciones: [deletedItem, ...prev.comunicaciones] }),
               `Registro ${id} restaurado.`
             );
@@ -1001,6 +1027,11 @@ export default function App() {
   }) => {
     const nextId = generateNextId(data.entregables, 'DOC');
     const safeUrl = sanitizeHttpsUrl(payload.driveUrl);
+    const matchedProy = data.proyectos.find(
+      (p) =>
+        p.id === payload.proyecto ||
+        p.iniciativa.toLowerCase() === payload.proyecto.trim().toLowerCase()
+    );
     const newDoc: Entregable = {
       id: nextId,
       cliente: payload.cliente,
@@ -1017,6 +1048,7 @@ export default function App() {
       notas: payload.notas,
     };
     const serverFields: Record<string, unknown> = {
+      id: nextId,
       cliente: payload.cliente,
       proyecto: payload.proyecto,
       categoria: payload.categoria,
@@ -1024,42 +1056,39 @@ export default function App() {
       version: payload.version,
       estadoDoc: payload.estadoDoc,
       driveUrl: safeUrl,
+      projectDriveUrl: matchedProy?.driveUrl || '',
       notas: payload.notas,
       fileBase64: payload.fileBase64,
       fileName: payload.fileName,
       fileMimeType: payload.fileMimeType,
-      id: nextId,
       fecha: TODAY_ISO,
       responsable: newDoc.responsable,
     };
-    const synced = await runMutation(
-      'createEntregable',
-      serverFields,
+    const synced = await runCloudMutation(
+      () => createCloudEntregable(serverFields),
       (prev) => ({ ...prev, entregables: [newDoc, ...prev.entregables] }),
       `Documento "${payload.titulo}" registrado.`
     );
     const savedDoc =
-      synced?.entregables.find(
+      synced.item ||
+      synced.data?.entregables.find(
         (d) =>
           d.id === nextId ||
           (d.titulo.trim().toLowerCase() === payload.titulo.trim().toLowerCase() &&
             d.cliente.trim().toLowerCase() === payload.cliente.trim().toLowerCase())
-      ) || newDoc;
+      ) ||
+      newDoc;
     return savedDoc;
   };
 
   const handleUpdateEntregable = async (id: string, updates: Partial<Entregable>) => {
     const current = data.entregables.find((d) => d.id === id);
     const merged = { ...current, ...updates, id };
-    const serverMerged = { ...merged };
+    const serverMerged: Record<string, unknown> = { ...merged, estadoDoc: merged.estado };
     delete serverMerged.localPreviewUrl;
     delete serverMerged.previewUrl;
-    await runMutation(
-      'updateEntregable',
-      {
-        ...serverMerged,
-        estadoDoc: merged.estado,
-      },
+    await runCloudMutation(
+      () => updateCloudEntregable(id, serverMerged),
       (prev) => ({
         ...prev,
         entregables: prev.entregables.map((d) => (d.id === id ? { ...d, ...updates } : d)),
@@ -1068,30 +1097,29 @@ export default function App() {
     );
   };
 
-  const handleDeleteEntregable = async (id: string) => {
+  const handleDeleteEntregable = async (id: string, trashDrive = false) => {
     const deletedItem = data.entregables.find((d) => d.id === id);
-    await runMutation(
-      'deleteEntregable',
-      { id },
+    await runCloudMutation(
+      () => deleteCloudEntregable(id, trashDrive),
       (prev) => ({
         ...prev,
         entregables: prev.entregables.filter((d) => d.id !== id),
       }),
       `Entregable ${deletedItem?.titulo || id} eliminado.`,
-      deletedItem
+      !trashDrive && deletedItem
         ? () => {
-            void runMutation(
-              'createEntregable',
-              {
-                cliente: deletedItem.cliente,
-                proyecto: deletedItem.proyecto,
-                categoria: deletedItem.categoria,
-                titulo: deletedItem.titulo,
-                version: deletedItem.version,
-                estadoDoc: deletedItem.estado,
-                driveUrl: deletedItem.driveUrl,
-                notas: deletedItem.notas,
-              },
+            void runCloudMutation(
+              () =>
+                createCloudEntregable({
+                  cliente: deletedItem.cliente,
+                  proyecto: deletedItem.proyecto,
+                  categoria: deletedItem.categoria,
+                  titulo: deletedItem.titulo,
+                  version: deletedItem.version,
+                  estadoDoc: deletedItem.estado,
+                  driveUrl: deletedItem.driveUrl,
+                  notas: deletedItem.notas,
+                }),
               (prev) => ({ ...prev, entregables: [deletedItem, ...prev.entregables] }),
               `Entregable ${deletedItem.id} restaurado.`
             );
@@ -1102,16 +1130,24 @@ export default function App() {
 
   const handleSyncDriveEntregables = useCallback(
     async (clienteFilter?: string) => {
-      if (!scriptUrl || !authToken) {
+      if (!isAuthenticated) {
         pushToast(
-          'Modo Demo: carpetas Clientes, Legal y Biblioteca de Conocimiento activas. Conecta Apps Script v2.3 para rescatar archivos reales de Google Drive.',
+          'Modo Demo: carpetas Clientes, Legal y Biblioteca activas. Ingresa con Google para conectar Drive real.',
           'info'
         );
         return;
       }
+      if (!hasWorkspaceToken) {
+        try {
+          await handleReconnectWorkspace();
+        } catch (err) {
+          pushToast(err instanceof Error ? err.message : 'Conecta permisos de Google Drive primero.', 'warning');
+        }
+        return;
+      }
       setIsSyncing(true);
       try {
-        const res = await syncDriveEntregables(scriptUrl, authToken, { cliente: clienteFilter });
+        const res = await syncWorkspaceDrive(clienteFilter);
         setData(res.data);
         persistCache(res.data);
         pushToast(res.message, res.syncSummary.addedCount > 0 ? 'success' : 'info');
@@ -1119,26 +1155,17 @@ export default function App() {
           pushToast(res.syncSummary.warnings[0], 'warning');
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Error al sincronizar Google Drive.';
-        if (msg.toLowerCase().includes('no soportada')) {
-          pushToast(
-            'Actualiza tu código de Apps Script (v2.3) desde Configuración para habilitar el rescate automático desde Drive/Clientes.',
-            'warning'
-          );
-        } else if (msg.toLowerCase().includes('autorizado') || msg.toLowerCase().includes('token')) {
-          setAuthToken('');
-          setAuthUser(null);
-          persistAuth('', null, true);
-          setLoginModalOpen(true);
-          pushToast('Tu sesión expiró. Inicia sesión nuevamente.', 'warning');
+        if (err instanceof WorkspaceAuthRequiredError) {
+          handleWorkspaceAuthExpired();
+          pushToast('Tu permiso de Google Drive expiró. Conecta Google Workspace nuevamente.', 'warning');
         } else {
-          pushToast(msg, 'error');
+          pushToast(err instanceof Error ? err.message : 'Error al sincronizar Google Drive.', 'error');
         }
       } finally {
         setIsSyncing(false);
       }
     },
-    [scriptUrl, authToken, persistAuth, persistCache, pushToast]
+    [isAuthenticated, hasWorkspaceToken, handleWorkspaceAuthExpired, persistCache, pushToast]
   );
 
   const handleCreateHito = async (payload: Omit<Hito, 'id'>) => {
@@ -1149,13 +1176,8 @@ export default function App() {
       lane: payload.lane || inferLane(payload),
       channel: payload.channel || inferChannel(payload),
     };
-    await runMutation(
-      'createHito',
-      {
-        ...newHito,
-        estadoHito: newHito.estado,
-        ubicacionSala: newHito.ubicacion,
-      },
+    await runCloudMutation(
+      () => createCloudHito(newHito),
       (prev) => ({ ...prev, calendario: [...prev.calendario, newHito] }),
       `Hito "${newHito.titulo}" agregado al roadmap.`
     );
@@ -1164,13 +1186,8 @@ export default function App() {
   const handleUpdateHito = async (id: string, updates: Partial<Hito>) => {
     const current = data.calendario.find((h) => h.id === id);
     const merged = { ...current, ...updates, id };
-    await runMutation(
-      'updateHito',
-      {
-        ...merged,
-        estadoHito: merged.estado,
-        ubicacionSala: merged.ubicacion,
-      },
+    await runCloudMutation(
+      () => updateCloudHito(id, merged),
       (prev) => ({
         ...prev,
         calendario: prev.calendario.map((h) => (h.id === id ? { ...h, ...updates } : h)),
@@ -1181,9 +1198,8 @@ export default function App() {
 
   const handleDeleteHito = async (id: string) => {
     const deletedHito = data.calendario.find((h) => h.id === id);
-    await runMutation(
-      'deleteHito',
-      { id },
+    await runCloudMutation(
+      () => deleteCloudHito(id),
       (prev) => ({
         ...prev,
         calendario: prev.calendario.filter((h) => h.id !== id),
@@ -1191,13 +1207,8 @@ export default function App() {
       `Hito ${id} eliminado.`,
       deletedHito
         ? () => {
-            void runMutation(
-              'createHito',
-              {
-                ...deletedHito,
-                estadoHito: deletedHito.estado,
-                ubicacionSala: deletedHito.ubicacion,
-              },
+            void runCloudMutation(
+              () => createCloudHito(deletedHito),
               (prev) => ({ ...prev, calendario: [...prev.calendario, deletedHito] }),
               `Hito ${id} restaurado.`
             );
@@ -1205,6 +1216,38 @@ export default function App() {
         : undefined
     );
   };
+
+  const handleSyncCalendar = useCallback(async () => {
+    if (!isAuthenticated) {
+      pushToast('Modo Demo: ingresa con Google para sincronizar tus hitos con Google Calendar.', 'info');
+      return;
+    }
+    if (!hasWorkspaceToken) {
+      try {
+        await handleReconnectWorkspace();
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'Conecta permisos de Google Calendar primero.', 'warning');
+      }
+      return;
+    }
+    setIsSyncing(true);
+    try {
+      const res = await syncWorkspaceCalendar();
+      setData(res.data);
+      persistCache(res.data);
+      const total = res.pushedCount + res.pulledCount + res.updatedCount;
+      pushToast(res.message, total > 0 ? 'success' : 'info');
+    } catch (err) {
+      if (err instanceof WorkspaceAuthRequiredError) {
+        handleWorkspaceAuthExpired();
+        pushToast('Tu permiso de Google Calendar expiró. Conecta Google Workspace nuevamente.', 'warning');
+      } else {
+        pushToast(err instanceof Error ? err.message : 'Error sincronizando Google Calendar.', 'error');
+      }
+    } finally {
+      setIsSyncing(false);
+    }
+  }, [isAuthenticated, hasWorkspaceToken, handleWorkspaceAuthExpired, persistCache, pushToast]);
 
   const handleCreateMovimiento = async (payload: Omit<MovimientoTesoreria, 'id'>) => {
     const nextId = generateNextId(data.tesoreria, 'TES');
@@ -1215,9 +1258,8 @@ export default function App() {
         ? { ...newMov.attachment, url: sanitizeHttpsUrl(newMov.attachment.url) }
         : null,
     };
-    await runMutation(
-      'createTesoreria',
-      serverMov,
+    await runCloudMutation(
+      () => createCloudTesoreria(serverMov),
       (prev) => ({ ...prev, tesoreria: [newMov, ...prev.tesoreria] }),
       `Movimiento ${nextId} creado en Tesorería.`
     );
@@ -1235,9 +1277,8 @@ export default function App() {
             : null
           : undefined,
     };
-    await runMutation(
-      'updateTesoreria',
-      serverMerged,
+    await runCloudMutation(
+      () => updateCloudTesoreria(id, serverMerged),
       (prev) => ({
         ...prev,
         tesoreria: prev.tesoreria.map((t) => (t.id === id ? { ...t, ...updates } : t)),
@@ -1248,9 +1289,8 @@ export default function App() {
 
   const handleDeleteMovimiento = async (id: string) => {
     const deletedMov = data.tesoreria.find((t) => t.id === id);
-    await runMutation(
-      'deleteTesoreria',
-      { id },
+    await runCloudMutation(
+      () => deleteCloudTesoreria(id),
       (prev) => ({
         ...prev,
         tesoreria: prev.tesoreria.filter((t) => t.id !== id),
@@ -1258,9 +1298,8 @@ export default function App() {
       `Movimiento ${id} eliminado.`,
       deletedMov
         ? () => {
-            void runMutation(
-              'createTesoreria',
-              deletedMov,
+            void runCloudMutation(
+              () => createCloudTesoreria(deletedMov),
               (prev) => ({ ...prev, tesoreria: [deletedMov, ...prev.tesoreria] }),
               `Movimiento ${id} restaurado.`
             );
@@ -1307,7 +1346,7 @@ export default function App() {
       fecha: TODAY_ISO,
       cliente: payload.cliente,
       proyecto: payload.proyecto,
-      canal: 'Mail',
+      canal: 'Email',
       sentido: 'generado',
       participantes: payload.to,
       resumen: `[Enviado] ${payload.subject} — ${payload.body.slice(0, 120)}`,
@@ -1317,13 +1356,27 @@ export default function App() {
       fechaLimite: TODAY_ISO,
     };
 
-    if (isLiveConnected) {
-      await runMutation(
-        'sendEmailProyecto',
-        emailPayload,
-        (prev) => ({ ...prev, comunicaciones: [localCom, ...prev.comunicaciones] }),
-        `Correo enviado a ${payload.to} y registrado en Bitácora.`
-      );
+    if (isAuthenticated) {
+      if (!hasWorkspaceToken) {
+        await handleReconnectWorkspace();
+      }
+      setIsSyncing(true);
+      try {
+        const res = await sendWorkspaceGmail(emailPayload);
+        setData(res.data);
+        persistCache(res.data);
+        pushToast(res.message || `Correo enviado a ${payload.to} vía Gmail.`, 'success');
+      } catch (err) {
+        if (err instanceof WorkspaceAuthRequiredError) {
+          handleWorkspaceAuthExpired();
+          pushToast('Conecta permisos de Gmail para enviar correos reales.', 'warning');
+        } else {
+          pushToast(err instanceof Error ? err.message : 'Error enviando correo vía Gmail.', 'error');
+        }
+        throw err;
+      } finally {
+        setIsSyncing(false);
+      }
     } else {
       setData((prev) => {
         const next = { ...prev, comunicaciones: [localCom, ...prev.comunicaciones] };
@@ -1416,16 +1469,15 @@ export default function App() {
         extraClientes={data.clientes.map((c) => c.empresa)}
         authUser={authUser}
         demoProfile={demoProfile}
-        scriptUrl={scriptUrl}
         isLiveConnected={isLiveConnected}
+        hasWorkspaceToken={hasWorkspaceToken}
         isSyncing={isSyncing}
-        onSync={() => syncAllData()}
+        onSync={() => void syncAllData(false)}
         onOpenConfig={() => setConfigModalOpen(true)}
         onOpenVariables={() => setVariablesModalOpen(true)}
         onOpenLogin={() => setLoginModalOpen(true)}
         onOpenEditProfile={() => setEditProfileOpen(true)}
-        onOpenChangePassword={() => setChangePassOpen(true)}
-        onLogout={handleLogout}
+        onLogout={() => void handleLogout()}
       >
         {currentView === 'dashboard' && (
           <DashboardView
@@ -1494,11 +1546,12 @@ export default function App() {
           <ComunicacionesView
             data={data}
             filters={filters}
-            scriptUrl={scriptUrl}
             isLiveConnected={isLiveConnected}
+            hasWorkspaceToken={hasWorkspaceToken}
             isSyncing={isSyncing}
             externalEditCom={externalEditCom}
             onClearExternalEdit={() => setExternalEditCom(null)}
+            onReconnectWorkspace={handleReconnectWorkspace}
             onCreateComunicacion={handleCreateComunicacion}
             onUpdateComunicacion={handleUpdateComunicacion}
             onApproveComunicacion={handleApproveComunicacion}
@@ -1516,11 +1569,13 @@ export default function App() {
           <EntregablesView
             data={data}
             filters={filters}
-            scriptUrl={scriptUrl}
-            authToken={authToken}
+            isAuthenticated={isAuthenticated}
+            hasWorkspaceToken={hasWorkspaceToken}
             isSyncing={isSyncing}
             externalViewerDoc={externalViewerDoc}
             onClearExternalViewer={() => setExternalViewerDoc(null)}
+            onReconnectWorkspace={handleReconnectWorkspace}
+            onWorkspaceAuthExpired={handleWorkspaceAuthExpired}
             onCreateEntregable={handleCreateEntregable}
             onUpdateEntregable={handleUpdateEntregable}
             onDeleteEntregable={handleDeleteEntregable}
@@ -1534,12 +1589,14 @@ export default function App() {
           <CalendarioView
             data={data}
             filters={filters}
+            isSyncing={isSyncing}
             externalCreateTrigger={calCreateTrigger}
             externalEditHito={externalEditHito}
             onClearExternalEdit={() => setExternalEditHito(null)}
             onCreateHito={handleCreateHito}
             onUpdateHito={handleUpdateHito}
             onDeleteHito={handleDeleteHito}
+            onSyncCalendar={handleSyncCalendar}
             onViewEntregable={(doc) => {
               setExternalViewerDoc(doc);
               setCurrentView('entregables');
@@ -1552,7 +1609,7 @@ export default function App() {
             data={data}
             filters={filters}
             isSyncing={isSyncing}
-            onSync={() => syncAllData()}
+            onSync={() => void syncAllData(false)}
             onCreateMovimiento={handleCreateMovimiento}
             onUpdateMovimiento={handleUpdateMovimiento}
             onDeleteMovimiento={handleDeleteMovimiento}
@@ -1569,25 +1626,23 @@ export default function App() {
           setDemoSessionActive(true);
           setLoginModalOpen(false);
         }}
-        scriptUrl={scriptUrl}
         theme={theme}
-        onOpenConfig={() => {
-          setLoginModalOpen(false);
-          setConfigModalOpen(true);
-        }}
-        onSubmitLogin={handleSubmitLogin}
+        onGoogleSignIn={handleGoogleSignIn}
+        externalError={loginError}
+        onClearExternalError={() => setLoginError('')}
       />
 
       <ConfigModal
         open={configModalOpen}
         onClose={() => {
           setConfigModalOpen(false);
-          if (!authToken && !demoSessionActive) {
+          if (!isAuthenticated && !demoSessionActive) {
             setLoginModalOpen(true);
           }
         }}
-        scriptUrl={scriptUrl}
-        onSaveUrl={handleSaveScriptUrl}
+        authUser={authUser}
+        hasWorkspaceToken={hasWorkspaceToken}
+        onReconnectWorkspace={handleReconnectWorkspace}
         onOpenLogin={() => setLoginModalOpen(true)}
         onOpenVariables={() => setVariablesModalOpen(true)}
       />
@@ -1598,8 +1653,10 @@ export default function App() {
         sheetOptions={data.sheetOptions}
         catalogColumns={data.catalogColumns}
         isLiveConnected={isLiveConnected}
+        isAuthenticated={isAuthenticated}
         onOpenConfig={() => setConfigModalOpen(true)}
         onSaveCatalog={handleSaveCatalogVariables}
+        onNotify={pushToast}
       />
 
       <EditProfileModal
@@ -1608,13 +1665,6 @@ export default function App() {
         user={authUser || demoProfile}
         isLive={isLiveConnected}
         onSaveProfile={handleSaveProfile}
-        onOpenChangePassword={() => setChangePassOpen(true)}
-      />
-
-      <ChangePasswordModal
-        open={changePassOpen}
-        onClose={() => setChangePassOpen(false)}
-        onChangePassword={handleChangePassword}
       />
 
       <SendEmailModal
