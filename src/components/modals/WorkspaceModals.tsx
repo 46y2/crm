@@ -43,6 +43,7 @@ import {
   normalizeProfilePhotoUrl,
   ROADMAP_CHANNEL_OPTIONS,
   ROADMAP_LANE_OPTIONS,
+  sanitizeHttpsUrl,
 } from '../../services/api';
 
 /* ============================================================================
@@ -2071,6 +2072,7 @@ export const SendToRoadmapModal: React.FC<SendToRoadmapModalProps> = ({
   const [ubicacion, setUbicacion] = useState('Google Meet');
   const [participantes, setParticipantes] = useState('');
   const [notas, setNotas] = useState('');
+  const [mapsUrl, setMapsUrl] = useState('');
   const [openRoadmapAfter, setOpenRoadmapAfter] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -2088,6 +2090,7 @@ export const SendToRoadmapModal: React.FC<SendToRoadmapModalProps> = ({
     setUbicacion(preset.ubicacion || 'Google Meet');
     setParticipantes(preset.participantes || '');
     setNotas(preset.notas || '');
+    setMapsUrl(preset.mapsUrl || '');
     setOpenRoadmapAfter(false);
   }, [open, preset]);
 
@@ -2132,7 +2135,7 @@ export const SendToRoadmapModal: React.FC<SendToRoadmapModalProps> = ({
           estado,
           notas: notas.trim(),
           ubicacion: ubicacion.trim(),
-          mapsUrl: '',
+          mapsUrl: sanitizeHttpsUrl(mapsUrl),
           syncCalendar: 'Programado',
           lane,
           channel,
@@ -2296,6 +2299,19 @@ export const SendToRoadmapModal: React.FC<SendToRoadmapModalProps> = ({
               ))}
             </datalist>
           </div>
+        </div>
+
+        <div>
+          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">
+            Enlace a Documento / Drive (opcional)
+          </label>
+          <input
+            type="url"
+            value={mapsUrl}
+            onChange={(e) => setMapsUrl(e.target.value)}
+            placeholder="https://drive.google.com/..."
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+          />
         </div>
 
         <div>

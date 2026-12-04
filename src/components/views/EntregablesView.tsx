@@ -25,10 +25,21 @@ import {
   ListUl,
   ChevronRight,
   ShieldLock,
+  CalendarPlus,
 } from 'react-bootstrap-icons';
-import { AppData, DriveItemFile, DriveItemFolder, Entregable, GlobalFilters } from '../../types';
+import {
+  AppData,
+  DriveItemFile,
+  DriveItemFolder,
+  Entregable,
+  GlobalFilters,
+  Hito,
+  RoadmapLaneId,
+  RoadmapPreset,
+} from '../../types';
 import {
   buildClienteSelectOptions,
+  buildHitoPresetFromEntregable,
   buildProyectoSelectOptions,
   DEFAULT_CATALOG_FALLBACKS,
   DRIVE_ROOT_FOLDER_ID,
@@ -42,6 +53,7 @@ import {
   matchOptionByNormalized,
   matchesCommonFilters,
   mergeSelectOptions,
+  ROADMAP_LANE_OPTIONS,
   sanitizeHttpsUrl,
   toDrivePreviewUrl,
 } from '../../services/api';
@@ -75,10 +87,12 @@ interface EntregablesViewProps {
     fileName?: string;
     fileMimeType?: string;
     localPreviewUrl?: string;
-  }) => Promise<void>;
+  }) => Promise<Entregable>;
   onUpdateEntregable: (id: string, updates: Partial<Entregable>) => Promise<void>;
   onDeleteEntregable: (id: string) => Promise<void>;
   onSyncDriveEntregables: (clienteFilter?: string) => Promise<void>;
+  onCreateHito: (payload: Omit<Hito, 'id'>) => Promise<void>;
+  onSendToRoadmap: (preset: RoadmapPreset) => void;
 }
 
 const ESTADOS = DEFAULT_CATALOG_FALLBACKS.estadosDoc;
@@ -372,6 +386,8 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
   onUpdateEntregable,
   onDeleteEntregable,
   onSyncDriveEntregables,
+  onCreateHito,
+  onSendToRoadmap,
 }) => {
   const [estadoFilter, setEstadoFilter] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -398,6 +414,9 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
   const [formError, setFormError] = useState('');
+  const [sendToRoadmap, setSendToRoadmap] = useState(false);
+  const [hitoFecha, setHitoFecha] = useState(() => new Date().toISOString().slice(0, 10));
+  const [hitoLane, setHitoLane] = useState<RoadmapLaneId>('propuesta');
 
   // Create form state
   const [createForm, setCreateForm] = useState({
@@ -838,6 +857,9 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       fileBase64: '',
       localPreviewUrl: '',
     });
+    setSendToRoadmap(false);
+    setHitoFecha(new Date().toISOString().slice(0, 10));
+    setHitoLane('propuesta');
     setCreateOpen(true);
   };
 
@@ -992,6 +1014,22 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     }
   };
 
+  const handleRowSendToRoadmap = (row: UnifiedFileRow) => {
+    const docPayload: Partial<Entregable> = row.entregable || {
+      id: row.idLabel,
+      cliente: row.cliente || filters.cliente || data.clientes[0]?.empresa || '',
+      proyecto: row.proyecto || filters.proyecto || '',
+      categoria: row.categoria,
+      titulo: row.titulo,
+      version: row.version,
+      estado: row.estado,
+      fecha: row.fecha,
+      driveUrl: row.driveUrl,
+      notas: row.notas,
+    };
+    onSendToRoadmap(buildHitoPresetFromEntregable(docPayload, data.sheetOptions));
+  };
+
   const handlePcFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -1084,7 +1122,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     }
     setSaving(true);
     try {
-      await onCreateEntregable({
+      const savedDoc = await onCreateEntregable({
         cliente: createForm.cliente.trim(),
         proyecto: createForm.proyecto.trim(),
         categoria: createForm.categoria,
@@ -1098,6 +1136,25 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         fileMimeType: createForm.fileMimeType || undefined,
         localPreviewUrl: createForm.localPreviewUrl || undefined,
       });
+      if (sendToRoadmap) {
+        const preset = buildHitoPresetFromEntregable(savedDoc, data.sheetOptions);
+        await onCreateHito({
+          fecha: hitoFecha || preset.fecha,
+          bloque: preset.bloque,
+          cliente: preset.cliente,
+          proyecto: preset.proyecto,
+          tipoEvento: preset.tipoEvento,
+          titulo: preset.titulo,
+          participantes: preset.participantes,
+          estado: preset.estado,
+          notas: preset.notas,
+          ubicacion: preset.ubicacion,
+          mapsUrl: preset.mapsUrl || '',
+          syncCalendar: 'Programado',
+          lane: hitoLane || preset.lane,
+          channel: preset.channel,
+        });
+      }
       setCreateOpen(false);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'No se pudo guardar el entregable.');
@@ -1536,6 +1593,12 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                     {inferFileTypeInfo(row.titulo, row.driveUrl, row.mimeType).label}
                   </span>
                   <div className="flex items-center gap-1">
+                    <IconActionBtn
+                      icon={CalendarPlus}
+                      tone="indigo"
+                      title="Enviar a Cronograma / Roadmap"
+                      onClick={() => handleRowSendToRoadmap(row)}
+                    />
                     {row.canEdit && (
                       <IconActionBtn
                         icon={Pencil}
@@ -1627,6 +1690,12 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="inline-flex items-center justify-end gap-1">
+                          <IconActionBtn
+                            icon={CalendarPlus}
+                            tone="indigo"
+                            title="Enviar a Cronograma / Roadmap"
+                            onClick={() => handleRowSendToRoadmap(row)}
+                          />
                           {row.canEdit && (
                             <IconActionBtn
                               icon={Pencil}
@@ -1841,6 +1910,62 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
             />
           </div>
 
+          <div className="p-3 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-2.5">
+            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={sendToRoadmap}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setSendToRoadmap(checked);
+                  if (checked) {
+                    const preset = buildHitoPresetFromEntregable(
+                      {
+                        titulo: createForm.titulo,
+                        categoria: createForm.categoria,
+                        estado: createForm.estadoDoc,
+                      },
+                      data.sheetOptions
+                    );
+                    setHitoLane(preset.lane);
+                  }
+                }}
+                className="rounded border-[var(--border-strong)] accent-indigo-600"
+              />
+              <CalendarPlus className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA] shrink-0" />
+              <span className="font-semibold text-[var(--ink-primary)]">
+                Enviar también al Roadmap / Cronograma / Tabla
+              </span>
+            </label>
+            {sendToRoadmap && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
+                <div>
+                  <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Fecha Hito</label>
+                  <input
+                    type="date"
+                    value={hitoFecha}
+                    onChange={(e) => setHitoFecha(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Carril Roadmap</label>
+                  <select
+                    value={hitoLane}
+                    onChange={(e) => setHitoLane(e.target.value as RoadmapLaneId)}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                  >
+                    {ROADMAP_LANE_OPTIONS.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
             <button
               type="button"
@@ -1998,17 +2123,31 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
             />
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="flex items-center gap-2 flex-wrap">
               {editDoc && (
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(editDoc)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Eliminar</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSendToRoadmap(
+                        buildHitoPresetFromEntregable({ ...editDoc, ...editForm }, data.sheetOptions)
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-well)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-indigo-600 dark:text-[#BFB2EA] font-semibold cursor-pointer"
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5" />
+                    <span>Enviar a Cronograma</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(editDoc)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-rose-500/10 border border-[var(--border-subtle)] hover:border-rose-500/30 text-rose-600 dark:text-rose-400 font-semibold cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Eliminar</span>
+                  </button>
+                </>
               )}
             </div>
             <div className="flex items-center gap-2">
@@ -2111,6 +2250,28 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                 <span />
               )}
               <div className="flex items-center gap-2 flex-wrap justify-end">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSendToRoadmap(
+                      buildHitoPresetFromEntregable(
+                        {
+                          ...viewerDoc,
+                          cliente:
+                            viewerDoc.cliente && viewerDoc.cliente !== viewerDoc.categoria
+                              ? viewerDoc.cliente
+                              : filters.cliente || data.clientes[0]?.empresa || '',
+                          proyecto: viewerDoc.proyecto || filters.proyecto || '',
+                        },
+                        data.sheetOptions
+                      )
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-well)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-indigo-600 dark:text-[#BFB2EA] font-semibold cursor-pointer"
+                >
+                  <CalendarPlus className="w-3.5 h-3.5" />
+                  <span>Enviar a Cronograma</span>
+                </button>
                 {!isDriveOnlyViewer && (
                   <>
                     <button

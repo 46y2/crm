@@ -270,5 +270,6 @@ export interface RoadmapPreset {
   ubicacion: string;
   participantes: string;
   notas: string;
+  mapsUrl?: string;
 }
 

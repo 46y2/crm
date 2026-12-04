@@ -329,7 +329,7 @@ export default function App() {
       localUpdater: (prev: AppData) => AppData,
       successMsg: string,
       onUndo?: () => void
-    ) => {
+    ): Promise<AppData | null> => {
       if (scriptUrl && authToken) {
         setIsSyncing(true);
         try {
@@ -342,7 +342,7 @@ export default function App() {
               persistAuth('', null, true);
               setLoginModalOpen(true);
               pushToast('Sesión expirada. Inicia sesión para guardar cambios en vivo.', 'warning');
-              return;
+              return null;
             }
             if (msg.toLowerCase().includes('no soportada')) {
               setData((prev) => {
@@ -354,11 +354,12 @@ export default function App() {
                 'Actualizado localmente. Actualiza tu Apps Script v2 desde Configuración para persistir esta acción.',
                 'warning'
               );
-              return;
+              return null;
             }
             throw new Error(msg || 'No se pudo completar la operación.');
           }
 
+          let syncedResult: AppData | null = null;
           const rawPayload = (json.data as Record<string, unknown>) || json;
           if (Array.isArray(rawPayload.proyectos)) {
             const normalized = normalizeLivePayload(rawPayload);
@@ -376,6 +377,7 @@ export default function App() {
               persistCache(next);
               return next;
             });
+            syncedResult = normalized;
 
             if (
               action === 'createComunicacion' &&
@@ -392,7 +394,7 @@ export default function App() {
                   'Guardado en Sheets, pero falta actualizar Apps Script a v2.4 desde Configuración para persistir la bandeja "A revisar".',
                   'warning'
                 );
-                return;
+                return syncedResult;
               }
             }
           } else {
@@ -403,6 +405,7 @@ export default function App() {
             });
           }
           pushToast(String(json.message || successMsg), 'success', onUndo);
+          return syncedResult;
         } catch (err) {
           pushToast(err instanceof Error ? err.message : 'Error en servidor Apps Script.', 'error');
           throw err;
@@ -416,6 +419,7 @@ export default function App() {
           return next;
         });
         pushToast(successMsg, 'success', onUndo);
+        return null;
       }
     },
     [scriptUrl, authToken, persistAuth, persistCache, pushToast]
@@ -1011,12 +1015,20 @@ export default function App() {
       fecha: TODAY_ISO,
       responsable: newDoc.responsable,
     };
-    await runMutation(
+    const synced = await runMutation(
       'createEntregable',
       serverFields,
       (prev) => ({ ...prev, entregables: [newDoc, ...prev.entregables] }),
       `Documento "${payload.titulo}" registrado.`
     );
+    const savedDoc =
+      synced?.entregables.find(
+        (d) =>
+          d.id === nextId ||
+          (d.titulo.trim().toLowerCase() === payload.titulo.trim().toLowerCase() &&
+            d.cliente.trim().toLowerCase() === payload.cliente.trim().toLowerCase())
+      ) || newDoc;
+    return savedDoc;
   };
 
   const handleUpdateEntregable = async (id: string, updates: Partial<Entregable>) => {
@@ -1496,6 +1508,8 @@ export default function App() {
             onUpdateEntregable={handleUpdateEntregable}
             onDeleteEntregable={handleDeleteEntregable}
             onSyncDriveEntregables={handleSyncDriveEntregables}
+            onCreateHito={handleCreateHito}
+            onSendToRoadmap={setRoadmapPreset}
           />
         )}
 
@@ -1509,6 +1523,10 @@ export default function App() {
             onCreateHito={handleCreateHito}
             onUpdateHito={handleUpdateHito}
             onDeleteHito={handleDeleteHito}
+            onViewEntregable={(doc) => {
+              setExternalViewerDoc(doc);
+              setCurrentView('entregables');
+            }}
           />
         )}
 

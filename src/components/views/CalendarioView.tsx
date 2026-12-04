@@ -16,18 +16,23 @@ import {
   Table as Table2,
   GeoAlt as MapPin,
   ArrowRepeat as Loader2,
+  BoxArrowUpRight as ExternalLink,
+  Link45deg,
 } from 'react-bootstrap-icons';
-import { AppData, GlobalFilters, Hito, RoadmapChannelId, RoadmapLaneId } from '../../types';
+import { AppData, Entregable, GlobalFilters, Hito, RoadmapChannelId, RoadmapLaneId } from '../../types';
 import {
   buildClienteSelectOptions,
   buildProyectoSelectOptions,
   DEFAULT_CATALOG_FALLBACKS,
+  extractDriveFileId,
+  extractHttpsUrlFromText,
   extractProjectKey,
   formatDateDisplay,
   inferChannel,
   inferLane,
   matchesCommonFilters,
   mergeSelectOptions,
+  sanitizeHttpsUrl,
 } from '../../services/api';
 import {
   ConfirmDeleteModal,
@@ -47,6 +52,7 @@ interface CalendarioViewProps {
   onCreateHito: (payload: Omit<Hito, 'id'>) => Promise<void>;
   onUpdateHito: (id: string, updates: Partial<Hito>) => Promise<void>;
   onDeleteHito: (id: string) => Promise<void>;
+  onViewEntregable?: (doc: Entregable) => void;
 }
 
 const LANES: Array<{ id: RoadmapLaneId; label: string; dot: string }> = [
@@ -87,6 +93,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
   onCreateHito,
   onUpdateHito,
   onDeleteHito,
+  onViewEntregable,
 }) => {
   const [subView, setSubView] = useState<'roadmap' | 'cronograma' | 'tabla'>('roadmap');
   const [statusFilter, setStatusFilter] = useState('Todos');
@@ -114,6 +121,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
     ubicacion: 'Google Meet',
     participantes: '',
     notas: '',
+    mapsUrl: '',
   });
 
   const createTipoEventoOptions = useMemo(
@@ -199,6 +207,32 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
     return baseEvents.filter((h) => h.estado.toLowerCase() === statusFilter.toLowerCase());
   }, [baseEvents, statusFilter]);
 
+  const resolveHitoDoc = (h: Hito): { url: string; entregable: Entregable | null } => {
+    const directUrl = sanitizeHttpsUrl(h.mapsUrl) || extractHttpsUrlFromText(h.notas);
+    const directFileId = extractDriveFileId(directUrl);
+
+    const matchedEntregable =
+      data.entregables.find((doc) => {
+        if (directUrl) {
+          const docFileId = doc.driveFileId || extractDriveFileId(doc.driveUrl);
+          if (directFileId && docFileId && directFileId === docFileId) return true;
+          if (doc.driveUrl && sanitizeHttpsUrl(doc.driveUrl) === directUrl) return true;
+        }
+        const hTitle = String(h.titulo || '').trim().toLowerCase();
+        const dTitle = String(doc.titulo || '').trim().toLowerCase();
+        const sameCli =
+          !h.cliente ||
+          !doc.cliente ||
+          h.cliente.trim().toLowerCase() === doc.cliente.trim().toLowerCase();
+        return Boolean(sameCli && dTitle.length > 3 && (hTitle === dTitle || hTitle.startsWith(`${dTitle} (`)));
+      }) || null;
+
+    return {
+      url: directUrl || sanitizeHttpsUrl(matchedEntregable?.driveUrl || ''),
+      entregable: matchedEntregable,
+    };
+  };
+
   const openAddModal = (preset?: Partial<Hito>) => {
     setEditingHitoId(null);
     const defaultEstado =
@@ -231,6 +265,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
       ubicacion: ubicacionOptions[0] || 'Google Meet',
       participantes: '',
       notas: '',
+      mapsUrl: sanitizeHttpsUrl(preset?.mapsUrl || ''),
     });
     setFormOpen(true);
   };
@@ -258,6 +293,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
       ubicacion: h.ubicacion || ubicacionOptions[0] || 'Google Meet',
       participantes: h.participantes || '',
       notas: h.notas || '',
+      mapsUrl: sanitizeHttpsUrl(h.mapsUrl) || extractHttpsUrlFromText(h.notas),
     });
     setFormOpen(true);
   };
@@ -277,7 +313,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
         estado: formState.estado,
         notas: formState.notas.trim(),
         ubicacion: formState.ubicacion.trim(),
-        mapsUrl: '',
+        mapsUrl: sanitizeHttpsUrl(formState.mapsUrl),
         syncCalendar: 'Programado',
         lane: formState.lane,
         channel: formState.channel,
@@ -645,6 +681,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                     const stDot = STATUS_DOT[n.estado] || STATUS_DOT.Programado;
                     const isClusterRoot = canCollapseCluster && Boolean(n.cluster) && !expandedCluster;
                     const openUpwards = n.lane === 'propuesta';
+                    const docRef = resolveHitoDoc(n);
 
                     return (
                       <React.Fragment key={n.id}>
@@ -680,7 +717,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setDetailHito(n)}
-                                title={`${n.titulo} · ${n.estado}`}
+                                title={`${n.titulo} · ${n.estado}${docRef.url ? ' · Con documento vinculado' : ''}`}
                                 className="relative w-10 h-10 rounded-full border border-[var(--border-strong)] group-hover:ring-4 group-hover:ring-indigo-500/15 bg-[var(--bg-surface)] flex items-center justify-center transition shadow-md cursor-pointer"
                               >
                                 <ChIcon className="w-4 h-4" style={{ color: ch.iconColor }} />
@@ -689,6 +726,14 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                                   title={`Estado: ${n.estado}`}
                                   className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-[var(--bg-well)]"
                                 />
+                                {docRef.url && (
+                                  <span
+                                    title="Documento vinculado"
+                                    className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-indigo-600 text-white flex items-center justify-center ring-2 ring-[var(--bg-well)] shadow-xs"
+                                  >
+                                    <Link45deg className="w-2.5 h-2.5" />
+                                  </span>
+                                )}
                               </button>
                               <button
                                 type="button"
@@ -706,7 +751,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                               openUpwards ? 'bottom-full pb-1.5' : 'top-full pt-1.5'
                             } z-50`}
                           >
-                            <div className="w-44 rounded-xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-strong)] p-1 shadow-2xl text-left">
+                            <div className="w-48 rounded-xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-strong)] p-1 shadow-2xl text-left">
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -734,6 +779,31 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                                 <Info className="w-3.5 h-3.5 text-sky-500" />
                                 <span>Detalle</span>
                               </button>
+                              {docRef.url && (
+                                <a
+                                  href={docRef.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-indigo-600 dark:text-[#BFB2EA] hover:bg-[var(--bg-elevated)] cursor-pointer"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                  <span>Abrir Documento</span>
+                                </a>
+                              )}
+                              {docRef.entregable && onViewEntregable && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onViewEntregable(docRef.entregable!);
+                                  }}
+                                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:bg-[var(--bg-elevated)] cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>Ver en Visor</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -825,6 +895,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                         const lane = LANES.find((l) => l.id === ev.lane) || LANES[2];
                         const ch = CHANNELS[ev.channel || 'entregable'] || CHANNELS.entregable;
                         const ChIcon = ch.icon;
+                        const docRef = resolveHitoDoc(ev);
                         return (
                           <SemanticCard
                             key={ev.id}
@@ -858,6 +929,22 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                                 {ev.bloque || '—'}
                               </span>
                               <div className="flex items-center gap-1">
+                                {docRef.url && (
+                                  <IconActionBtn
+                                    icon={ExternalLink}
+                                    tone="indigo"
+                                    title="Abrir documento vinculado"
+                                    href={docRef.url}
+                                  />
+                                )}
+                                {docRef.entregable && onViewEntregable && (
+                                  <IconActionBtn
+                                    icon={Eye}
+                                    tone="sky"
+                                    title="Abrir en Visor"
+                                    onClick={() => onViewEntregable(docRef.entregable!)}
+                                  />
+                                )}
                                 <IconActionBtn
                                   icon={Eye}
                                   tone="sky"
@@ -924,6 +1011,7 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                       const lane = LANES.find((l) => l.id === ev.lane) || LANES[2];
                       const ch = CHANNELS[ev.channel || 'entregable'] || CHANNELS.entregable;
                       const ChIcon = ch.icon;
+                      const docRef = resolveHitoDoc(ev);
                       return (
                         <tr
                           key={ev.id}
@@ -933,7 +1021,23 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                           <td className="py-3 px-4 font-mono text-[var(--ink-secondary)] whitespace-nowrap">
                             {formatDateDisplay(ev.fecha)}
                           </td>
-                          <td className="py-3 px-4 font-semibold text-[var(--ink-primary)]">{ev.titulo}</td>
+                          <td className="py-3 px-4 font-semibold text-[var(--ink-primary)]">
+                            <div className="flex items-center gap-1.5">
+                              <span>{ev.titulo}</span>
+                              {docRef.url && (
+                                <a
+                                  href={docRef.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  title="Abrir documento vinculado"
+                                  className="text-indigo-600 dark:text-[#BFB2EA] hover:opacity-80 shrink-0"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                            </div>
+                          </td>
                           <td className="py-3 px-4 text-[var(--ink-secondary)] whitespace-nowrap">{ev.cliente}</td>
                           <td className="py-3 px-4 text-[var(--ink-muted)] whitespace-nowrap">{lane.label}</td>
                           <td className="py-3 px-4 whitespace-nowrap">
@@ -950,6 +1054,14 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                             onClick={(e) => e.stopPropagation()}
                           >
                             <div className="inline-flex items-center gap-1">
+                              {docRef.url && (
+                                <IconActionBtn
+                                  icon={ExternalLink}
+                                  tone="indigo"
+                                  title="Abrir documento vinculado"
+                                  href={docRef.url}
+                                />
+                              )}
                               <IconActionBtn
                                 icon={Eye}
                                 tone="sky"
@@ -1023,10 +1135,59 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
 
             <div className="space-y-1">
               <span className="text-[var(--ink-secondary)] font-semibold">Nota / Respaldo:</span>
-              <p className="text-[var(--ink-primary)] bg-[var(--bg-well)] p-3 rounded-xl border border-[var(--border-subtle)] leading-relaxed">
+              <p className="text-[var(--ink-primary)] bg-[var(--bg-well)] p-3 rounded-xl border border-[var(--border-subtle)] leading-relaxed break-words">
                 {detailHito.notas || 'Sin notas registradas.'}
               </p>
             </div>
+
+            {(() => {
+              const docRef = resolveHitoDoc(detailHito);
+              if (!docRef.url && !docRef.entregable) return null;
+              return (
+                <div className="p-3 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Link45deg className="w-4 h-4 text-indigo-600 dark:text-[#BFB2EA] shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold text-[var(--ink-primary)] truncate">
+                        {docRef.entregable?.titulo || 'Documento / Enlace Vinculado'}
+                      </div>
+                      {docRef.url && (
+                        <div className="text-[10px] text-[var(--ink-muted)] truncate max-w-[260px]">
+                          {docRef.url}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {docRef.entregable && onViewEntregable && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = docRef.entregable!;
+                          setDetailHito(null);
+                          onViewEntregable(target);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sky-600 dark:text-sky-400 text-[11px] font-semibold cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Ver en Visor</span>
+                      </button>
+                    )}
+                    {docRef.url && (
+                      <a
+                        href={docRef.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Abrir Documento</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
               <div className="flex flex-wrap items-center gap-2">
@@ -1240,6 +1401,19 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
                 ))}
               </datalist>
             </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-[var(--ink-secondary)] mb-1">
+              Enlace Documento / Drive (opcional)
+            </label>
+            <input
+              type="url"
+              value={formState.mapsUrl}
+              onChange={(e) => setFormState((s) => ({ ...s, mapsUrl: e.target.value }))}
+              placeholder="https://drive.google.com/..."
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+            />
           </div>
 
           <div>

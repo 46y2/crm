@@ -852,12 +852,15 @@ export function buildHitoPresetFromMovimiento(
   const lane: RoadmapLaneId =
     estLow.includes('presup') || estLow.includes('aprob') ? 'propuesta' : 'tronco';
 
+  const attachmentUrl = sanitizeHttpsUrl(mov.attachment?.url || '');
+
   const notas = [
     `Estado cobranza: ${estadoCob}`,
     `Monto Neto: ${formatCLP(neto)}`,
     mov.montoPago ? `Monto Mov.: ${formatCLP(mov.montoPago)}` : '',
     mov.bancoAbono ? `Banco: ${mov.bancoAbono}` : '',
     mov.notas ? String(mov.notas).trim() : '',
+    attachmentUrl ? `Respaldo: ${attachmentUrl}` : '',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -884,7 +887,97 @@ export function buildHitoPresetFromMovimiento(
     ubicacion: mov.bancoAbono ? `Banco ${mov.bancoAbono}` : 'Tesorería Outside Co.',
     participantes: '',
     notas,
+    mapsUrl: attachmentUrl,
   };
+}
+
+export function buildHitoPresetFromEntregable(
+  doc: Partial<Entregable>,
+  sheetOptions?: SheetOptions
+): RoadmapPreset {
+  const today = new Date().toISOString().slice(0, 10);
+  const categoria = String(doc.categoria || '').trim();
+  const estadoDoc = String(doc.estado || '').trim();
+  const catLow = categoria.toLowerCase();
+  const titleLow = String(doc.titulo || '').toLowerCase();
+  const estLow = estadoDoc.toLowerCase();
+
+  let lane: RoadmapLaneId = 'tronco';
+  if (catLow.includes('benchmark') || titleLow.includes('benchmark')) {
+    lane = 'benchmark';
+  } else if (catLow.includes('minuta') || catLow.includes('acta') || titleLow.includes('minuta')) {
+    lane = 'minuta';
+  } else if (catLow.includes('insumo') || titleLow.includes('insumo')) {
+    lane = 'insumo';
+  } else if (
+    catLow.includes('propuesta') ||
+    catLow.includes('presupuesto') ||
+    catLow.includes('cotiz') ||
+    catLow.includes('contrato') ||
+    catLow.includes('convenio') ||
+    catLow.includes('legal') ||
+    catLow.includes('acuerdo') ||
+    catLow.includes('alcance') ||
+    titleLow.includes('contrato') ||
+    titleLow.includes('convenio') ||
+    titleLow.includes('presupuesto') ||
+    titleLow.includes('propuesta')
+  ) {
+    lane = 'propuesta';
+  }
+
+  const estadoHitoKeywords =
+    estLow.includes('aprob') || estLow.includes('final') || estLow.includes('firm') || estLow.includes('enviad')
+      ? ['realizado', 'confirmado']
+      : estLow.includes('revis') || estLow.includes('borrador') || estLow.includes('pend')
+      ? ['por confirmar', 'programado']
+      : ['programado', 'confirmado'];
+
+  const safeDriveUrl = sanitizeHttpsUrl(doc.driveUrl || '');
+  const versionStr = String(doc.version || '').trim();
+  const baseTitle = String(doc.titulo || 'Documento').trim();
+  const titulo = versionStr && !baseTitle.includes(versionStr) ? `${baseTitle} (${versionStr})` : baseTitle;
+
+  const notas = [
+    categoria ? `Categoría: ${categoria}` : '',
+    estadoDoc ? `Estado doc: ${estadoDoc}` : '',
+    versionStr ? `Versión: ${versionStr}` : '',
+    doc.notas ? String(doc.notas).trim() : '',
+    safeDriveUrl ? `Documento Drive: ${safeDriveUrl}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return {
+    sourceLabel: 'Documento / Entregable',
+    titulo,
+    cliente: String(doc.cliente || '').trim(),
+    proyecto: String(doc.proyecto || '').trim(),
+    fecha: String(doc.fecha || today).slice(0, 10) || today,
+    bloque: categoria || 'Documento',
+    tipoEvento: pickCatalogMatch(
+      sheetOptions?.tiposEvento,
+      DEFAULT_CATALOG_FALLBACKS.tiposEvento,
+      ['entrega hito', 'propuesta', 'reunión comercial']
+    ),
+    lane,
+    channel: 'entregable',
+    estado: pickCatalogMatch(
+      sheetOptions?.estadosHito,
+      DEFAULT_CATALOG_FALLBACKS.estadosHito,
+      estadoHitoKeywords
+    ),
+    ubicacion: safeDriveUrl ? 'Google Drive' : 'Repositorio Outside Co.',
+    participantes: String(doc.responsable || '').trim(),
+    notas,
+    mapsUrl: safeDriveUrl,
+  };
+}
+
+export function extractHttpsUrlFromText(text: unknown): string {
+  const raw = String(text || '');
+  const match = raw.match(/https:\/\/[^\s<>"')\]]+/i);
+  return match ? sanitizeHttpsUrl(match[0]) : '';
 }
 
 export function normalizeLivePayload(raw: Record<string, unknown>): AppData {

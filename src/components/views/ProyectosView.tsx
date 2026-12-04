@@ -16,6 +16,7 @@ import {
 } from 'react-bootstrap-icons';
 import { AppData, Entregable, GlobalFilters, Hito, Proyecto, RoadmapLaneId, RoadmapPreset } from '../../types';
 import {
+  buildHitoPresetFromEntregable,
   buildHitoPresetFromProyecto,
   buildResponsableOptions,
   DEFAULT_CATALOG_FALLBACKS,
@@ -1040,13 +1041,36 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     key={d.id}
                     className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]"
                   >
-                    <span className="font-semibold truncate text-[var(--ink-primary)]">{d.titulo}</span>
-                    <IconActionBtn
-                      icon={Eye}
-                      tone="sky"
-                      title="Abrir Visor"
-                      onClick={() => onViewEntregable(d)}
-                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold truncate text-[var(--ink-primary)]" title={d.titulo}>
+                        {d.titulo}
+                      </div>
+                      <div className="text-[10px] text-[var(--ink-muted)] truncate">
+                        {d.categoria} · {d.version} · {d.estado}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <IconActionBtn
+                        icon={CalendarPlus}
+                        tone="indigo"
+                        title="Enviar documento a Cronograma / Roadmap"
+                        onClick={() => onSendToRoadmap(buildHitoPresetFromEntregable(d, data.sheetOptions))}
+                      />
+                      {d.driveUrl && (
+                        <IconActionBtn
+                          icon={ExternalLink}
+                          tone="sky"
+                          title="Abrir en Google Drive"
+                          href={d.driveUrl}
+                        />
+                      )}
+                      <IconActionBtn
+                        icon={Eye}
+                        tone="sky"
+                        title="Abrir Visor"
+                        onClick={() => onViewEntregable(d)}
+                      />
+                    </div>
                   </div>
                 ))
               )}
