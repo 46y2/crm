@@ -8,10 +8,10 @@ import {
   Diagram3 as GitBranch,
   Bank as Landmark,
   ChevronLeft,
-  Sun,
-  Moon,
+  CircleHalf,
   ArrowClockwise as RefreshCw,
   Sliders as SlidersHorizontal,
+  Gear,
   ChevronUp,
   ChevronDown,
   Search,
@@ -365,11 +365,11 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             title={theme === 'dark' ? 'Cambiar a Papel Claro' : 'Cambiar a Modo Oscuro'}
             className="w-full flex items-center px-[21px] py-2 rounded-xl bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] transition-colors cursor-pointer overflow-hidden"
           >
-            {theme === 'dark' ? (
-              <Sun className="w-4 h-4 text-amber-400 shrink-0" />
-            ) : (
-              <Moon className="w-4 h-4 text-indigo-600 shrink-0" />
-            )}
+            <CircleHalf
+              className={`w-4 h-4 shrink-0 transition-colors ${
+                theme === 'dark' ? 'text-amber-400' : 'text-indigo-600'
+              }`}
+            />
             <span
               className={`whitespace-nowrap overflow-hidden transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 collapsed ? 'max-w-0 opacity-0 ml-0' : 'max-w-[175px] opacity-100 ml-2.5'
@@ -389,7 +389,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             title="Configuración de Variables & Catálogo"
             className="w-full flex items-center px-[21px] py-2 rounded-xl bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer overflow-hidden"
           >
-            <SlidersHorizontal className="w-4 h-4 shrink-0 text-indigo-500 dark:text-[#BFB2EA]" />
+            <Gear className="w-4 h-4 shrink-0 text-indigo-500 dark:text-[#BFB2EA]" />
             <span
               className={`whitespace-nowrap overflow-hidden transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 collapsed ? 'max-w-0 opacity-0 ml-0' : 'max-w-[175px] opacity-100 ml-2.5'
@@ -594,11 +594,11 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                   title={theme === 'dark' ? 'Papel Claro' : 'Modo Oscuro'}
                   aria-label="Cambiar tema"
                 >
-                  {theme === 'dark' ? (
-                    <Sun className="w-4 h-4 text-amber-400" />
-                  ) : (
-                    <Moon className="w-4 h-4 text-indigo-600" />
-                  )}
+                  <CircleHalf
+                    className={`w-4 h-4 transition-colors ${
+                      theme === 'dark' ? 'text-amber-400' : 'text-indigo-600'
+                    }`}
+                  />
                 </button>
 
                 <button

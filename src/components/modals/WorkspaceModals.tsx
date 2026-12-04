@@ -11,7 +11,7 @@ import {
   BoxArrowUpRight as ExternalLink,
   Trash as Trash2,
   ArrowRepeat as Loader2,
-  Sliders,
+  Gear,
   Plus,
   GripVertical,
   XLg as X,
@@ -531,7 +531,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                 }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-semibold hover:border-[var(--border-strong)] text-[var(--ink-primary)] cursor-pointer"
               >
-                <Sliders className="w-3.5 h-3.5 text-indigo-500 dark:text-[#BFB2EA]" />
+                <Gear className="w-3.5 h-3.5 text-indigo-500 dark:text-[#BFB2EA]" />
                 <span>Variables & Catálogo</span>
               </button>
             )}

@@ -11,7 +11,7 @@ import {
   Eye,
   ArrowRepeat as Loader2,
   Trash as Trash2,
-  Sliders,
+  Gear,
   CalendarPlus,
 } from 'react-bootstrap-icons';
 import { AppData, Entregable, GlobalFilters, Hito, Proyecto, RoadmapLaneId, RoadmapPreset } from '../../types';
@@ -366,7 +366,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               title="Configurar Variables & Catálogo"
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--ink-primary)] transition cursor-pointer"
             >
-              <Sliders className="w-3.5 h-3.5 text-indigo-500 dark:text-[#BFB2EA]" />
+              <Gear className="w-3.5 h-3.5 text-indigo-500 dark:text-[#BFB2EA]" />
               <span>Variables</span>
             </button>
           )}
@@ -780,7 +780,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 }}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] font-semibold cursor-pointer"
               >
-                <Sliders className="w-3.5 h-3.5 text-indigo-500 dark:text-[#BFB2EA]" />
+                <Gear className="w-3.5 h-3.5 text-indigo-500 dark:text-[#BFB2EA]" />
                 <span>Editar listas</span>
               </button>
             ) : (

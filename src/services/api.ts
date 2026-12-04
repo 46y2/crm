@@ -980,6 +980,33 @@ export function extractHttpsUrlFromText(text: unknown): string {
   return match ? sanitizeHttpsUrl(match[0]) : '';
 }
 
+export function deriveProjectTemperature(
+  estado: string,
+  prioridad: string,
+  explicitTemp?: string
+): 'hot' | 'warm' | 'cold' {
+  const estLow = String(estado || '').toLowerCase();
+  const prioLow = String(prioridad || '').toLowerCase();
+  const tempLow = String(explicitTemp || '').trim().toLowerCase();
+
+  if (estLow.includes('cerr') || estLow.includes('ganad')) {
+    return 'hot';
+  }
+  if (prioLow.includes('baja') || prioLow === 'low') {
+    return 'cold';
+  }
+  if (tempLow === 'hot' || tempLow === 'warm' || tempLow === 'cold') {
+    return tempLow as 'hot' | 'warm' | 'cold';
+  }
+  if (estLow.includes('ejecu') || estLow.includes('negoci')) {
+    return 'hot';
+  }
+  if (estLow.includes('propuesta') || estLow.includes('revis')) {
+    return 'warm';
+  }
+  return 'cold';
+}
+
 export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
   const rawProy = Array.isArray(raw.proyectos) ? raw.proyectos : [];
   const rawCli = Array.isArray(raw.clientes) ? raw.clientes : [];
@@ -995,6 +1022,7 @@ export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
     const avRaw = parseNumber(pickField(p, ['% Avance', 'Avance', 'avance'], 0));
     const avanceNum = avRaw > 0 && avRaw <= 1 ? Math.round(avRaw * 100) : Math.round(avRaw);
     const estadoRaw = String(pickField(p, ['Estado Solicitud', 'Estado', 'estado'], 'Lead / Descubrimiento')).trim();
+    const prioridadRaw = String(pickField(p, ['Prioridad', 'prioridad'], 'Media')).trim();
     const facturadoVal = parseCLP(pickField(p, ['Monto Facturado', 'Facturado', 'facturado'], 0));
     const pagadoVal = parseCLP(pickField(p, ['Monto Pagado', 'Pagado', 'pagado'], 0));
     const proxMontoVal = parseCLP(pickField(p, ['Próximo Pago Estimado', 'Proximo Pago Estimado', 'proximoPagoMonto'], 0));
@@ -1006,16 +1034,8 @@ export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
         ? 'Pagado'
         : 'Por Facturar';
 
-    const estLow = estadoRaw.toLowerCase();
     const tempRaw = String(pickField(p, ['Temperatura', 'temperatura'], '')).trim().toLowerCase();
-    const temp: 'hot' | 'warm' | 'cold' =
-      tempRaw === 'hot' || tempRaw === 'warm' || tempRaw === 'cold'
-        ? (tempRaw as 'hot' | 'warm' | 'cold')
-        : estLow.includes('ejecu') || estLow.includes('cerr') || estLow.includes('negoci')
-        ? 'hot'
-        : estLow.includes('propuesta')
-        ? 'warm'
-        : 'cold';
+    const temp = deriveProjectTemperature(estadoRaw, prioridadRaw, tempRaw);
 
     return {
       id: String(pickField(p, ['ID Proyecto', 'id'], `PRJ-${idx + 1}`)).trim(),
@@ -1024,7 +1044,7 @@ export function normalizeLivePayload(raw: Record<string, unknown>): AppData {
       linea: String(pickField(p, ['Línea de Servicio', 'Linea', 'linea'], '01 · Loyalty & Benefits')).trim(),
       etapa: String(pickField(p, ['Etapa Framework Outside', 'Etapa', 'etapa'], 'Etapa 1: Conocer (Know / Diagnóstico)')).trim(),
       estado: estadoRaw,
-      prioridad: String(pickField(p, ['Prioridad', 'prioridad'], 'Media')).trim(),
+      prioridad: prioridadRaw,
       avance: avanceNum,
       honorarios: honorariosVal,
       facturado: facturadoVal,

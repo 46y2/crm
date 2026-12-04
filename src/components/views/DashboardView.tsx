@@ -32,6 +32,7 @@ import {
 } from 'react-bootstrap-icons';
 import { AppData, Comunicacion, GlobalFilters, Hito, Proyecto } from '../../types';
 import {
+  deriveProjectTemperature,
   extractProjectKey,
   formatCLP,
   formatDateDisplay,
@@ -261,11 +262,7 @@ function getPipelineBucket(p: Proyecto): 'lead' | 'open_deal' | 'won' {
 }
 
 function getTemperature(p: Proyecto): 'hot' | 'warm' | 'cold' {
-  if (p.temperatura) return p.temperatura;
-  const s = String(p.estado || '').toLowerCase();
-  if (s.includes('ejecu') || s.includes('cerr') || s.includes('negoci')) return 'hot';
-  if (s.includes('propuesta') || s.includes('revis')) return 'warm';
-  return 'cold';
+  return deriveProjectTemperature(p.estado, p.prioridad, p.temperatura);
 }
 
 function buildRibbonPath(
@@ -425,10 +422,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const h1Warm = Math.max(stage1Total > 0 ? (pctWarm / 100) * totalH1 : 12, warmVal > 0 ? 34 : 12);
     const h1Cold = Math.max(stage1Total > 0 ? (pctCold / 100) * totalH1 : 12, coldVal > 0 ? 34 : 12);
 
+    const s2HotVal =
+      openDeals.filter((d) => getTemperature(d) === 'hot').reduce((a, b) => a + b.honorarios, 0) +
+      wonDeals.filter((d) => getTemperature(d) === 'hot').reduce((a, b) => a + b.honorarios, 0);
+    const s2WarmVal =
+      openDeals.filter((d) => getTemperature(d) === 'warm').reduce((a, b) => a + b.honorarios, 0) +
+      wonDeals.filter((d) => getTemperature(d) === 'warm').reduce((a, b) => a + b.honorarios, 0);
+    const s2ColdVal = Math.max(0, stage2Total - s2HotVal - s2WarmVal);
+
+    const s2HotPct = stage2Total > 0 ? Math.round((s2HotVal / stage2Total) * 100) : 0;
+    const s2WarmPct = stage2Total > 0 ? Math.round((s2WarmVal / stage2Total) * 100) : 0;
+    const s2ColdPct = stage2Total > 0 ? Math.max(0, 100 - s2HotPct - s2WarmPct) : 0;
+
     const ratio2 = stage1Total > 0 ? Math.max(0.36, stage2Total / stage1Total) : 0.36;
-    const h2Hot = Math.max(28, h1Hot * Math.min(1, ratio2 * 1.15));
-    const h2Warm = Math.max(24, h1Warm * Math.min(1, ratio2 * 0.95));
-    const h2Cold = Math.max(8, h1Cold * 0.3);
+    const s2Height = totalH1 * ratio2;
+    const h2Hot = Math.max(s2HotVal > 0 ? 24 : 8, (s2HotPct / 100) * s2Height);
+    const h2Warm = Math.max(s2WarmVal > 0 ? 22 : 8, (s2WarmPct / 100) * s2Height);
+    const h2Cold = Math.max(s2ColdVal > 0 ? 18 : 8, (s2ColdPct / 100) * s2Height);
 
     const ratio3 = stage1Total > 0 ? Math.max(0.18, stage3Total / stage1Total) : 0.18;
     const h3Hot = Math.max(22, totalH1 * ratio3 * 0.82);
@@ -458,16 +468,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const y2ColdTop = y2WarmBot;
     const y2ColdBot = y2ColdTop + h3Cold;
 
-    const s2HotPct =
-      stage2Total > 0
-        ? Math.round(
-            ((openDeals.filter((d) => getTemperature(d) === 'hot').reduce((a, b) => a + b.honorarios, 0) + wonVal) /
-              stage2Total) *
-              100
-          )
-        : 0;
-    const s2WarmPct = Math.max(0, 100 - s2HotPct);
-
     const toPctTop = (mid: number) => `${Math.min(88, Math.max(10, (mid / 220) * 100))}%`;
 
     return {
@@ -494,6 +494,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       pctCold,
       s2HotPct,
       s2WarmPct,
+      s2ColdPct,
       pathHot: buildRibbonPath(y0HotTop, y0HotBot, y1HotTop, y1HotBot, y2HotTop, y2HotBot),
       pathWarm: buildRibbonPath(y0WarmTop, y0WarmBot, y1WarmTop, y1WarmBot, y2WarmTop, y2WarmBot),
       pathCold: buildRibbonPath(y0ColdTop, y0ColdBot, y1ColdTop, y1ColdBot, y2ColdTop, y2ColdBot),
@@ -502,6 +503,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       topB1Cold: toPctTop((y0ColdTop + y0ColdBot) / 2),
       topB2Hot: toPctTop((y1HotTop + y1HotBot) / 2),
       topB2Warm: toPctTop((y1WarmTop + y1WarmBot) / 2),
+      topB2Cold: toPctTop((y1ColdTop + y1ColdBot) / 2),
       topB3Win: toPctTop((y2HotTop + y2ColdBot) / 2),
     };
   }, [filteredProyectos]);
@@ -1169,6 +1171,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       >
                         {pipelineMetrics.s2WarmPct}% Warm
                       </div>
+                      {pipelineMetrics.s2ColdPct > 0 && (
+                        <div
+                          style={{ top: pipelineMetrics.topB2Cold, transform: 'translateY(-50%)' }}
+                          className="absolute left-[36%] px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-[var(--ink-secondary)] text-[9px] sm:text-[10px] font-bold border border-[var(--border-subtle)] shadow-xs whitespace-nowrap tabular-nums"
+                        >
+                          {pipelineMetrics.s2ColdPct}% Exploración
+                        </div>
+                      )}
 
                       <div
                         style={{ top: pipelineMetrics.topB3Win, transform: 'translateY(-50%)' }}

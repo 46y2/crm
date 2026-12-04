@@ -30,6 +30,7 @@ import {
   buildResponsableOptions,
   callAppsScript,
   DEFAULT_CATALOG_FALLBACKS,
+  deriveProjectTemperature,
   generateNextId,
   getProjectFilterKey,
   inferChannel,
@@ -542,7 +543,11 @@ export default function App() {
   ============================================================================ */
   const handleCreateProyecto = async (payload: Omit<Proyecto, 'id'>): Promise<Proyecto> => {
     const nextId = generateNextId(data.proyectos, 'PRJ');
-    const newProy: Proyecto = { id: nextId, ...payload };
+    const newProy: Proyecto = {
+      id: nextId,
+      ...payload,
+      temperatura: payload.temperatura || deriveProjectTemperature(payload.estado, payload.prioridad),
+    };
     await runMutation(
       'createProyecto',
       newProy,
@@ -553,12 +558,24 @@ export default function App() {
   };
 
   const handleUpdateProyecto = async (id: string, updates: Partial<Proyecto>) => {
+    const current = data.proyectos.find((p) => p.id === id);
+    const nextEstado = updates.estado !== undefined ? updates.estado : current?.estado || '';
+    const nextPrioridad = updates.prioridad !== undefined ? updates.prioridad : current?.prioridad || '';
+    const derivedTemp =
+      updates.temperatura !== undefined
+        ? updates.temperatura
+        : updates.estado !== undefined || updates.prioridad !== undefined
+        ? deriveProjectTemperature(nextEstado, nextPrioridad)
+        : current?.temperatura;
+    const payloadUpdates: Partial<Proyecto> =
+      derivedTemp !== undefined ? { ...updates, temperatura: derivedTemp } : updates;
+
     await runMutation(
       'updateProyecto',
-      { id, ...updates },
+      { id, ...payloadUpdates },
       (prev) => ({
         ...prev,
-        proyectos: prev.proyectos.map((p) => (p.id === id ? { ...p, ...updates } : p)),
+        proyectos: prev.proyectos.map((p) => (p.id === id ? { ...p, ...payloadUpdates } : p)),
       }),
       `Proyecto ${id} actualizado.`
     );
