@@ -1,13 +1,22 @@
+import 'dotenv/config';
 import crypto from 'crypto';
 import express, { Request, Response } from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { AuthRequest, requireAuth } from './src/middleware/auth.ts';
+import type { NavViewId } from './src/types.ts';
 import {
   addAuthorizedUser,
+  deleteDriveRootFolder,
+  deleteRoleProfile,
   getOrInitializeAuthorizedUsers,
+  getOrInitializeDriveRootFolders,
+  getOrInitializeRoleProfiles,
   removeAuthorizedUser,
+  saveDriveRootFolder,
+  saveRoleProfile,
   updateAuthorizedUserRole,
+  updateFolderProfileAccess,
   updateUserProfile,
   UserAccessError,
 } from './src/db/users.ts';
@@ -26,9 +35,11 @@ import {
   deleteHitoRecord,
   deleteProyectoRecord,
   deleteTesoreriaRecord,
-  getFullCrmData,
   getOrCreateWebhookKey,
+  getScopedCrmContext,
+  getScopedCrmData,
   importCrmSnapshot,
+  matchDriveRootFolderByPath,
   rotateWebhookKey,
   saveCatalogVariablesRecord,
   updateClienteRecord,
@@ -42,6 +53,7 @@ import {
 import {
   deleteCalendarEvent,
   listDriveFolderItems,
+  resolveAllowedDriveAncestors,
   sendGmailMessage,
   syncCalendarBidirectional,
   syncDriveFilesToDb,
@@ -49,8 +61,20 @@ import {
   trashDriveFile,
   uploadFileToDrive,
   upsertCalendarEventForHito,
+  verifyDriveFolderDescendant,
 } from './src/services/workspaceServer.ts';
-import { normalizeProfilePhotoUrl, sanitizeHttpsUrl } from './src/services/api.ts';
+import { extractDriveFileId, normalizeProfilePhotoUrl, sanitizeHttpsUrl } from './src/services/api.ts';
+import {
+  fetchTodayWeatherServer,
+  geocodeAddressServer,
+  reverseGeocodeCoordsServer,
+  WeatherServiceError,
+} from './src/services/weatherServer.ts';
+import {
+  executeConfirmedSiwaProposal,
+  runSiwaChatTurn,
+  SiwaAgentError,
+} from './src/services/siwaAgentServer.ts';
 
 function extractWorkspaceToken(req: Request): string {
   const token = String(req.headers['x-workspace-token'] || '').trim();
@@ -64,6 +88,99 @@ function safeEqualHex(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+function actorHasModule(req: AuthRequest, mod: NavViewId): boolean {
+  const actor = req.crmActor;
+  if (!actor) return false;
+  return actor.isAdmin || actor.modules.includes(mod);
+}
+
+function actorCanViewFinanzas(req: AuthRequest): boolean {
+  return actorHasModule(req, 'finanzas');
+}
+
+function buildAuthUserPayload(
+  req: AuthRequest,
+  overrides?: {
+    nombre?: string;
+    fotoUrl?: string;
+    ubicacion?: string;
+    ubicacionLat?: number | null;
+    ubicacionLng?: number | null;
+  }
+) {
+  const actor = req.crmActor;
+  const allowedModules = actor?.isAdmin
+    ? (['dashboard', 'proyectos', 'clientes', 'comunicaciones', 'entregables', 'calendario', 'finanzas'] as NavViewId[])
+    : actor?.modules || [];
+  const rawLat =
+    overrides?.ubicacionLat !== undefined ? overrides.ubicacionLat : req.dbUser?.ubicacionLat;
+  const rawLng =
+    overrides?.ubicacionLng !== undefined ? overrides.ubicacionLng : req.dbUser?.ubicacionLng;
+  return {
+    email: req.dbUser?.email || req.user?.email || '',
+    nombre: overrides?.nombre ?? req.dbUser?.nombre ?? 'Usuario Outside',
+    rol: req.dbUser?.rol || actor?.rol || 'Consultor',
+    fotoUrl: overrides?.fotoUrl ?? req.dbUser?.fotoUrl ?? '',
+    ubicacion: overrides?.ubicacion ?? req.dbUser?.ubicacion ?? '',
+    ...(typeof rawLat === 'number' && Number.isFinite(rawLat) ? { ubicacionLat: rawLat } : {}),
+    ...(typeof rawLng === 'number' && Number.isFinite(rawLng) ? { ubicacionLng: rawLng } : {}),
+    allowedModules,
+    allowedFolders: actor?.allowedFolders || [],
+    dataScope: actor?.scope || 'assigned',
+    isAdmin: Boolean(actor?.isAdmin),
+    canViewFinanzas: Boolean(actor?.isAdmin || allowedModules.includes('finanzas')),
+    canViewCompanyInbox: Boolean(actor?.isAdmin || actor?.canViewCompanyInbox),
+    canUseAgent: Boolean(actor?.isAdmin || actor?.canUseAgent),
+  };
+}
+
+const agentRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkAgentRateLimit(uid: string): boolean {
+  const now = Date.now();
+  const existing = agentRateBuckets.get(uid);
+  if (!existing || existing.resetAt <= now) {
+    if (agentRateBuckets.size > 500) agentRateBuckets.clear();
+    agentRateBuckets.set(uid, { count: 1, resetAt: now + 5 * 60 * 1000 });
+    return true;
+  }
+  if (existing.count >= 40) return false;
+  existing.count += 1;
+  return true;
+}
+
+const weatherRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkWeatherRateLimit(req: Request): boolean {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const existing = weatherRateBuckets.get(ip);
+  if (!existing || existing.resetAt <= now) {
+    if (weatherRateBuckets.size > 500) weatherRateBuckets.clear();
+    weatherRateBuckets.set(ip, { count: 1, resetAt: now + 5 * 60 * 1000 });
+    return true;
+  }
+  if (existing.count >= 45) return false;
+  existing.count += 1;
+  return true;
+}
+
+const webhookRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkWebhookRateLimit(req: Request): boolean {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const existing = webhookRateBuckets.get(ip);
+  if (!existing || existing.resetAt <= now) {
+    if (webhookRateBuckets.size > 500) webhookRateBuckets.clear();
+    webhookRateBuckets.set(ip, { count: 1, resetAt: now + 5 * 60 * 1000 });
+    return true;
+  }
+  if (existing.count >= 60) return false;
+  existing.count += 1;
+  return true;
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '16mb' }));
@@ -73,16 +190,69 @@ async function startServer() {
   });
 
   // ============================================================================
+  // WEATHER & GEOCODING PROXY (GOOGLE MAPS PLATFORM)
+  // ============================================================================
+  app.get('/api/weather', async (req: Request, res: Response) => {
+    try {
+      if (!checkWeatherRateLimit(req)) {
+        res.status(429).json({ error: 'Demasiadas consultas de clima. Intenta en unos minutos.' });
+        return;
+      }
+      const latParam = req.query.lat !== undefined ? Number(req.query.lat) : undefined;
+      const lngParam = req.query.lng !== undefined ? Number(req.query.lng) : undefined;
+      const ubicacion = typeof req.query.ubicacion === 'string' ? req.query.ubicacion.trim() : '';
+
+      const weather = await fetchTodayWeatherServer({
+        lat: latParam !== undefined && Number.isFinite(latParam) ? latParam : null,
+        lng: lngParam !== undefined && Number.isFinite(lngParam) ? lngParam : null,
+        ubicacion,
+      });
+      res.json({ weather });
+    } catch (error: unknown) {
+      if (error instanceof WeatherServiceError) {
+        res.status(error.status).json({ error: error.message, code: error.code });
+        return;
+      }
+      res.status(500).json({ error: 'No se pudo obtener el clima del día.' });
+    }
+  });
+
+  app.post('/api/weather/geocode', async (req: Request, res: Response) => {
+    try {
+      if (!checkWeatherRateLimit(req)) {
+        res.status(429).json({ error: 'Demasiadas consultas de ubicación. Intenta en unos minutos.' });
+        return;
+      }
+      const rawAddress = typeof req.body?.address === 'string' ? req.body.address.trim() : '';
+      const rawLat = req.body?.lat !== undefined ? Number(req.body.lat) : NaN;
+      const rawLng = req.body?.lng !== undefined ? Number(req.body.lng) : NaN;
+
+      if (Number.isFinite(rawLat) && Number.isFinite(rawLng)) {
+        const location = await reverseGeocodeCoordsServer(rawLat, rawLng);
+        res.json({ location });
+        return;
+      }
+      if (!rawAddress) {
+        res.status(400).json({ error: 'Indica una ciudad o dirección.' });
+        return;
+      }
+      const location = await geocodeAddressServer(rawAddress);
+      res.json({ location });
+    } catch (error: unknown) {
+      if (error instanceof WeatherServiceError) {
+        res.status(error.status).json({ error: error.message, code: error.code });
+        return;
+      }
+      res.status(500).json({ error: 'No se pudo validar la ubicación geográfica.' });
+    }
+  });
+
+  // ============================================================================
   // AUTH & USER PROFILE
   // ============================================================================
   app.get('/api/auth/me', requireAuth, async (req: AuthRequest, res: Response) => {
     res.json({
-      user: {
-        email: req.dbUser?.email || req.user?.email || '',
-        nombre: req.dbUser?.nombre || 'Usuario Outside',
-        rol: req.dbUser?.rol || 'Consultor Outside',
-        fotoUrl: req.dbUser?.fotoUrl || '',
-      },
+      user: buildAuthUserPayload(req),
     });
   });
 
@@ -103,36 +273,78 @@ async function startServer() {
         res.status(400).json({ error: 'La foto de perfil debe ser una URL https:// válida o una imagen subida desde tu PC (máx. 45 KB).' });
         return;
       }
-      const updated = await updateUserProfile(uid, nombre, fotoUrl);
+
+      let locationPatch:
+        | { ubicacion: string; ubicacionLat: number | null; ubicacionLng: number | null }
+        | undefined;
+      if (req.body?.ubicacion !== undefined || req.body?.ubicacionLat !== undefined) {
+        const rawUbicacion = String(req.body?.ubicacion ?? '').trim();
+        const bodyLat = req.body?.ubicacionLat !== undefined && req.body?.ubicacionLat !== null ? Number(req.body.ubicacionLat) : NaN;
+        const bodyLng = req.body?.ubicacionLng !== undefined && req.body?.ubicacionLng !== null ? Number(req.body.ubicacionLng) : NaN;
+
+        if (!rawUbicacion && (!Number.isFinite(bodyLat) || !Number.isFinite(bodyLng))) {
+          locationPatch = { ubicacion: '', ubicacionLat: null, ubicacionLng: null };
+        } else if (Number.isFinite(bodyLat) && Number.isFinite(bodyLng)) {
+          let label = rawUbicacion;
+          if (!label) {
+            const rev = await reverseGeocodeCoordsServer(bodyLat, bodyLng);
+            label = rev.label;
+          }
+          locationPatch = {
+            ubicacion: label,
+            ubicacionLat: bodyLat,
+            ubicacionLng: bodyLng,
+          };
+        } else {
+          const sameAsExisting =
+            rawUbicacion.toLowerCase() === String(req.dbUser?.ubicacion || '').trim().toLowerCase() &&
+            typeof req.dbUser?.ubicacionLat === 'number' &&
+            typeof req.dbUser?.ubicacionLng === 'number';
+          if (sameAsExisting) {
+            locationPatch = {
+              ubicacion: req.dbUser!.ubicacion,
+              ubicacionLat: req.dbUser!.ubicacionLat,
+              ubicacionLng: req.dbUser!.ubicacionLng,
+            };
+          } else {
+            const geo = await geocodeAddressServer(rawUbicacion);
+            locationPatch = {
+              ubicacion: geo.label || rawUbicacion,
+              ubicacionLat: geo.lat,
+              ubicacionLng: geo.lng,
+            };
+          }
+        }
+      }
+
+      const updated = await updateUserProfile(uid, nombre, fotoUrl, locationPatch);
       res.json({
-        user: {
-          email: updated?.email || req.user?.email || '',
+        user: buildAuthUserPayload(req, {
           nombre: updated?.nombre || nombre,
-          rol: updated?.rol || 'Consultor Outside',
           fotoUrl: updated?.fotoUrl ?? fotoUrl,
-        },
+          ubicacion: updated?.ubicacion ?? locationPatch?.ubicacion,
+          ubicacionLat: updated?.ubicacionLat ?? locationPatch?.ubicacionLat,
+          ubicacionLng: updated?.ubicacionLng ?? locationPatch?.ubicacionLng,
+        }),
       });
     } catch (error: unknown) {
+      if (error instanceof WeatherServiceError) {
+        res.status(error.status).json({ error: error.message, code: error.code });
+        return;
+      }
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error actualizando perfil.' });
     }
   });
 
   // ============================================================================
-  // CRM DATA & MIGRATION IMPORTER
+  // CRM DATA & MIGRATION IMPORTER (SCOPED BY USER ROLE & PRIVATE INBOX)
   // ============================================================================
   app.get('/api/crm/data', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({
         data,
-        user: req.dbUser
-          ? {
-              email: req.dbUser.email,
-              nombre: req.dbUser.nombre,
-              rol: req.dbUser.rol,
-              fotoUrl: req.dbUser.fotoUrl,
-            }
-          : undefined,
+        user: buildAuthUserPayload(req),
       });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error leyendo datos del CRM.' });
@@ -141,13 +353,17 @@ async function startServer() {
 
   app.post('/api/crm/import', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!req.isAuthorizedAdmin) {
+        res.status(403).json({ error: 'Solo un administrador puede importar datos masivos.' });
+        return;
+      }
       const snapshot = req.body?.snapshot || req.body;
       if (!snapshot || typeof snapshot !== 'object') {
         res.status(400).json({ error: 'Snapshot de datos inválido.' });
         return;
       }
       const result = await importCrmSnapshot(snapshot);
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({
         message: `Migración completada: ${result.counts.proyectos} proyectos, ${result.counts.clientes} clientes, ${result.counts.comunicaciones} comunicaciones.`,
         counts: result.counts,
@@ -161,8 +377,12 @@ async function startServer() {
   // ============================================================================
   // WEBHOOK KEY & PUBLIC INBOUND WEB LEAD ENDPOINT
   // ============================================================================
-  app.get('/api/crm/webhook-key', requireAuth, async (_req: AuthRequest, res: Response) => {
+  app.get('/api/crm/webhook-key', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!req.isAuthorizedAdmin && !req.crmActor?.canViewCompanyInbox) {
+        res.status(403).json({ error: 'No tienes permisos para ver la llave de webhook de empresa.' });
+        return;
+      }
       const webhookKey = await getOrCreateWebhookKey();
       res.json({ webhookKey });
     } catch (error: unknown) {
@@ -170,8 +390,12 @@ async function startServer() {
     }
   });
 
-  app.post('/api/crm/webhook-key/rotate', requireAuth, async (_req: AuthRequest, res: Response) => {
+  app.post('/api/crm/webhook-key/rotate', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!req.isAuthorizedAdmin) {
+        res.status(403).json({ error: 'Solo un administrador puede regenerar la llave de webhook.' });
+        return;
+      }
       const webhookKey = await rotateWebhookKey();
       res.json({ webhookKey });
     } catch (error: unknown) {
@@ -181,9 +405,15 @@ async function startServer() {
 
   app.post('/api/webhooks/lead', async (req: Request, res: Response) => {
     try {
+      if (!checkWebhookRateLimit(req)) {
+        res.status(429).json({ error: 'Límite de solicitudes de webhook excedido. Intenta más tarde.' });
+        return;
+      }
       const providedKey = String(
         req.body?.webhookKey || req.headers['x-webhook-key'] || ''
-      ).trim();
+      )
+        .trim()
+        .slice(0, 256);
       const expectedKey = await getOrCreateWebhookKey();
       if (!providedKey || !safeEqualHex(providedKey, expectedKey)) {
         res.status(401).json({ error: 'Webhook key inválida.' });
@@ -191,12 +421,17 @@ async function startServer() {
       }
 
       const body = req.body || {};
-      const nombre = String(body.nombre || body.name || body.remitente || '').trim();
-      const email = String(body.email || body.correo || '').trim();
-      const empresa = String(body.empresa || body.cliente || '').trim();
-      const mensaje = String(body.mensaje || body.resumen || '').trim();
-      const canal = String(body.canal || 'Web').trim();
-      const extRaw = String(body.externalId || '').trim();
+      const nombre = String(body.nombre || body.name || body.remitente || '').trim().slice(0, 160);
+      const email = String(body.email || body.correo || '').trim().slice(0, 180);
+      const empresa = String(body.empresa || body.cliente || '').trim().slice(0, 160);
+      const mensaje = String(body.mensaje || body.resumen || '').trim().slice(0, 4000);
+      const canal = String(body.canal || 'Web').trim().slice(0, 80) || 'Web';
+      const extRaw = String(body.externalId || '').trim().slice(0, 160);
+      const asunto = String(
+        body.asunto || `Nuevo contacto Web${empresa ? ` · ${empresa}` : ''}`
+      )
+        .trim()
+        .slice(0, 240);
       const externalId =
         extRaw ||
         `web:${crypto
@@ -221,7 +456,7 @@ async function startServer() {
         origenIngesta: 'web',
         externalId,
         remitente: [nombre, email ? `<${email}>` : ''].filter(Boolean).join(' '),
-        asunto: String(body.asunto || `Nuevo contacto Web${empresa ? ` · ${empresa}` : ''}`),
+        asunto,
         urlOrigen: sanitizeHttpsUrl(body.urlOrigen || ''),
       });
 
@@ -236,9 +471,27 @@ async function startServer() {
   // ============================================================================
   app.post('/api/crm/proyectos', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
-      const created = await createProyectoRecord(req.body || {});
-      const data = await getFullCrmData();
-      res.json({ message: `Proyecto ${created.id} creado.`, item: created, data });
+      if (!actorHasModule(req, 'proyectos')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Proyectos.' });
+        return;
+      }
+      const payload = { ...(req.body || {}) };
+      if (!actorCanViewFinanzas(req)) {
+        payload.honorarios = 0;
+        payload.facturado = 0;
+        payload.pagado = 0;
+        payload.proximoPagoMonto = 0;
+        payload.fechaProximoPago = '';
+        payload.estadoCobranza = '';
+        payload.hitoFacturacion = '';
+      }
+      if (req.crmActor?.scope === 'assigned' && !String(payload.responsable || '').trim()) {
+        payload.responsable = req.crmActor.nombre;
+      }
+      const created = await createProyectoRecord(payload);
+      const data = await getScopedCrmData(req.crmActor!);
+      const safeItem = data.proyectos.find((p) => p.id === created.id) || created;
+      res.json({ message: `Proyecto ${created.id} creado.`, item: safeItem, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error creando proyecto.' });
     }
@@ -246,8 +499,27 @@ async function startServer() {
 
   app.patch('/api/crm/proyectos/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
-      await updateProyectoRecord(req.params.id, req.body || {});
-      const data = await getFullCrmData();
+      if (!actorHasModule(req, 'proyectos')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Proyectos.' });
+        return;
+      }
+      const scoped = await getScopedCrmContext(req.crmActor!);
+      if (!scoped.data.proyectos.some((p) => p.id === req.params.id)) {
+        res.status(403).json({ error: 'No tienes acceso para modificar este proyecto.' });
+        return;
+      }
+      const updates = { ...(req.body || {}) };
+      if (!actorCanViewFinanzas(req)) {
+        delete updates.honorarios;
+        delete updates.facturado;
+        delete updates.pagado;
+        delete updates.proximoPagoMonto;
+        delete updates.fechaProximoPago;
+        delete updates.estadoCobranza;
+        delete updates.hitoFacturacion;
+      }
+      await updateProyectoRecord(req.params.id, updates);
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Proyecto ${req.params.id} actualizado.`, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error actualizando proyecto.' });
@@ -256,8 +528,17 @@ async function startServer() {
 
   app.delete('/api/crm/proyectos/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorHasModule(req, 'proyectos')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Proyectos.' });
+        return;
+      }
+      const scoped = await getScopedCrmContext(req.crmActor!);
+      if (!scoped.data.proyectos.some((p) => p.id === req.params.id)) {
+        res.status(403).json({ error: 'No tienes acceso para eliminar este proyecto.' });
+        return;
+      }
       await deleteProyectoRecord(req.params.id);
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Proyecto ${req.params.id} eliminado.`, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error eliminando proyecto.' });
@@ -269,8 +550,16 @@ async function startServer() {
   // ============================================================================
   app.post('/api/crm/clientes', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
-      const created = await createClienteRecord(req.body || {});
-      const data = await getFullCrmData();
+      if (!actorHasModule(req, 'clientes') && !actorHasModule(req, 'comunicaciones')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Clientes.' });
+        return;
+      }
+      const payload = { ...(req.body || {}) };
+      if (req.crmActor?.scope === 'assigned' && !String(payload.responsable || '').trim()) {
+        payload.responsable = req.crmActor.nombre;
+      }
+      const created = await createClienteRecord(payload);
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Cliente ${created.empresa} agregado.`, item: created, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error creando cliente.' });
@@ -279,8 +568,17 @@ async function startServer() {
 
   app.patch('/api/crm/clientes/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorHasModule(req, 'clientes')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Clientes.' });
+        return;
+      }
+      const scoped = await getScopedCrmContext(req.crmActor!);
+      if (!scoped.data.clientes.some((c) => c.id === req.params.id)) {
+        res.status(403).json({ error: 'No tienes acceso para modificar este cliente.' });
+        return;
+      }
       await updateClienteRecord(req.params.id, req.body || {});
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Cliente ${req.params.id} actualizado.`, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error actualizando cliente.' });
@@ -289,8 +587,17 @@ async function startServer() {
 
   app.delete('/api/crm/clientes/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorHasModule(req, 'clientes')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Clientes.' });
+        return;
+      }
+      const scoped = await getScopedCrmContext(req.crmActor!);
+      if (!scoped.data.clientes.some((c) => c.id === req.params.id)) {
+        res.status(403).json({ error: 'No tienes acceso para eliminar este cliente.' });
+        return;
+      }
       await deleteClienteRecord(req.params.id);
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Cliente ${req.params.id} eliminado.`, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error eliminando cliente.' });
@@ -302,8 +609,25 @@ async function startServer() {
   // ============================================================================
   app.post('/api/crm/contactos', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
-      const created = await createContactoRecord(req.body || {});
-      const data = await getFullCrmData();
+      if (!actorHasModule(req, 'clientes') && !actorHasModule(req, 'comunicaciones')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Contactos.' });
+        return;
+      }
+      const payload = { ...(req.body || {}) };
+      if (req.crmActor?.scope === 'assigned') {
+        const scoped = await getScopedCrmContext(req.crmActor);
+        const empLow = String(payload.empresa || '').trim().toLowerCase();
+        const cid = String(payload.clienteId || '').trim();
+        const allowedClient =
+          (cid && scoped.visibleClientIds.has(cid)) ||
+          (empLow && scoped.visibleClientNames.has(empLow));
+        if (!allowedClient) {
+          res.status(403).json({ error: 'Solo puedes crear contactos para clientes asignados.' });
+          return;
+        }
+      }
+      const created = await createContactoRecord(payload);
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Contacto ${created.nombre} agregado.`, item: created, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error creando contacto.' });
@@ -312,8 +636,17 @@ async function startServer() {
 
   app.patch('/api/crm/contactos/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorHasModule(req, 'clientes')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Contactos.' });
+        return;
+      }
+      const scoped = await getScopedCrmContext(req.crmActor!);
+      if (!scoped.data.contactos.some((ct) => ct.id === req.params.id)) {
+        res.status(403).json({ error: 'No tienes acceso para modificar este contacto.' });
+        return;
+      }
       await updateContactoRecord(req.params.id, req.body || {});
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Contacto ${req.params.id} actualizado.`, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error actualizando contacto.' });
@@ -322,8 +655,17 @@ async function startServer() {
 
   app.delete('/api/crm/contactos/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorHasModule(req, 'clientes')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Contactos.' });
+        return;
+      }
+      const scoped = await getScopedCrmContext(req.crmActor!);
+      if (!scoped.data.contactos.some((ct) => ct.id === req.params.id)) {
+        res.status(403).json({ error: 'No tienes acceso para eliminar este contacto.' });
+        return;
+      }
       await deleteContactoRecord(req.params.id);
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Contacto ${req.params.id} eliminado.`, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error eliminando contacto.' });
@@ -335,12 +677,26 @@ async function startServer() {
   // ============================================================================
   app.post('/api/crm/comunicaciones', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
-      const created = await createComunicacionRecord(req.body || {});
-      const data = await getFullCrmData();
+      if (
+        !actorHasModule(req, 'comunicaciones') &&
+        !actorHasModule(req, 'clientes') &&
+        !actorHasModule(req, 'proyectos') &&
+        !actorHasModule(req, 'dashboard')
+      ) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Comunicaciones.' });
+        return;
+      }
+      const payload = { ...(req.body || {}) };
+      payload.ownerEmail = req.crmActor?.email || '';
+      if (req.crmActor?.scope === 'assigned' && !String(payload.responsable || '').trim()) {
+        payload.responsable = req.crmActor.nombre;
+      }
+      const created = await createComunicacionRecord(payload);
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({
         message:
           created.estadoRevision === 'por_revisar'
-            ? 'Comunicación ingresada a bandeja "A revisar".'
+            ? 'Comunicación ingresada a tu bandeja privada "A revisar".'
             : 'Comunicación guardada en Bitácora.',
         item: created,
         data,
@@ -352,8 +708,19 @@ async function startServer() {
 
   app.patch('/api/crm/comunicaciones/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
-      await updateComunicacionRecord(req.params.id, req.body || {});
-      const data = await getFullCrmData();
+      if (!actorHasModule(req, 'comunicaciones') && !actorHasModule(req, 'dashboard')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Comunicaciones.' });
+        return;
+      }
+      const scoped = await getScopedCrmContext(req.crmActor!);
+      if (!scoped.data.comunicaciones.some((m) => m.id === req.params.id)) {
+        res.status(403).json({ error: 'No tienes acceso para modificar esta comunicación.' });
+        return;
+      }
+      const updates = { ...(req.body || {}) };
+      delete updates.ownerEmail;
+      await updateComunicacionRecord(req.params.id, updates);
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Registro ${req.params.id} actualizado.`, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error actualizando comunicación.' });
@@ -362,8 +729,17 @@ async function startServer() {
 
   app.delete('/api/crm/comunicaciones/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorHasModule(req, 'comunicaciones')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Comunicaciones.' });
+        return;
+      }
+      const scoped = await getScopedCrmContext(req.crmActor!);
+      if (!scoped.data.comunicaciones.some((m) => m.id === req.params.id)) {
+        res.status(403).json({ error: 'No tienes acceso para eliminar esta comunicación.' });
+        return;
+      }
       await deleteComunicacionRecord(req.params.id);
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Registro ${req.params.id} eliminado.`, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error eliminando comunicación.' });
@@ -375,19 +751,92 @@ async function startServer() {
   // ============================================================================
   app.post('/api/crm/entregables', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorHasModule(req, 'entregables') && !actorHasModule(req, 'proyectos')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Entregables.' });
+        return;
+      }
       const body = req.body || {};
+      const actor = req.crmActor!;
+      const scoped = await getScopedCrmContext(actor);
+      const allRootFolders = scoped.full.driveRootFolders || [];
+
+      const requestedRootKey = String(body.rootFolderKey || '').trim();
+      const matchedRootByKey = requestedRootKey
+        ? allRootFolders.find((f) => f.id === requestedRootKey)
+        : null;
+      const matchedRootByPath = matchDriveRootFolderByPath(body.folderPath, allRootFolders);
+      const targetRoot = matchedRootByKey || matchedRootByPath;
+
+      if (!actor.isAdmin) {
+        if (targetRoot) {
+          if (!actor.allowedFolders.includes(targetRoot.id)) {
+            res.status(403).json({
+              error: `Tu perfil no tiene permisos para guardar documentos en "${targetRoot.name}".`,
+            });
+            return;
+          }
+        } else if (!actor.allowedFolders.includes('clientes')) {
+          res.status(403).json({
+            error: 'Tu perfil no tiene acceso a la carpeta Clientes.',
+          });
+          return;
+        }
+
+        if (actor.scope === 'assigned') {
+          const cleanCliente = String(body.cliente || '').trim().toLowerCase();
+          if (cleanCliente && !scoped.visibleClientNames.has(cleanCliente)) {
+            res.status(403).json({
+              error: 'Solo puedes registrar documentos para clientes asignados.',
+            });
+            return;
+          }
+        }
+      }
+
       const wsToken = extractWorkspaceToken(req);
       let driveUrl = sanitizeHttpsUrl(body.driveUrl || '');
       let previewUrl = '';
       let driveFileId = String(body.driveFileId || '').trim();
       let mimeType = String(body.fileMimeType || body.mimeType || '').trim();
+      const targetUploadFolderId = body.targetFolderId
+        ? String(body.targetFolderId).trim()
+        : body.folderId
+        ? String(body.folderId).trim()
+        : targetRoot?.driveFolderId || '';
+      const effectiveUploadFolderId =
+        targetUploadFolderId || extractDriveFileId(body.projectDriveUrl || '');
 
       if (body.fileBase64 && body.fileName && wsToken) {
+        if (!actor.isAdmin) {
+          if (!effectiveUploadFolderId) {
+            res.status(403).json({
+              error: 'Debes seleccionar una carpeta Drive autorizada para subir archivos.',
+            });
+            return;
+          }
+          const allowedRoots = allRootFolders.filter((f) => actor.allowedFolders.includes(f.id));
+          const { allowedAncestorIds } = await resolveAllowedDriveAncestors(wsToken, allowedRoots, {
+            scopeAll: actor.scope === 'all',
+            visibleClientNames: scoped.visibleClientNames,
+            visibleProjectDriveUrls: scoped.data.proyectos.map((p) => p.driveUrl).filter(Boolean),
+          });
+          const allowedTarget = await verifyDriveFolderDescendant(
+            wsToken,
+            effectiveUploadFolderId,
+            allowedAncestorIds
+          );
+          if (!allowedTarget) {
+            res.status(403).json({
+              error: 'No tienes permisos para subir archivos dentro de la carpeta Drive seleccionada.',
+            });
+            return;
+          }
+        }
         const uploaded = await uploadFileToDrive(wsToken, {
           fileName: String(body.fileName),
           fileMimeType: mimeType || 'application/octet-stream',
           fileBase64: String(body.fileBase64),
-          folderId: body.folderId ? String(body.folderId) : undefined,
+          folderId: effectiveUploadFolderId || undefined,
           projectDriveUrl: body.projectDriveUrl ? String(body.projectDriveUrl) : undefined,
         });
         driveUrl = uploaded.driveUrl;
@@ -396,15 +845,27 @@ async function startServer() {
         mimeType = uploaded.mimeType;
       }
 
+      const defaultFolderPath = targetRoot
+        ? targetRoot.kind === 'clients' && String(body.cliente || '').trim()
+          ? `${targetRoot.name} / ${String(body.cliente).trim()}`
+          : targetRoot.name
+        : String(body.cliente || '').trim()
+        ? `Clientes / ${String(body.cliente).trim()}`
+        : '';
+
       const created = await createEntregableRecord({
         ...body,
+        folderPath: String(body.folderPath || '').trim() || defaultFolderPath,
+        responsable:
+          String(body.responsable || '').trim() ||
+          (req.crmActor?.scope === 'assigned' ? req.crmActor.nombre : ''),
         estado: body.estadoDoc || body.estado || 'Borrador',
         driveUrl,
         previewUrl,
         driveFileId: driveFileId || undefined,
         mimeType,
       });
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Documento "${created.titulo}" registrado.`, item: created, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error creando entregable.' });
@@ -413,12 +874,39 @@ async function startServer() {
 
   app.patch('/api/crm/entregables/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorHasModule(req, 'entregables') && !actorHasModule(req, 'proyectos')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Entregables.' });
+        return;
+      }
+      const actor = req.crmActor!;
+      const scoped = await getScopedCrmContext(actor);
+      if (!scoped.data.entregables.some((d) => d.id === req.params.id)) {
+        res.status(403).json({ error: 'No tienes acceso para modificar este entregable.' });
+        return;
+      }
       const body = req.body || {};
+      if (!actor.isAdmin && (body.folderPath !== undefined || body.rootFolderKey !== undefined)) {
+        const allRootFolders = scoped.full.driveRootFolders || [];
+        const reqKey = String(body.rootFolderKey || '').trim();
+        const destRoot =
+          (reqKey ? allRootFolders.find((f) => f.id === reqKey) : null) ||
+          matchDriveRootFolderByPath(body.folderPath, allRootFolders);
+        if (destRoot && !actor.allowedFolders.includes(destRoot.id)) {
+          res.status(403).json({
+            error: `Tu perfil no tiene permisos para mover documentos a "${destRoot.name}".`,
+          });
+          return;
+        }
+        if (!destRoot && !actor.allowedFolders.includes('clientes')) {
+          res.status(403).json({ error: 'Tu perfil no tiene acceso a la carpeta Clientes.' });
+          return;
+        }
+      }
       await updateEntregableRecord(req.params.id, {
         ...body,
         estado: body.estadoDoc ?? body.estado,
       });
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Entregable ${req.params.id} actualizado.`, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error actualizando entregable.' });
@@ -427,6 +915,15 @@ async function startServer() {
 
   app.delete('/api/crm/entregables/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorHasModule(req, 'entregables')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Entregables.' });
+        return;
+      }
+      const scoped = await getScopedCrmContext(req.crmActor!);
+      if (!scoped.data.entregables.some((d) => d.id === req.params.id)) {
+        res.status(403).json({ error: 'No tienes acceso para eliminar este entregable.' });
+        return;
+      }
       const deleteFromDrive = req.query.trashDrive === '1';
       const wsToken = extractWorkspaceToken(req);
       const { driveFileId } = await deleteEntregableRecord(req.params.id);
@@ -437,7 +934,7 @@ async function startServer() {
           // ignore Drive trash permission errors if record already deleted
         }
       }
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Entregable ${req.params.id} eliminado.`, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error eliminando entregable.' });
@@ -449,8 +946,22 @@ async function startServer() {
   // ============================================================================
   app.post('/api/crm/hitos', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (
+        !actorHasModule(req, 'calendario') &&
+        !actorHasModule(req, 'dashboard') &&
+        !actorHasModule(req, 'proyectos') &&
+        !actorHasModule(req, 'comunicaciones') &&
+        !actorHasModule(req, 'clientes')
+      ) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso para crear hitos.' });
+        return;
+      }
       const wsToken = extractWorkspaceToken(req);
-      let created = await createHitoRecord(req.body || {});
+      const payload = { ...(req.body || {}) };
+      if (req.crmActor?.scope === 'assigned' && !String(payload.participantes || '').trim()) {
+        payload.participantes = req.crmActor.nombre;
+      }
+      let created = await createHitoRecord(payload);
       if (wsToken && created.syncCalendar !== 'Solo CRM') {
         try {
           const googleEventId = await upsertCalendarEventForHito(wsToken, created);
@@ -461,7 +972,7 @@ async function startServer() {
           console.warn('Auto Calendar upsert skipped:', err);
         }
       }
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Hito "${created.titulo}" guardado.`, item: created, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error creando hito.' });
@@ -470,6 +981,15 @@ async function startServer() {
 
   app.patch('/api/crm/hitos/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorHasModule(req, 'calendario') && !actorHasModule(req, 'dashboard')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Calendario.' });
+        return;
+      }
+      const scoped = await getScopedCrmContext(req.crmActor!);
+      if (!scoped.data.calendario.some((h) => h.id === req.params.id)) {
+        res.status(403).json({ error: 'No tienes acceso para modificar este hito.' });
+        return;
+      }
       const wsToken = extractWorkspaceToken(req);
       const body = req.body || {};
       const updated = await updateHitoRecord(req.params.id, {
@@ -484,7 +1004,7 @@ async function startServer() {
           console.warn('Auto Calendar patch skipped:', err);
         }
       }
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Hito ${req.params.id} actualizado.`, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error actualizando hito.' });
@@ -493,6 +1013,15 @@ async function startServer() {
 
   app.delete('/api/crm/hitos/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorHasModule(req, 'calendario')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Calendario.' });
+        return;
+      }
+      const scoped = await getScopedCrmContext(req.crmActor!);
+      if (!scoped.data.calendario.some((h) => h.id === req.params.id)) {
+        res.status(403).json({ error: 'No tienes acceso para eliminar este hito.' });
+        return;
+      }
       const wsToken = extractWorkspaceToken(req);
       const { googleEventId } = await deleteHitoRecord(req.params.id);
       if (googleEventId && wsToken) {
@@ -502,7 +1031,7 @@ async function startServer() {
           console.warn('Calendar delete skipped:', err);
         }
       }
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Hito ${req.params.id} eliminado.`, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error eliminando hito.' });
@@ -510,12 +1039,16 @@ async function startServer() {
   });
 
   // ============================================================================
-  // TESORERÍA CRUD
+  // TESORERÍA CRUD (FINANZAS MODULE REQUIRED)
   // ============================================================================
   app.post('/api/crm/tesoreria', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorCanViewFinanzas(req)) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Finanzas & Pagos.' });
+        return;
+      }
       const created = await createTesoreriaRecord(req.body || {});
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Movimiento ${created.id} creado en Tesorería.`, item: created, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error creando movimiento.' });
@@ -524,8 +1057,12 @@ async function startServer() {
 
   app.patch('/api/crm/tesoreria/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorCanViewFinanzas(req)) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Finanzas & Pagos.' });
+        return;
+      }
       await updateTesoreriaRecord(req.params.id, req.body || {});
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Movimiento ${req.params.id} actualizado.`, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error actualizando movimiento.' });
@@ -534,8 +1071,12 @@ async function startServer() {
 
   app.delete('/api/crm/tesoreria/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorCanViewFinanzas(req)) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Finanzas & Pagos.' });
+        return;
+      }
       await deleteTesoreriaRecord(req.params.id);
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Movimiento ${req.params.id} eliminado.`, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error eliminando movimiento.' });
@@ -547,13 +1088,271 @@ async function startServer() {
   // ============================================================================
   app.put('/api/crm/catalog', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!req.isAuthorizedAdmin) {
+        res.status(403).json({ error: 'Solo un administrador puede modificar Variables & Catálogo.' });
+        return;
+      }
       const columns = Array.isArray(req.body?.columns) ? req.body.columns : [];
       const sheetOptions = req.body?.sheetOptions || {};
       await saveCatalogVariablesRecord(columns, sheetOptions);
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: 'Variables de Parámetros & Catálogo guardadas.', data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error guardando catálogo.' });
+    }
+  });
+
+  // ============================================================================
+  // ROLE PROFILES & MODULE PERMISSIONS
+  // ============================================================================
+  app.get('/api/crm/role-profiles', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const profiles = await getOrInitializeRoleProfiles();
+      res.json({
+        profiles,
+        isAdmin: Boolean(req.isAuthorizedAdmin),
+      });
+    } catch (error: unknown) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Error cargando perfiles.',
+      });
+    }
+  });
+
+  app.post('/api/crm/role-profiles', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      if (!req.isAuthorizedAdmin) {
+        res.status(403).json({ error: 'Solo un administrador puede crear perfiles.' });
+        return;
+      }
+      const profiles = await saveRoleProfile({
+        name: String(req.body?.name || ''),
+        description: String(req.body?.description || ''),
+        scope: req.body?.scope === 'all' ? 'all' : 'assigned',
+        canViewCompanyInbox: Boolean(req.body?.canViewCompanyInbox),
+        canUseAgent: Boolean(req.body?.canUseAgent),
+        modules: Array.isArray(req.body?.modules) ? req.body.modules : [],
+        allowedFolders: Array.isArray(req.body?.allowedFolders) ? req.body.allowedFolders : undefined,
+      });
+      res.json({
+        profiles,
+        message: 'Perfil creado y permisos guardados.',
+      });
+    } catch (error: unknown) {
+      if (error instanceof UserAccessError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Error creando perfil.',
+      });
+    }
+  });
+
+  app.put('/api/crm/role-profiles/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      if (!req.isAuthorizedAdmin) {
+        res.status(403).json({ error: 'Solo un administrador puede editar permisos de perfiles.' });
+        return;
+      }
+      const id = decodeURIComponent(req.params.id || '').trim();
+      const profiles = await saveRoleProfile({
+        id,
+        name: String(req.body?.name || id),
+        description: req.body?.description !== undefined ? String(req.body.description) : undefined,
+        scope: req.body?.scope === 'all' ? 'all' : 'assigned',
+        canViewCompanyInbox:
+          typeof req.body?.canViewCompanyInbox === 'boolean'
+            ? req.body.canViewCompanyInbox
+            : undefined,
+        canUseAgent:
+          typeof req.body?.canUseAgent === 'boolean'
+            ? req.body.canUseAgent
+            : undefined,
+        modules: Array.isArray(req.body?.modules) ? req.body.modules : [],
+        allowedFolders: Array.isArray(req.body?.allowedFolders) ? req.body.allowedFolders : undefined,
+      });
+      res.json({
+        profiles,
+        message: `Permisos del perfil "${id}" actualizados.`,
+      });
+    } catch (error: unknown) {
+      if (error instanceof UserAccessError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Error actualizando perfil.',
+      });
+    }
+  });
+
+  app.delete('/api/crm/role-profiles/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      if (!req.isAuthorizedAdmin) {
+        res.status(403).json({ error: 'Solo un administrador puede eliminar perfiles.' });
+        return;
+      }
+      const id = decodeURIComponent(req.params.id || '').trim();
+      const profiles = await deleteRoleProfile(id);
+      res.json({
+        profiles,
+        message: `Perfil "${id}" eliminado.`,
+      });
+    } catch (error: unknown) {
+      if (error instanceof UserAccessError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Error eliminando perfil.',
+      });
+    }
+  });
+
+  // ============================================================================
+  // DRIVE ROOT FOLDERS & FOLDER ACCESS PERMISSIONS
+  // ============================================================================
+  app.get('/api/crm/drive-folders', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const folders = await getOrInitializeDriveRootFolders();
+      if (req.isAuthorizedAdmin) {
+        const profiles = await getOrInitializeRoleProfiles(folders);
+        res.json({ folders, profiles, isAdmin: true });
+        return;
+      }
+      const allowedSet = new Set(req.crmActor?.allowedFolders || []);
+      res.json({
+        folders: folders.filter((f) => allowedSet.has(f.id)),
+        isAdmin: false,
+      });
+    } catch (error: unknown) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Error cargando carpetas raíz.',
+      });
+    }
+  });
+
+  app.post('/api/crm/drive-folders', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      if (!req.isAuthorizedAdmin) {
+        res.status(403).json({ error: 'Solo un administrador puede crear carpetas raíz.' });
+        return;
+      }
+      const { folders, profiles } = await saveDriveRootFolder({
+        name: String(req.body?.name || ''),
+        description: String(req.body?.description || ''),
+        kind: req.body?.kind === 'clients' ? 'clients' : 'drive_folder',
+        driveUrlOrId: String(req.body?.driveUrlOrId || req.body?.driveUrl || ''),
+        grantToProfiles: Array.isArray(req.body?.grantToProfiles) ? req.body.grantToProfiles : undefined,
+      });
+      const data = await getScopedCrmData(req.crmActor!);
+      res.json({
+        folders,
+        profiles,
+        data,
+        message: `Carpeta raíz "${req.body?.name}" configurada.`,
+      });
+    } catch (error: unknown) {
+      if (error instanceof UserAccessError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Error creando carpeta raíz.',
+      });
+    }
+  });
+
+  app.put('/api/crm/drive-folders/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      if (!req.isAuthorizedAdmin) {
+        res.status(403).json({ error: 'Solo un administrador puede editar carpetas raíz.' });
+        return;
+      }
+      const id = decodeURIComponent(req.params.id || '').trim();
+      const { folders, profiles } = await saveDriveRootFolder({
+        id,
+        name: String(req.body?.name || id),
+        description: req.body?.description !== undefined ? String(req.body.description) : undefined,
+        driveUrlOrId:
+          req.body?.driveUrlOrId !== undefined
+            ? String(req.body.driveUrlOrId || '')
+            : req.body?.driveUrl !== undefined
+            ? String(req.body.driveUrl || '')
+            : undefined,
+        grantToProfiles: Array.isArray(req.body?.grantToProfiles) ? req.body.grantToProfiles : undefined,
+      });
+      const data = await getScopedCrmData(req.crmActor!);
+      res.json({
+        folders,
+        profiles,
+        data,
+        message: 'Carpeta raíz actualizada.',
+      });
+    } catch (error: unknown) {
+      if (error instanceof UserAccessError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Error actualizando carpeta raíz.',
+      });
+    }
+  });
+
+  app.put('/api/crm/drive-folders/:id/access', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      if (!req.isAuthorizedAdmin) {
+        res.status(403).json({ error: 'Solo un administrador puede modificar accesos de carpetas.' });
+        return;
+      }
+      const id = decodeURIComponent(req.params.id || '').trim();
+      const allowedProfileIds = Array.isArray(req.body?.allowedProfileIds)
+        ? req.body.allowedProfileIds.map((x: unknown) => String(x || ''))
+        : [];
+      const { folders, profiles } = await updateFolderProfileAccess(id, allowedProfileIds);
+      const data = await getScopedCrmData(req.crmActor!);
+      res.json({
+        folders,
+        profiles,
+        data,
+        message: 'Permisos de carpeta actualizados.',
+      });
+    } catch (error: unknown) {
+      if (error instanceof UserAccessError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Error actualizando permisos de carpeta.',
+      });
+    }
+  });
+
+  app.delete('/api/crm/drive-folders/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      if (!req.isAuthorizedAdmin) {
+        res.status(403).json({ error: 'Solo un administrador puede eliminar carpetas raíz.' });
+        return;
+      }
+      const id = decodeURIComponent(req.params.id || '').trim();
+      const { folders, profiles } = await deleteDriveRootFolder(id);
+      const data = await getScopedCrmData(req.crmActor!);
+      res.json({
+        folders,
+        profiles,
+        data,
+        message: 'Carpeta raíz eliminada.',
+      });
+    } catch (error: unknown) {
+      if (error instanceof UserAccessError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Error eliminando carpeta raíz.',
+      });
     }
   });
 
@@ -562,11 +1361,19 @@ async function startServer() {
   // ============================================================================
   app.get('/api/crm/authorized-users', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
-      const actorEmail = req.dbUser?.email || req.user?.email || '';
-      const users = await getOrInitializeAuthorizedUsers(actorEmail, req.dbUser?.nombre);
+      const actorEmail = (req.dbUser?.email || req.user?.email || '').trim().toLowerCase();
+      const [users, profiles] = await Promise.all([
+        getOrInitializeAuthorizedUsers(actorEmail, req.dbUser?.nombre),
+        getOrInitializeRoleProfiles(),
+      ]);
+      const isAdmin = Boolean(req.isAuthorizedAdmin);
+      const visibleUsers = isAdmin
+        ? users
+        : users.filter((u) => u.email.trim().toLowerCase() === actorEmail);
       res.json({
-        users,
-        isAdmin: Boolean(req.isAuthorizedAdmin),
+        users: visibleUsers,
+        profiles,
+        isAdmin,
         currentEmail: actorEmail,
       });
     } catch (error: unknown) {
@@ -585,11 +1392,11 @@ async function startServer() {
       const actorEmail = req.dbUser?.email || req.user?.email || '';
       const email = String(req.body?.email || '').trim();
       const nombre = String(req.body?.nombre || '').trim();
-      const rol = req.body?.rol === 'Admin' ? 'Admin' : 'Consultor';
+      const rol = String(req.body?.rol || 'Consultor').trim();
       const users = await addAuthorizedUser(actorEmail, { email, nombre, rol });
       res.json({
         users,
-        message: `Usuario ${email.toLowerCase()} autorizado como ${rol}.`,
+        message: `Usuario ${email.toLowerCase()} autorizado con perfil ${rol}.`,
       });
     } catch (error: unknown) {
       if (error instanceof UserAccessError) {
@@ -610,11 +1417,11 @@ async function startServer() {
       }
       const actorEmail = req.dbUser?.email || req.user?.email || '';
       const email = String(req.body?.email || '').trim();
-      const rol = req.body?.rol === 'Admin' ? 'Admin' : 'Consultor';
+      const rol = String(req.body?.rol || 'Consultor').trim();
       const users = await updateAuthorizedUserRole(actorEmail, email, rol);
       res.json({
         users,
-        message: `Rol de ${email.toLowerCase()} actualizado a ${rol}.`,
+        message: `Perfil de ${email.toLowerCase()} actualizado a ${rol}.`,
       });
     } catch (error: unknown) {
       if (error instanceof UserAccessError) {
@@ -622,7 +1429,7 @@ async function startServer() {
         return;
       }
       res.status(500).json({
-        error: error instanceof Error ? error.message : 'Error actualizando rol de usuario.',
+        error: error instanceof Error ? error.message : 'Error actualizando perfil de usuario.',
       });
     }
   });
@@ -656,12 +1463,21 @@ async function startServer() {
   // ============================================================================
   app.post('/api/workspace/gmail/sync', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorHasModule(req, 'comunicaciones')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Comunicaciones.' });
+        return;
+      }
       const wsToken = extractWorkspaceToken(req);
       if (!wsToken) {
         res.status(400).json({ error: 'Falta permiso de Google Workspace en esta sesión.' });
         return;
       }
-      const result = await syncGmailMessagesToDb(wsToken, req.dbUser?.email || req.user?.email || '', req.body || {});
+      const result = await syncGmailMessagesToDb(
+        wsToken,
+        req.dbUser?.email || req.user?.email || '',
+        req.body || {},
+        req.crmActor
+      );
       res.json(result);
     } catch (error: unknown) {
       const status = (error as { status?: number })?.status;
@@ -673,6 +1489,15 @@ async function startServer() {
 
   app.post('/api/workspace/gmail/send', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (
+        !actorHasModule(req, 'comunicaciones') &&
+        !actorHasModule(req, 'clientes') &&
+        !actorHasModule(req, 'proyectos') &&
+        !actorHasModule(req, 'dashboard')
+      ) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso para enviar correos.' });
+        return;
+      }
       const wsToken = extractWorkspaceToken(req);
       if (!wsToken) {
         res.status(400).json({ error: 'Falta permiso de Google Workspace en esta sesión.' });
@@ -698,8 +1523,9 @@ async function startServer() {
         fechaLimite: new Date().toISOString().slice(0, 10),
         estadoRevision: 'aprobado',
         origenIngesta: 'gmail',
+        ownerEmail: req.crmActor?.email || '',
       });
-      const data = await getFullCrmData();
+      const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Correo enviado vía Gmail a ${req.body?.to} y registrado en Bitácora.`, data });
     } catch (error: unknown) {
       const status = (error as { status?: number })?.status;
@@ -711,16 +1537,33 @@ async function startServer() {
 
   app.post('/api/workspace/drive/list', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorHasModule(req, 'entregables') && !actorHasModule(req, 'proyectos')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Entregables & Drive.' });
+        return;
+      }
       const wsToken = extractWorkspaceToken(req);
       if (!wsToken) {
         res.status(400).json({ error: 'Falta permiso de Google Workspace en esta sesión.' });
         return;
       }
-      const listing = await listDriveFolderItems(wsToken, req.body || {});
+      const scoped = await getScopedCrmContext(req.crmActor!);
+      const listing = await listDriveFolderItems(wsToken, {
+        ...(req.body || {}),
+        actor: req.crmActor,
+        allRootFolders: scoped.full.driveRootFolders || [],
+        visibleClientNames: scoped.visibleClientNames,
+        visibleProjectDriveUrls: scoped.data.proyectos.map((p) => p.driveUrl).filter(Boolean),
+      });
       res.json(listing);
     } catch (error: unknown) {
-      const status = (error as { status?: number })?.status;
-      res.status(status === 401 || status === 403 ? 401 : 500).json({
+      const errObj = error as { status?: number; code?: string };
+      if (errObj?.code === 'FOLDER_FORBIDDEN') {
+        res.status(403).json({
+          error: error instanceof Error ? error.message : 'No tienes acceso a esta carpeta.',
+        });
+        return;
+      }
+      res.status(errObj?.status === 401 || errObj?.status === 403 ? 401 : 500).json({
         error: error instanceof Error ? error.message : 'Error listando Google Drive.',
       });
     }
@@ -728,15 +1571,37 @@ async function startServer() {
 
   app.post('/api/workspace/drive/sync', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorHasModule(req, 'entregables') && !actorHasModule(req, 'proyectos')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Entregables & Drive.' });
+        return;
+      }
       const wsToken = extractWorkspaceToken(req);
       if (!wsToken) {
         res.status(400).json({ error: 'Falta permiso de Google Workspace en esta sesión.' });
         return;
       }
+      const scoped = await getScopedCrmContext(req.crmActor!);
+      const clienteFilter = req.body?.cliente ? String(req.body.cliente).trim() : '';
+      if (
+        clienteFilter &&
+        req.crmActor &&
+        !req.crmActor.isAdmin &&
+        req.crmActor.scope === 'assigned' &&
+        !scoped.visibleClientNames.has(clienteFilter.toLowerCase())
+      ) {
+        res.status(403).json({ error: 'No tienes acceso para sincronizar carpetas de este cliente.' });
+        return;
+      }
       const result = await syncDriveFilesToDb(
         wsToken,
         req.dbUser?.nombre || 'Consultor Outside',
-        req.body?.cliente ? String(req.body.cliente) : undefined
+        clienteFilter || undefined,
+        req.crmActor,
+        {
+          allRootFolders: scoped.full.driveRootFolders || [],
+          visibleClientNames: scoped.visibleClientNames,
+          visibleProjectIds: scoped.visibleProjectIds,
+        }
       );
       res.json(result);
     } catch (error: unknown) {
@@ -749,17 +1614,109 @@ async function startServer() {
 
   app.post('/api/workspace/calendar/sync', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
+      if (!actorHasModule(req, 'calendario') && !actorHasModule(req, 'dashboard')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Calendario & Hitos.' });
+        return;
+      }
       const wsToken = extractWorkspaceToken(req);
       if (!wsToken) {
         res.status(400).json({ error: 'Falta permiso de Google Workspace en esta sesión.' });
         return;
       }
-      const result = await syncCalendarBidirectional(wsToken);
+      const result = await syncCalendarBidirectional(wsToken, req.crmActor);
       res.json(result);
     } catch (error: unknown) {
       const status = (error as { status?: number })?.status;
       res.status(status === 401 || status === 403 ? 401 : 500).json({
         error: error instanceof Error ? error.message : 'Error sincronizando Google Calendar.',
+      });
+    }
+  });
+
+  // ============================================================================
+  // SIWA AI AGENT (GEMINI SERVER-SIDE WITH RBAC & EXPLICIT CONFIRMATIONS)
+  // ============================================================================
+  app.post('/api/agent/chat', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const actor = req.crmActor;
+      const uid = req.user?.uid;
+      if (!actor || !uid) {
+        res.status(401).json({ error: 'Sesión inválida.' });
+        return;
+      }
+      if (!actor.isAdmin && !actor.canUseAgent) {
+        res.status(403).json({
+          error: 'Tu perfil no tiene habilitado el acceso al asistente IA (Siwa).',
+        });
+        return;
+      }
+      if (!checkAgentRateLimit(uid)) {
+        res.status(429).json({
+          error: 'Has enviado muchas consultas a Siwa en poco tiempo. Espera unos minutos.',
+        });
+        return;
+      }
+
+      const message = String(req.body?.message || '');
+      const history = Array.isArray(req.body?.history) ? req.body.history : [];
+      const activeView = typeof req.body?.activeView === 'string' ? (req.body.activeView as NavViewId) : undefined;
+
+      const result = await runSiwaChatTurn({
+        uid,
+        actor,
+        message,
+        history,
+        activeView,
+      });
+      res.json(result);
+    } catch (error: unknown) {
+      if (error instanceof SiwaAgentError) {
+        res.status(error.status).json({ error: error.message, code: error.code });
+        return;
+      }
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'No se pudo procesar tu consulta con Siwa.',
+      });
+    }
+  });
+
+  app.post('/api/agent/confirm', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const actor = req.crmActor;
+      const uid = req.user?.uid;
+      if (!actor || !uid) {
+        res.status(401).json({ error: 'Sesión inválida.' });
+        return;
+      }
+      if (!actor.isAdmin && !actor.canUseAgent) {
+        res.status(403).json({
+          error: 'Tu perfil no tiene habilitado el acceso al asistente IA (Siwa).',
+        });
+        return;
+      }
+
+      const proposalId = String(req.body?.proposalId || '').trim();
+      const action = req.body?.action === 'cancel' ? 'cancel' : 'confirm';
+      if (!proposalId) {
+        res.status(400).json({ error: 'Falta el identificador de la propuesta a confirmar.' });
+        return;
+      }
+
+      const result = await executeConfirmedSiwaProposal({
+        proposalId,
+        action,
+        uid,
+        actor,
+        workspaceToken: extractWorkspaceToken(req),
+      });
+      res.json(result);
+    } catch (error: unknown) {
+      if (error instanceof SiwaAgentError) {
+        res.status(error.status).json({ error: error.message, code: error.code });
+        return;
+      }
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'No se pudo ejecutar la acción confirmada.',
       });
     }
   });

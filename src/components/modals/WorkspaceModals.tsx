@@ -18,6 +18,10 @@ import {
   ShieldCheck,
   PersonPlus,
   ListUl,
+  Folder2Open,
+  GeoAlt,
+  Crosshair,
+  Database,
 } from 'react-bootstrap-icons';
 import {
   AppData,
@@ -27,11 +31,15 @@ import {
   CatalogColumn,
   Cliente,
   Contacto,
+  DriveRootFolderConfig,
   Hito,
+  NavViewId,
   Proyecto,
   RoadmapChannelId,
   RoadmapLaneId,
   RoadmapPreset,
+  RoleProfile,
+  RoleScope,
   SheetOptions,
   ThemeMode,
 } from '../../types';
@@ -41,6 +49,7 @@ import {
   buildProyectoSelectOptions,
   DEFAULT_CATALOG_COLUMNS,
   DEFAULT_CATALOG_FALLBACKS,
+  DEFAULT_DRIVE_ROOT_FOLDERS,
   getUserInitials,
   mergeSelectOptions,
   normalizeProfilePhotoUrl,
@@ -50,9 +59,17 @@ import {
 } from '../../services/api';
 import {
   addCloudAuthorizedUser,
+  createCloudDriveRootFolder,
+  createCloudRoleProfile,
   deleteCloudAuthorizedUser,
+  deleteCloudDriveRootFolder,
+  deleteCloudRoleProfile,
   fetchAuthorizedUsers,
+  fetchDriveRootFolders,
+  geocodeLocationInput,
   updateCloudAuthorizedUserRole,
+  updateCloudDriveRootFolder,
+  updateCloudRoleProfile,
 } from '../../services/cloudApi';
 
 /* ============================================================================
@@ -419,164 +436,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 };
 
 /* ============================================================================
-   2. CONFIG MODAL (GOOGLE WORKSPACE CONNECTION + VARIABLES ACCESS)
-============================================================================ */
-interface ConfigModalProps {
-  open: boolean;
-  onClose: () => void;
-  authUser: AuthUser | null;
-  hasWorkspaceToken: boolean;
-  onReconnectWorkspace: () => Promise<void>;
-  onOpenLogin: () => void;
-  onOpenVariables?: () => void;
-}
-
-export const ConfigModal: React.FC<ConfigModalProps> = ({
-  open,
-  onClose,
-  authUser,
-  hasWorkspaceToken,
-  onReconnectWorkspace,
-  onOpenLogin,
-  onOpenVariables,
-}) => {
-  const [reconnecting, setReconnecting] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setFeedback(null);
-    }
-  }, [open]);
-
-  const handleReconnect = async () => {
-    setFeedback(null);
-    setReconnecting(true);
-    try {
-      await onReconnectWorkspace();
-      setFeedback({
-        type: 'success',
-        text: 'Permisos de Gmail, Google Drive y Google Calendar activos en esta sesión.',
-      });
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'No se pudo conectar Google Workspace.',
-      });
-    } finally {
-      setReconnecting(false);
-    }
-  };
-
-  return (
-    <ModalShell
-      open={open}
-      onClose={onClose}
-      title="Conexión Google Workspace"
-      subtitle="Sincronización automática · Outside Co."
-      maxWidthClass="max-w-xl"
-    >
-      <div className="space-y-4 text-xs">
-        {feedback && (
-          <div
-            className={`p-3 rounded-xl border text-xs ${
-              feedback.type === 'success'
-                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-                : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-300'
-            }`}
-          >
-            {feedback.text}
-          </div>
-        )}
-
-        {/* Workspace OAuth Status */}
-        <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              {authUser && hasWorkspaceToken ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-              ) : (
-                <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
-              )}
-              <div>
-                <div className="font-bold text-[var(--ink-primary)]">
-                  Sincronización Directa Google Workspace
-                </div>
-                <div className="text-[11px] text-[var(--ink-secondary)]">
-                  {authUser
-                    ? hasWorkspaceToken
-                      ? `Conectado como ${authUser.email} · Gmail, Drive y Calendar activos`
-                      : `Sesión iniciada (${authUser.email}) · Autoriza Gmail, Drive y Calendar en esta sesión`
-                    : 'Trabajando en Modo Demo Local sin cuenta conectada'}
-                </div>
-              </div>
-            </div>
-
-            {authUser ? (
-              <button
-                type="button"
-                disabled={reconnecting}
-                onClick={handleReconnect}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-semibold cursor-pointer"
-              >
-                {reconnecting && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
-                <span>
-                  {reconnecting
-                    ? 'Conectando...'
-                    : hasWorkspaceToken
-                    ? 'Renovar permisos'
-                    : 'Conectar Google Workspace'}
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenLogin();
-                }}
-                className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
-              >
-                Ingresar con Google
-              </button>
-            )}
-          </div>
-          <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed">
-            Al estar conectado, el CRM sincroniza automáticamente los correos de clientes hacia &quot;A revisar&quot;, explora y sube archivos a Google Drive, y sincroniza hitos con tu Google Calendar.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
-          <div>
-            {onOpenVariables && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenVariables();
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-semibold hover:border-[var(--border-strong)] text-[var(--ink-primary)] cursor-pointer"
-              >
-                <Gear className="w-3.5 h-3.5 text-indigo-500 dark:text-[#BFB2EA]" />
-                <span>Variables &amp; Catálogo</span>
-              </button>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-semibold cursor-pointer"
-          >
-            Cerrar
-          </button>
-        </div>
-      </div>
-    </ModalShell>
-  );
-};
-
-/* ============================================================================
-   3. EDIT PROFILE MODAL (CLIENT-SIDE IMAGE COMPRESSION <= 38KB OR DRIVE URL)
+   2. EDIT PROFILE MODAL (CLIENT-SIDE IMAGE COMPRESSION <= 38KB OR DRIVE URL)
 ============================================================================ */
 function compressImageFileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -616,7 +476,15 @@ interface EditProfileModalProps {
   onClose: () => void;
   user: AuthUser;
   isLive: boolean;
-  onSaveProfile: (nombre: string, fotoUrl: string) => Promise<void>;
+  onSaveProfile: (
+    nombre: string,
+    fotoUrl: string,
+    location?: {
+      ubicacion: string;
+      ubicacionLat?: number | null;
+      ubicacionLng?: number | null;
+    }
+  ) => Promise<void>;
 }
 
 export const EditProfileModal: React.FC<EditProfileModalProps> = ({
@@ -628,6 +496,14 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
 }) => {
   const [nombre, setNombre] = useState(user.nombre);
   const [fotoUrl, setFotoUrl] = useState(user.fotoUrl || '');
+  const [ubicacion, setUbicacion] = useState(user.ubicacion || '');
+  const [ubicacionLat, setUbicacionLat] = useState<number | null>(
+    typeof user.ubicacionLat === 'number' ? user.ubicacionLat : null
+  );
+  const [ubicacionLng, setUbicacionLng] = useState<number | null>(
+    typeof user.ubicacionLng === 'number' ? user.ubicacionLng : null
+  );
+  const [detectingGeo, setDetectingGeo] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [confirmRemovePhoto, setConfirmRemovePhoto] = useState(false);
@@ -637,6 +513,10 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     if (open) {
       setNombre(user.nombre);
       setFotoUrl(user.fotoUrl || '');
+      setUbicacion(user.ubicacion || '');
+      setUbicacionLat(typeof user.ubicacionLat === 'number' ? user.ubicacionLat : null);
+      setUbicacionLng(typeof user.ubicacionLng === 'number' ? user.ubicacionLng : null);
+      setDetectingGeo(false);
       setError('');
     }
   }, [open, user]);
@@ -656,6 +536,42 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     }
   };
 
+  const handleDetectCurrentLocation = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setError('Tu navegador no soporta geolocalización. Escribe tu ciudad manualmente.');
+      return;
+    }
+    setError('');
+    setDetectingGeo(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        try {
+          const resolved = await geocodeLocationInput({ lat, lng });
+          setUbicacion(resolved.label);
+          setUbicacionLat(resolved.lat);
+          setUbicacionLng(resolved.lng);
+        } catch {
+          setUbicacion(`${lat.toFixed(2)}, ${lng.toFixed(2)}`);
+          setUbicacionLat(lat);
+          setUbicacionLng(lng);
+        } finally {
+          setDetectingGeo(false);
+        }
+      },
+      (geoErr) => {
+        setDetectingGeo(false);
+        if (geoErr.code === geoErr.PERMISSION_DENIED) {
+          setError('Permiso de ubicación denegado. Ingresa tu ciudad manualmente (ej. Santiago, Chile).');
+        } else {
+          setError('No se pudo obtener tu ubicación actual. Ingresa tu ciudad manualmente.');
+        }
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
+    );
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const norm = normalizeProfilePhotoUrl(fotoUrl);
@@ -664,8 +580,13 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       return;
     }
     setSaving(true);
+    setError('');
     try {
-      await onSaveProfile(nombre.trim(), norm);
+      await onSaveProfile(nombre.trim(), norm, {
+        ubicacion: ubicacion.trim(),
+        ubicacionLat,
+        ubicacionLng,
+      });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo actualizar perfil');
@@ -739,6 +660,64 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
         </div>
 
         <div>
+          <label className="block font-semibold text-[var(--ink-secondary)] mb-1">
+            Ubicación geográfica (para clima de hoy)
+          </label>
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <GeoAlt className="w-3.5 h-3.5 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={ubicacion}
+                onChange={(e) => {
+                  setUbicacion(e.target.value);
+                  setUbicacionLat(null);
+                  setUbicacionLng(null);
+                }}
+                placeholder="Ej. Santiago, Chile o Providencia, Chile"
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <button
+              type="button"
+              disabled={detectingGeo || saving}
+              onClick={handleDetectCurrentLocation}
+              title="Detectar mi ubicación actual del navegador"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-well)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] font-semibold cursor-pointer disabled:opacity-60 shrink-0"
+            >
+              {detectingGeo ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Crosshair className="w-3.5 h-3.5 shrink-0 text-indigo-500 dark:text-[#BFB2EA]" />
+              )}
+              <span className="hidden sm:inline">{detectingGeo ? 'Detectando...' : 'Usar actual'}</span>
+            </button>
+          </div>
+          {ubicacionLat !== null && ubicacionLng !== null ? (
+            <div className="flex items-center justify-between mt-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+              <span className="tabular-nums">
+                Coordenadas listas ({ubicacionLat.toFixed(2)}, {ubicacionLng.toFixed(2)})
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setUbicacion('');
+                  setUbicacionLat(null);
+                  setUbicacionLng(null);
+                }}
+                className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)] underline cursor-pointer"
+              >
+                Limpiar
+              </button>
+            </div>
+          ) : (
+            <p className="text-[11px] text-[var(--ink-muted)] mt-1">
+              Ingresa ciudad y país para mostrar el ícono y temperatura máxima/mínima en la barra superior.
+            </p>
+          )}
+        </div>
+
+        <div>
           <label className="block font-semibold text-[var(--ink-secondary)] mb-1">URL de Foto (opcional)</label>
           <input
             type="text"
@@ -763,7 +742,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={saving || uploadingPhoto}
+              disabled={saving || uploadingPhoto || detectingGeo}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
             >
               {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
@@ -1351,15 +1330,68 @@ const CATALOG_HINTS: Record<string, string> = {
   ubicaciones: 'Salas, modalidades o ubicaciones de reunión.',
 };
 
+const MODULE_META: Array<{ id: NavViewId; label: string; desc: string }> = [
+  { id: 'dashboard', label: 'Dashboard', desc: 'KPIs, pipeline comercial y engagement' },
+  { id: 'proyectos', label: 'Proyectos', desc: 'Tablero Kanban, cartera y entregables' },
+  { id: 'clientes', label: 'Clientes & Contactos', desc: 'Cuentas, contactos y mensajes directos' },
+  { id: 'comunicaciones', label: 'Comunicaciones', desc: 'Bitácora CRM y bandeja "A revisar"' },
+  { id: 'entregables', label: 'Entregables & Drive', desc: 'Repositorio documental y Drive' },
+  { id: 'calendario', label: 'Calendario & Hitos', desc: 'Cronograma operativo y roadmap' },
+  { id: 'finanzas', label: 'Finanzas & Pagos', desc: 'Tesorería, honorarios y montos ($)' },
+];
+
+const FALLBACK_ROLE_PROFILES: RoleProfile[] = [
+  {
+    id: 'Admin',
+    name: 'Admin',
+    description: 'Control total del CRM, finanzas, carpetas, usuarios y perfiles.',
+    isSystem: true,
+    isAdmin: true,
+    scope: 'all',
+    canViewCompanyInbox: true,
+    modules: ['dashboard', 'proyectos', 'clientes', 'comunicaciones', 'entregables', 'calendario', 'finanzas'],
+    allowedFolders: ['clientes', 'legal', 'biblioteca'],
+  },
+  {
+    id: 'Consultor',
+    name: 'Consultor',
+    description: 'Acceso operativo a proyectos, carpetas y clientes sin información financiera.',
+    isSystem: true,
+    isAdmin: false,
+    scope: 'all',
+    canViewCompanyInbox: false,
+    modules: ['dashboard', 'proyectos', 'clientes', 'comunicaciones', 'entregables', 'calendario'],
+    allowedFolders: ['clientes', 'legal', 'biblioteca'],
+  },
+  {
+    id: 'Ejecutivo',
+    name: 'Ejecutivo',
+    description: 'Solo proyectos asignados o gestionados, sin información financiera.',
+    isSystem: true,
+    isAdmin: false,
+    scope: 'assigned',
+    canViewCompanyInbox: true,
+    modules: ['dashboard', 'proyectos', 'clientes', 'comunicaciones', 'entregables', 'calendario'],
+    allowedFolders: ['clientes', 'biblioteca'],
+  },
+];
+
+export type SettingsMenuTab = 'catalog' | 'folders' | 'users' | 'profiles' | 'workspace';
+
 interface VariablesModalProps {
   open: boolean;
   onClose: () => void;
+  initialTab?: SettingsMenuTab;
   sheetOptions?: SheetOptions;
   catalogColumns?: CatalogColumn[];
   isLiveConnected: boolean;
   isAuthenticated?: boolean;
-  onOpenConfig?: () => void;
+  authUser?: AuthUser | null;
+  hasWorkspaceToken?: boolean;
+  onReconnectWorkspace?: () => Promise<void>;
+  onOpenLogin?: () => void;
   onSaveCatalog: (payload: { columns: CatalogColumn[]; sheetOptions: SheetOptions }) => Promise<void>;
+  onRefreshAccess?: () => Promise<void>;
   onNotify?: (message: string, type?: 'success' | 'warning' | 'info' | 'error') => void;
 }
 
@@ -1391,15 +1423,25 @@ function colIndexToLetterClient(idx: number): string {
 export const VariablesModal: React.FC<VariablesModalProps> = ({
   open,
   onClose,
+  initialTab = 'catalog',
   sheetOptions,
   catalogColumns,
   isLiveConnected,
   isAuthenticated = false,
-  onOpenConfig,
+  authUser = null,
+  hasWorkspaceToken = false,
+  onReconnectWorkspace,
+  onOpenLogin,
   onSaveCatalog,
+  onRefreshAccess,
   onNotify,
 }) => {
-  const [activeTab, setActiveTab] = useState<'catalog' | 'users'>('catalog');
+  const [activeTab, setActiveTab] = useState<SettingsMenuTab>(initialTab);
+  const [reconnectingWorkspace, setReconnectingWorkspace] = useState(false);
+  const [workspaceFeedback, setWorkspaceFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [columns, setColumns] = useState<CatalogDraftColumn[]>([]);
   const [activeUid, setActiveUid] = useState<string>('');
   const [newItemText, setNewItemText] = useState('');
@@ -1408,8 +1450,46 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
 
-  // Authorized users management state
+  // Authorized users, Drive root folders & profiles management state
   const [authUsersList, setAuthUsersList] = useState<AuthorizedUserEntry[]>([]);
+  const [roleProfiles, setRoleProfiles] = useState<RoleProfile[]>(FALLBACK_ROLE_PROFILES);
+  const [profileDrafts, setProfileDrafts] = useState<Record<string, RoleProfile>>({});
+  const [savingProfileId, setSavingProfileId] = useState<string | null>(null);
+  const [newProfileOpen, setNewProfileOpen] = useState(false);
+  const [newProfileName, setNewProfileName] = useState('');
+  const [newProfileDesc, setNewProfileDesc] = useState('');
+  const [newProfileScope, setNewProfileScope] = useState<RoleScope>('assigned');
+  const [newProfileCompanyInbox, setNewProfileCompanyInbox] = useState(false);
+  const [newProfileCanUseAgent, setNewProfileCanUseAgent] = useState(false);
+  const [newProfileModules, setNewProfileModules] = useState<NavViewId[]>([
+    'dashboard',
+    'proyectos',
+    'clientes',
+    'comunicaciones',
+    'entregables',
+    'calendario',
+  ]);
+  const [newProfileFolders, setNewProfileFolders] = useState<string[]>(['clientes', 'biblioteca']);
+  const [creatingProfile, setCreatingProfile] = useState(false);
+  const [confirmDeleteProfileId, setConfirmDeleteProfileId] = useState<string | null>(null);
+
+  // Drive root folders state
+  const [driveFoldersList, setDriveFoldersList] = useState<DriveRootFolderConfig[]>(
+    DEFAULT_DRIVE_ROOT_FOLDERS
+  );
+  const [folderDrafts, setFolderDrafts] = useState<
+    Record<string, { name: string; description: string; driveUrlOrId: string; allowedProfileIds: string[] }>
+  >({});
+  const [savingFolderId, setSavingFolderId] = useState<string | null>(null);
+  const [confirmDeleteFolderId, setConfirmDeleteFolderId] = useState<string | null>(null);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [newFolderDesc, setNewFolderDesc] = useState('');
+  const [newFolderDriveInput, setNewFolderDriveInput] = useState('');
+  const [newFolderProfiles, setNewFolderProfiles] = useState<string[]>(['Admin', 'Consultor']);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [folderError, setFolderError] = useState('');
+
   const [isUserAdmin, setIsUserAdmin] = useState(false);
   const [currentAuthEmail, setCurrentAuthEmail] = useState('');
   const [loadingAuthUsers, setLoadingAuthUsers] = useState(false);
@@ -1434,6 +1514,46 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
       id: `var-${itemSeqRef.current++}`,
       value,
     }));
+
+  const applyFoldersAndProfilesState = (
+    nextFolders: DriveRootFolderConfig[],
+    nextProfiles: RoleProfile[]
+  ) => {
+    const folderList = nextFolders.length > 0 ? nextFolders : DEFAULT_DRIVE_ROOT_FOLDERS;
+    const profileList = nextProfiles.length > 0 ? nextProfiles : FALLBACK_ROLE_PROFILES;
+
+    setDriveFoldersList(folderList);
+    setRoleProfiles(profileList);
+
+    const pDrafts: Record<string, RoleProfile> = {};
+    profileList.forEach((p) => {
+      pDrafts[p.id] = {
+        ...p,
+        modules: [...p.modules],
+        allowedFolders: p.isAdmin
+          ? folderList.map((f) => f.id)
+          : [...(p.allowedFolders || [])],
+      };
+    });
+    setProfileDrafts(pDrafts);
+
+    const fDrafts: Record<
+      string,
+      { name: string; description: string; driveUrlOrId: string; allowedProfileIds: string[] }
+    > = {};
+    folderList.forEach((f) => {
+      const allowedProfileIds = profileList
+        .filter((p) => p.isAdmin || (p.allowedFolders || []).includes(f.id))
+        .map((p) => p.id);
+      fDrafts[f.id] = {
+        name: f.name,
+        description: f.description || '',
+        driveUrlOrId: f.driveUrl || f.driveFolderId || '',
+        allowedProfileIds,
+      };
+    });
+    setFolderDrafts(fDrafts);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -1469,18 +1589,36 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
     setAddingColOpen(false);
     setNewColHeader('');
     setDraggingId(null);
-    setActiveTab('catalog');
+    setActiveTab(initialTab || 'catalog');
+    setWorkspaceFeedback(null);
     setAuthUsersError('');
+    setFolderError('');
     setNewUserEmail('');
     setNewUserNombre('');
     setNewUserRol('Consultor');
     setConfirmRemoveEmail(null);
-  }, [open, catalogColumns, sheetOptions]);
+    setNewProfileOpen(false);
+    setNewProfileName('');
+    setNewProfileDesc('');
+    setNewProfileScope('assigned');
+    setNewProfileCompanyInbox(false);
+    setNewProfileCanUseAgent(false);
+    setNewProfileModules(['dashboard', 'proyectos', 'clientes', 'comunicaciones', 'entregables', 'calendario']);
+    setNewProfileFolders(['clientes', 'biblioteca']);
+    setConfirmDeleteProfileId(null);
+    setNewFolderOpen(false);
+    setNewFolderName('');
+    setNewFolderDesc('');
+    setNewFolderDriveInput('');
+    setNewFolderProfiles(['Admin', 'Consultor']);
+    setConfirmDeleteFolderId(null);
+  }, [open, initialTab, catalogColumns, sheetOptions]);
 
   useEffect(() => {
     if (!open || !isAuthenticated) {
       if (!isAuthenticated) {
         setAuthUsersList([]);
+        applyFoldersAndProfilesState(DEFAULT_DRIVE_ROOT_FOLDERS, FALLBACK_ROLE_PROFILES);
         setIsUserAdmin(false);
         setCurrentAuthEmail('');
       }
@@ -1489,17 +1627,29 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
     let cancelled = false;
     setLoadingAuthUsers(true);
     setAuthUsersError('');
-    fetchAuthorizedUsers()
-      .then((res) => {
+    setFolderError('');
+    Promise.all([fetchAuthorizedUsers(), fetchDriveRootFolders()])
+      .then(([usersRes, foldersRes]) => {
         if (cancelled) return;
-        setAuthUsersList(res.users);
-        setIsUserAdmin(res.isAdmin);
-        setCurrentAuthEmail(res.currentEmail);
+        setAuthUsersList(usersRes.users);
+        const nextProfiles =
+          usersRes.profiles && usersRes.profiles.length > 0
+            ? usersRes.profiles
+            : foldersRes.profiles && foldersRes.profiles.length > 0
+            ? foldersRes.profiles
+            : FALLBACK_ROLE_PROFILES;
+        const nextFolders =
+          foldersRes.folders && foldersRes.folders.length > 0
+            ? foldersRes.folders
+            : DEFAULT_DRIVE_ROOT_FOLDERS;
+        applyFoldersAndProfilesState(nextFolders, nextProfiles);
+        setIsUserAdmin(usersRes.isAdmin);
+        setCurrentAuthEmail(usersRes.currentEmail);
       })
       .catch((err) => {
         if (cancelled) return;
         setAuthUsersError(
-          err instanceof Error ? err.message : 'No se pudo cargar la lista de usuarios autorizados.'
+          err instanceof Error ? err.message : 'No se pudo cargar la configuración de accesos.'
         );
       })
       .finally(() => {
@@ -1753,6 +1903,9 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
       const res = await updateCloudAuthorizedUserRole(email, nextRol);
       setAuthUsersList(res.users);
       onNotify?.(res.message, 'success');
+      if (email === currentAuthEmail && onRefreshAccess) {
+        await onRefreshAccess();
+      }
     } catch (err) {
       setAuthUsersError(err instanceof Error ? err.message : 'No se pudo actualizar el rol.');
     } finally {
@@ -1775,76 +1928,289 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
     }
   };
 
+  const handleToggleProfileDraftModule = (profileId: string, modId: NavViewId) => {
+    setProfileDrafts((prev) => {
+      const current = prev[profileId];
+      if (!current || current.isAdmin) return prev;
+      const exists = current.modules.includes(modId);
+      const nextModules = exists
+        ? current.modules.filter((m) => m !== modId)
+        : [...current.modules, modId];
+      if (nextModules.length === 0) return prev;
+      return {
+        ...prev,
+        [profileId]: { ...current, modules: nextModules },
+      };
+    });
+  };
+
+  const handleToggleProfileDraftFolder = (profileId: string, folderId: string) => {
+    setProfileDrafts((prev) => {
+      const current = prev[profileId];
+      if (!current || current.isAdmin) return prev;
+      const currFolders = current.allowedFolders || [];
+      const exists = currFolders.includes(folderId);
+      const nextFolders = exists
+        ? currFolders.filter((f) => f !== folderId)
+        : [...currFolders, folderId];
+      return {
+        ...prev,
+        [profileId]: { ...current, allowedFolders: nextFolders },
+      };
+    });
+  };
+
+  const handleSaveRoleProfile = async (profileId: string) => {
+    const draft = profileDrafts[profileId];
+    if (!draft) return;
+    setAuthUsersError('');
+    setSavingProfileId(profileId);
+    try {
+      const res = await updateCloudRoleProfile(profileId, {
+        name: draft.name,
+        description: draft.description,
+        scope: draft.scope,
+        canViewCompanyInbox: draft.canViewCompanyInbox,
+        canUseAgent: Boolean(draft.canUseAgent),
+        modules: draft.modules,
+        allowedFolders: draft.allowedFolders || [],
+      });
+      applyFoldersAndProfilesState(driveFoldersList, res.profiles);
+      onNotify?.(res.message, 'success');
+      if (onRefreshAccess) {
+        await onRefreshAccess();
+      }
+    } catch (err) {
+      setAuthUsersError(err instanceof Error ? err.message : 'No se pudo guardar el perfil.');
+    } finally {
+      setSavingProfileId(null);
+    }
+  };
+
+  const handleCreateRoleProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = newProfileName.trim();
+    if (!cleanName || newProfileModules.length === 0) return;
+    setAuthUsersError('');
+    setCreatingProfile(true);
+    try {
+      const res = await createCloudRoleProfile({
+        name: cleanName,
+        description: newProfileDesc.trim(),
+        scope: newProfileScope,
+        canViewCompanyInbox: newProfileCompanyInbox,
+        canUseAgent: newProfileCanUseAgent,
+        modules: newProfileModules,
+        allowedFolders: newProfileFolders,
+      });
+      applyFoldersAndProfilesState(driveFoldersList, res.profiles);
+      setNewProfileOpen(false);
+      setNewProfileName('');
+      setNewProfileDesc('');
+      setNewProfileScope('assigned');
+      setNewProfileCompanyInbox(false);
+      setNewProfileCanUseAgent(false);
+      setNewProfileModules(['dashboard', 'proyectos', 'clientes', 'comunicaciones', 'entregables', 'calendario']);
+      setNewProfileFolders(['clientes', 'biblioteca']);
+      onNotify?.(res.message, 'success');
+    } catch (err) {
+      setAuthUsersError(err instanceof Error ? err.message : 'No se pudo crear el perfil.');
+    } finally {
+      setCreatingProfile(false);
+    }
+  };
+
+  const handleDeleteRoleProfile = async (profileId: string) => {
+    setAuthUsersError('');
+    setSavingProfileId(profileId);
+    try {
+      const res = await deleteCloudRoleProfile(profileId);
+      applyFoldersAndProfilesState(driveFoldersList, res.profiles);
+      setConfirmDeleteProfileId(null);
+      onNotify?.(res.message, 'success');
+    } catch (err) {
+      setAuthUsersError(err instanceof Error ? err.message : 'No se pudo eliminar el perfil.');
+    } finally {
+      setSavingProfileId(null);
+    }
+  };
+
+  const handleCreateDriveFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = newFolderName.trim();
+    if (!cleanName) return;
+    setFolderError('');
+    setCreatingFolder(true);
+    try {
+      const res = await createCloudDriveRootFolder({
+        name: cleanName,
+        description: newFolderDesc.trim(),
+        kind: 'drive_folder',
+        driveUrlOrId: newFolderDriveInput.trim() || undefined,
+        grantToProfiles: newFolderProfiles,
+      });
+      applyFoldersAndProfilesState(res.folders, res.profiles);
+      setNewFolderOpen(false);
+      setNewFolderName('');
+      setNewFolderDesc('');
+      setNewFolderDriveInput('');
+      setNewFolderProfiles(['Admin', 'Consultor']);
+      onNotify?.(res.message, 'success');
+      if (onRefreshAccess) {
+        await onRefreshAccess();
+      }
+    } catch (err) {
+      setFolderError(err instanceof Error ? err.message : 'No se pudo crear la carpeta raíz.');
+    } finally {
+      setCreatingFolder(false);
+    }
+  };
+
+  const handleSaveDriveFolder = async (folderId: string) => {
+    const draft = folderDrafts[folderId];
+    if (!draft || !draft.name.trim()) return;
+    setFolderError('');
+    setSavingFolderId(folderId);
+    try {
+      const res = await updateCloudDriveRootFolder(folderId, {
+        name: draft.name.trim(),
+        description: draft.description.trim(),
+        driveUrlOrId: draft.driveUrlOrId.trim(),
+        grantToProfiles: draft.allowedProfileIds,
+      });
+      applyFoldersAndProfilesState(res.folders, res.profiles);
+      onNotify?.(res.message, 'success');
+      if (onRefreshAccess) {
+        await onRefreshAccess();
+      }
+    } catch (err) {
+      setFolderError(err instanceof Error ? err.message : 'No se pudo guardar la carpeta.');
+    } finally {
+      setSavingFolderId(null);
+    }
+  };
+
+  const handleDeleteDriveFolder = async (folderId: string) => {
+    setFolderError('');
+    setSavingFolderId(folderId);
+    try {
+      const res = await deleteCloudDriveRootFolder(folderId);
+      applyFoldersAndProfilesState(res.folders, res.profiles);
+      setConfirmDeleteFolderId(null);
+      onNotify?.(res.message, 'success');
+      if (onRefreshAccess) {
+        await onRefreshAccess();
+      }
+    } catch (err) {
+      setFolderError(err instanceof Error ? err.message : 'No se pudo eliminar la carpeta.');
+    } finally {
+      setSavingFolderId(null);
+    }
+  };
+
   const adminCount = authUsersList.filter((u) => u.rol === 'Admin').length;
+  const catalogLockedByRole = isAuthenticated && !loadingAuthUsers && !isUserAdmin;
+
+  const handleWorkspaceConnect = async () => {
+    if (!onReconnectWorkspace) return;
+    setWorkspaceFeedback(null);
+    setReconnectingWorkspace(true);
+    try {
+      await onReconnectWorkspace();
+      setWorkspaceFeedback({
+        type: 'success',
+        text: 'Permisos de Gmail, Google Drive y Google Calendar activos en esta sesión.',
+      });
+    } catch (err) {
+      setWorkspaceFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'No se pudo conectar Google Workspace.',
+      });
+    } finally {
+      setReconnectingWorkspace(false);
+    }
+  };
+
+  const settingsMenuItems: Array<{
+    id: SettingsMenuTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: string | number;
+    statusDot?: 'connected' | 'pending';
+  }> = [
+    { id: 'catalog', label: 'Variables', icon: ListUl },
+    { id: 'folders', label: 'Carpetas & Drive', icon: Folder2Open, badge: driveFoldersList.length },
+    {
+      id: 'users',
+      label: 'Usuarios Autorizados',
+      icon: People,
+      badge: isAuthenticated && authUsersList.length > 0 ? authUsersList.length : undefined,
+    },
+    { id: 'profiles', label: 'Perfiles y Módulos', icon: ShieldCheck, badge: roleProfiles.length },
+    {
+      id: 'workspace',
+      label: 'Google Workspace',
+      icon: Database,
+      statusDot: authUser && hasWorkspaceToken ? 'connected' : 'pending',
+    },
+  ];
 
   return (
     <ModalShell
       open={open}
       onClose={onClose}
-      title="Configuración de Variables & Catálogo"
+      title="Configuración"
       subtitle={
         isLiveConnected
-          ? `Catálogo activo (${columns.length} columnas) · ${authUsersList.length} usuario(s) autorizado(s)`
-          : 'Modo Demo local · Define listas desplegables y permisos de acceso'
+          ? `${columns.length} columnas · ${driveFoldersList.length} carpetas · ${authUsersList.length} usuarios · ${roleProfiles.length} perfiles`
+          : 'Modo Demo local · Variables, carpetas, accesos y conexión Google Workspace'
       }
-      maxWidthClass="max-w-4xl"
+      maxWidthClass="max-w-5xl"
     >
-      <div className="space-y-4 text-xs">
-        {/* Section Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
-            <button
-              type="button"
-              onClick={() => setActiveTab('catalog')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
-                activeTab === 'catalog'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              <ListUl className="w-3.5 h-3.5" />
-              <span>Variables &amp; Catálogo</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('users')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
-                activeTab === 'users'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              <People className="w-3.5 h-3.5" />
-              <span>Usuarios autorizados</span>
-              {isAuthenticated && authUsersList.length > 0 && (
-                <span
-                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums ${
-                    activeTab === 'users'
-                      ? 'bg-white/20 text-white'
-                      : 'bg-[var(--bg-elevated)] text-[var(--ink-muted)]'
-                  }`}
-                >
-                  {authUsersList.length}
+      <div className="grid grid-cols-1 md:grid-cols-[205px_1fr] gap-4 text-xs items-start">
+        {/* Settings Left Menu Rail */}
+        <nav
+          aria-label="Menú de configuración"
+          className="flex md:flex-col gap-1 overflow-x-auto pb-2 md:pb-0 md:pr-3 border-b md:border-b-0 md:border-r border-[var(--border-subtle)]"
+        >
+          {settingsMenuItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 md:w-full text-left border ${
+                  active
+                    ? 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] border-[var(--border-strong)] shadow-xs'
+                    : 'bg-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-well)] border-transparent'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{item.label}</span>
                 </span>
-              )}
-            </button>
-          </div>
-          {onOpenConfig && (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenConfig();
-              }}
-              className="text-[11px] font-semibold text-indigo-600 dark:text-[#BFB2EA] hover:underline cursor-pointer"
-            >
-              Conexión Google Workspace →
-            </button>
-          )}
-        </div>
+                {item.badge !== undefined ? (
+                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums bg-[var(--bg-well)] text-[var(--ink-muted)] shrink-0">
+                    {item.badge}
+                  </span>
+                ) : item.statusDot ? (
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      item.statusDot === 'connected' ? 'bg-emerald-500' : 'bg-amber-500'
+                    }`}
+                  />
+                ) : null}
+              </button>
+            );
+          })}
+        </nav>
 
-        {activeTab === 'catalog' ? (
-          <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Settings Active Content Panel */}
+        <div className="min-w-0 space-y-4">
+          {activeTab === 'catalog' ? (
+            <form onSubmit={handleSubmit} className="space-y-4">
 
         <div className="grid grid-cols-1 md:grid-cols-[245px_1fr] gap-4 items-start">
           {/* Column selector (A - L+) */}
@@ -2060,7 +2426,9 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
           <p className="text-[11px] text-[var(--ink-muted)]">
-            Los desplegables del SaaS leen exclusivamente de estas listas de <span className="font-mono">Parámetros &amp; Catálogo</span>.
+            {catalogLockedByRole
+              ? 'Solo el perfil Admin puede guardar cambios en el catálogo global.'
+              : 'Los desplegables del SaaS leen exclusivamente de estas listas de Parámetros & Catálogo.'}
           </p>
           <div className="flex items-center gap-2">
             <button
@@ -2072,7 +2440,7 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || catalogLockedByRole}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
             >
               {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
@@ -2081,7 +2449,366 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
           </div>
         </div>
       </form>
-        ) : (
+        ) : activeTab === 'folders' ? (
+          <div className="space-y-4">
+            <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-3.5 flex flex-wrap items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 flex-1 min-w-[240px]">
+                <Folder2Open className="w-4 h-4 text-indigo-500 dark:text-[#BFB2EA] shrink-0 mt-0.5" />
+                <div className="space-y-1 text-[11px] text-[var(--ink-secondary)] leading-relaxed">
+                  <p className="font-semibold text-[var(--ink-primary)]">
+                    Carpetas raíz y permisos de acceso en Entregables &amp; Drive
+                  </p>
+                  <p>
+                    Configura las carpetas principales visibles en el repositorio (como Clientes, Legal o Biblioteca de Conocimientos), agrega nuevas carpetas raíz con su enlace opcional de Google Drive y define qué perfiles pueden ver cada una.
+                  </p>
+                </div>
+              </div>
+              {isAuthenticated && isUserAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setNewFolderOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Nueva carpeta raíz</span>
+                </button>
+              )}
+            </div>
+
+            {folderError && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300">
+                {folderError}
+              </div>
+            )}
+
+            {!isAuthenticated ? (
+              <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-6 text-center space-y-2">
+                <p className="font-semibold text-[var(--ink-primary)]">
+                  Sesión de Google requerida
+                </p>
+                <p className="text-[11px] text-[var(--ink-muted)]">
+                  Inicia sesión con tu cuenta administradora para agregar o editar carpetas raíz y sus permisos por perfil.
+                </p>
+              </div>
+            ) : loadingAuthUsers ? (
+              <div className="py-8 flex items-center justify-center gap-2 text-[var(--ink-muted)]">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Cargando configuración de carpetas...</span>
+              </div>
+            ) : (
+              <div className="space-y-3 max-h-[380px] overflow-y-auto custom-scrollbar pr-1">
+                {isUserAdmin && newFolderOpen && (
+                  <form
+                    onSubmit={handleCreateDriveFolder}
+                    className="rounded-xl bg-[var(--bg-well)] border border-indigo-500/40 p-3.5 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[var(--ink-primary)]">Agregar carpeta raíz</span>
+                      <button
+                        type="button"
+                        onClick={() => setNewFolderOpen(false)}
+                        className="text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        required
+                        value={newFolderName}
+                        onChange={(e) => setNewFolderName(e.target.value)}
+                        placeholder="Nombre (ej. Recursos Humanos o Finanzas)"
+                        className="w-full px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                      />
+                      <input
+                        type="text"
+                        value={newFolderDesc}
+                        onChange={(e) => setNewFolderDesc(e.target.value)}
+                        placeholder="Descripción breve (opcional)"
+                        className="w-full px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)] mb-1">
+                        Enlace o ID de carpeta Google Drive (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={newFolderDriveInput}
+                        onChange={(e) => setNewFolderDriveInput(e.target.value)}
+                        placeholder="https://drive.google.com/drive/folders/... (si se omite, se busca por nombre dentro de Drive Outside Co.)"
+                        className="w-full px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                      />
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)] mb-1.5">
+                        Perfiles autorizados para ver esta carpeta
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {roleProfiles.map((rp) => {
+                          const checked = rp.isAdmin || newFolderProfiles.includes(rp.id);
+                          return (
+                            <label
+                              key={rp.id}
+                              className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] select-none ${
+                                rp.isAdmin ? 'opacity-75' : 'cursor-pointer'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                disabled={rp.isAdmin}
+                                checked={checked}
+                                onChange={() => {
+                                  if (rp.isAdmin) return;
+                                  setNewFolderProfiles((prev) =>
+                                    prev.includes(rp.id)
+                                      ? prev.filter((x) => x !== rp.id)
+                                      : [...prev, rp.id]
+                                  );
+                                }}
+                                className="rounded accent-indigo-600"
+                              />
+                              <span className="text-[11px] font-semibold text-[var(--ink-primary)]">
+                                {rp.name}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={creatingFolder || !newFolderName.trim()}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
+                      >
+                        {creatingFolder && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        <span>Crear carpeta raíz</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {driveFoldersList.map((folder) => {
+                  const draft = folderDrafts[folder.id] || {
+                    name: folder.name,
+                    description: folder.description || '',
+                    driveUrlOrId: folder.driveUrl || folder.driveFolderId || '',
+                    allowedProfileIds: roleProfiles
+                      .filter((p) => p.isAdmin || (p.allowedFolders || []).includes(folder.id))
+                      .map((p) => p.id),
+                  };
+                  const originalAllowed = roleProfiles
+                    .filter((p) => p.isAdmin || (p.allowedFolders || []).includes(folder.id))
+                    .map((p) => p.id);
+                  const origDrive = folder.driveUrl || folder.driveFolderId || '';
+                  const dirty =
+                    draft.name !== folder.name ||
+                    draft.description !== (folder.description || '') ||
+                    draft.driveUrlOrId !== origDrive ||
+                    draft.allowedProfileIds.length !== originalAllowed.length ||
+                    draft.allowedProfileIds.some((id) => !originalAllowed.includes(id));
+                  const isBusy = savingFolderId === folder.id;
+
+                  return (
+                    <div
+                      key={folder.id}
+                      className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3.5 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Folder2Open className="w-4 h-4 text-indigo-600 dark:text-[#BFB2EA] shrink-0" />
+                            {isUserAdmin && !folder.isSystem ? (
+                              <input
+                                type="text"
+                                disabled={isBusy}
+                                value={draft.name}
+                                onChange={(e) =>
+                                  setFolderDrafts((prev) => ({
+                                    ...prev,
+                                    [folder.id]: { ...draft, name: e.target.value },
+                                  }))
+                                }
+                                className="px-2 py-0.5 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] text-sm font-extrabold text-[var(--ink-primary)]"
+                              />
+                            ) : (
+                              <span className="text-sm font-extrabold text-[var(--ink-primary)]">
+                                {folder.name}
+                              </span>
+                            )}
+                            <span
+                              className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${
+                                folder.kind === 'clients'
+                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-[var(--bg-well)] text-[var(--ink-muted)]'
+                              }`}
+                            >
+                              {folder.kind === 'clients' ? 'Portafolio por Clientes' : 'Carpeta Drive'}
+                            </span>
+                          </div>
+                          {isUserAdmin ? (
+                            <input
+                              type="text"
+                              disabled={isBusy}
+                              value={draft.description}
+                              onChange={(e) =>
+                                setFolderDrafts((prev) => ({
+                                  ...prev,
+                                  [folder.id]: { ...draft, description: e.target.value },
+                                }))
+                              }
+                              placeholder="Descripción de la carpeta..."
+                              className="w-full px-2.5 py-1 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[11px] text-[var(--ink-secondary)]"
+                            />
+                          ) : (
+                            folder.description && (
+                              <p className="text-[11px] text-[var(--ink-secondary)]">
+                                {folder.description}
+                              </p>
+                            )
+                          )}
+                        </div>
+
+                        {isUserAdmin && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {!folder.isSystem &&
+                              folder.id !== 'clientes' &&
+                              (confirmDeleteFolderId === folder.id ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleDeleteDriveFolder(folder.id)}
+                                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold cursor-pointer"
+                                  >
+                                    Confirmar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => setConfirmDeleteFolderId(null)}
+                                    className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] text-[var(--ink-secondary)] text-[10px] font-semibold cursor-pointer"
+                                  >
+                                    Cancelar
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => setConfirmDeleteFolderId(folder.id)}
+                                  title="Eliminar carpeta raíz"
+                                  className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              ))}
+
+                            <button
+                              type="button"
+                              disabled={!dirty || isBusy || !draft.name.trim()}
+                              onClick={() => void handleSaveDriveFolder(folder.id)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              {isBusy && <Loader2 className="w-3 h-3 animate-spin" />}
+                              <span>{isBusy ? 'Guardando...' : 'Guardar'}</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)] mb-1">
+                            Enlace o ID Google Drive (opcional)
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              disabled={!isUserAdmin || isBusy}
+                              value={draft.driveUrlOrId}
+                              onChange={(e) =>
+                                setFolderDrafts((prev) => ({
+                                  ...prev,
+                                  [folder.id]: { ...draft, driveUrlOrId: e.target.value },
+                                }))
+                              }
+                              placeholder="Automático por nombre dentro de Drive Outside Co."
+                              className="flex-1 px-2.5 py-1.5 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[11px] text-[var(--ink-primary)] disabled:opacity-70"
+                            />
+                            {folder.driveUrl && (
+                              <a
+                                href={folder.driveUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Abrir carpeta en Drive"
+                                className="p-1.5 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA] hover:border-[var(--border-strong)] shrink-0"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+
+                        <div>
+                          <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)] mb-1">
+                            Acceso por perfil
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {roleProfiles.map((rp) => {
+                              const checked = rp.isAdmin || draft.allowedProfileIds.includes(rp.id);
+                              const disabled = !isUserAdmin || rp.isAdmin || isBusy;
+                              return (
+                                <label
+                                  key={rp.id}
+                                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-semibold select-none ${
+                                    checked
+                                      ? 'bg-indigo-600/10 border-indigo-500/35 text-[var(--ink-primary)]'
+                                      : 'bg-[var(--bg-well)] border-[var(--border-subtle)] text-[var(--ink-muted)]'
+                                  } ${disabled ? 'opacity-75' : 'cursor-pointer hover:border-[var(--border-strong)]'}`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    disabled={disabled}
+                                    checked={checked}
+                                    onChange={() => {
+                                      if (disabled) return;
+                                      const nextIds = draft.allowedProfileIds.includes(rp.id)
+                                        ? draft.allowedProfileIds.filter((x) => x !== rp.id)
+                                        : [...draft.allowedProfileIds, rp.id];
+                                      setFolderDrafts((prev) => ({
+                                        ...prev,
+                                        [folder.id]: { ...draft, allowedProfileIds: nextIds },
+                                      }));
+                                    }}
+                                    className="rounded accent-indigo-600"
+                                  />
+                                  <span>{rp.name}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex justify-end pt-2 border-t border-[var(--border-subtle)]">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-semibold cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        ) : activeTab === 'users' ? (
           <div className="space-y-4">
             <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-3.5 flex items-start gap-2.5">
               <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
@@ -2149,8 +2876,11 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
                         onChange={(e) => setNewUserRol(e.target.value as AuthorizedUserRole)}
                         className="w-full px-2.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-indigo-500"
                       >
-                        <option value="Consultor">Consultor</option>
-                        <option value="Admin">Admin</option>
+                        {roleProfiles.map((rp) => (
+                          <option key={rp.id} value={rp.id}>
+                            {rp.name}
+                          </option>
+                        ))}
                       </select>
                       <button
                         type="submit"
@@ -2224,8 +2954,11 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
                                   }
                                   className="px-2.5 py-1 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-semibold text-[11px] disabled:opacity-60"
                                 >
-                                  <option value="Admin">Admin</option>
-                                  <option value="Consultor">Consultor</option>
+                                  {roleProfiles.map((rp) => (
+                                    <option key={rp.id} value={rp.id}>
+                                      {rp.name}
+                                    </option>
+                                  ))}
                                 </select>
                               ) : (
                                 <span className="px-2 py-0.5 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--ink-secondary)]">
@@ -2286,7 +3019,531 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
               </button>
             </div>
           </div>
-        )}
+        ) : activeTab === 'profiles' ? (
+          <div className="space-y-4">
+            <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-3.5 flex flex-wrap items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 flex-1 min-w-[240px]">
+                <ShieldCheck className="w-4 h-4 text-indigo-500 dark:text-[#BFB2EA] shrink-0 mt-0.5" />
+                <div className="space-y-1 text-[11px] text-[var(--ink-secondary)] leading-relaxed">
+                  <p className="font-semibold text-[var(--ink-primary)]">
+                    Segmentación de módulos y alcance por perfil
+                  </p>
+                  <p>
+                    Define qué módulos puede ver cada perfil y si accede a toda la cartera o solo a los proyectos y clientes asignados. Los correos sincronizados en &quot;A revisar&quot; son siempre privados de cada usuario hasta su aprobación.
+                  </p>
+                </div>
+              </div>
+              {isAuthenticated && isUserAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setNewProfileOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Nuevo perfil</span>
+                </button>
+              )}
+            </div>
+
+            {authUsersError && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300">
+                {authUsersError}
+              </div>
+            )}
+
+            {!isAuthenticated ? (
+              <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-6 text-center space-y-2">
+                <p className="font-semibold text-[var(--ink-primary)]">
+                  Sesión de Google requerida
+                </p>
+                <p className="text-[11px] text-[var(--ink-muted)]">
+                  Inicia sesión con tu cuenta administradora para editar los permisos de cada perfil.
+                </p>
+              </div>
+            ) : loadingAuthUsers ? (
+              <div className="py-8 flex items-center justify-center gap-2 text-[var(--ink-muted)]">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Cargando perfiles...</span>
+              </div>
+            ) : (
+              <div className="space-y-3 max-h-[380px] overflow-y-auto custom-scrollbar pr-1">
+                {isUserAdmin && newProfileOpen && (
+                  <form
+                    onSubmit={handleCreateRoleProfile}
+                    className="rounded-xl bg-[var(--bg-well)] border border-indigo-500/40 p-3.5 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[var(--ink-primary)]">Crear nuevo perfil</span>
+                      <button
+                        type="button"
+                        onClick={() => setNewProfileOpen(false)}
+                        className="text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        required
+                        value={newProfileName}
+                        onChange={(e) => setNewProfileName(e.target.value)}
+                        placeholder="Nombre del perfil (ej. Analista)"
+                        className="w-full px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                      />
+                      <input
+                        type="text"
+                        value={newProfileDesc}
+                        onChange={(e) => setNewProfileDesc(e.target.value)}
+                        placeholder="Descripción breve (opcional)"
+                        className="w-full px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)] mb-1">
+                          Alcance de cartera
+                        </label>
+                        <select
+                          value={newProfileScope}
+                          onChange={(e) => setNewProfileScope(e.target.value as RoleScope)}
+                          className="w-full px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-semibold"
+                        >
+                          <option value="assigned">Solo asignados o gestionados</option>
+                          <option value="all">Todos los proyectos y clientes</option>
+                        </select>
+                      </div>
+                      <div className="space-y-2 pt-1 sm:pt-4">
+                        <label className="flex items-center gap-2 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={newProfileCompanyInbox}
+                            onChange={(e) => setNewProfileCompanyInbox(e.target.checked)}
+                            className="rounded border-[var(--border-strong)] accent-indigo-600"
+                          />
+                          <span className="font-semibold text-[var(--ink-primary)]">
+                            Recibe leads Web / empresa en &quot;A revisar&quot;
+                          </span>
+                        </label>
+                        <label className="flex items-center gap-2 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={newProfileCanUseAgent}
+                            onChange={(e) => setNewProfileCanUseAgent(e.target.checked)}
+                            className="rounded border-[var(--border-strong)] accent-indigo-600"
+                          />
+                          <span className="font-semibold text-[var(--ink-primary)]">
+                            Habilitar asistente IA (Siwa)
+                          </span>
+                        </label>
+                      </div>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)] mb-1.5">
+                        Módulos visibles
+                      </span>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {MODULE_META.map((mod) => {
+                          const checked = newProfileModules.includes(mod.id);
+                          return (
+                            <label
+                              key={mod.id}
+                              className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer select-none"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => {
+                                  setNewProfileModules((prev) => {
+                                    if (prev.includes(mod.id)) {
+                                      return prev.length > 1 ? prev.filter((x) => x !== mod.id) : prev;
+                                    }
+                                    return [...prev, mod.id];
+                                  });
+                                }}
+                                className="rounded accent-indigo-600"
+                              />
+                              <span className="text-[11px] font-semibold text-[var(--ink-primary)] truncate">
+                                {mod.label}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)] mb-1.5">
+                        Carpetas raíz en Entregables &amp; Drive
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {driveFoldersList.map((folder) => {
+                          const checked = newProfileFolders.includes(folder.id);
+                          return (
+                            <label
+                              key={folder.id}
+                              className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer select-none"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => {
+                                  setNewProfileFolders((prev) =>
+                                    prev.includes(folder.id)
+                                      ? prev.filter((x) => x !== folder.id)
+                                      : [...prev, folder.id]
+                                  );
+                                }}
+                                className="rounded accent-indigo-600"
+                              />
+                              <span className="text-[11px] font-semibold text-[var(--ink-primary)]">
+                                {folder.name}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={creatingProfile || !newProfileName.trim()}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
+                      >
+                        {creatingProfile && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        <span>Crear perfil</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {roleProfiles.map((rp) => {
+                  const draft = profileDrafts[rp.id] || rp;
+                  const original = rp;
+                  const draftFolders = draft.allowedFolders || [];
+                  const origFolders = original.allowedFolders || [];
+                  const dirty =
+                    draft.scope !== original.scope ||
+                    draft.canViewCompanyInbox !== original.canViewCompanyInbox ||
+                    Boolean(draft.canUseAgent) !== Boolean(original.canUseAgent) ||
+                    draft.name !== original.name ||
+                    draft.modules.length !== original.modules.length ||
+                    draft.modules.some((m) => !original.modules.includes(m)) ||
+                    draftFolders.length !== origFolders.length ||
+                    draftFolders.some((f) => !origFolders.includes(f));
+                  const isBusy = savingProfileId === rp.id;
+                  const usersInRole = authUsersList.filter(
+                    (u) => u.rol.toLowerCase() === rp.id.toLowerCase()
+                  ).length;
+
+                  return (
+                    <div
+                      key={rp.id}
+                      className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3.5 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-extrabold text-[var(--ink-primary)]">
+                              {rp.name}
+                            </span>
+                            {rp.isAdmin ? (
+                              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                                Acceso total bloqueado
+                              </span>
+                            ) : rp.isSystem ? (
+                              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[var(--bg-well)] text-[var(--ink-muted)]">
+                                Perfil base
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-600 dark:text-[#BFB2EA]">
+                                Personalizado
+                              </span>
+                            )}
+                            <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                              · {usersInRole} usuario(s)
+                            </span>
+                          </div>
+                          {rp.description && (
+                            <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
+                              {rp.description}
+                            </p>
+                          )}
+                        </div>
+
+                        {isUserAdmin && !rp.isAdmin && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {!rp.isSystem &&
+                              usersInRole === 0 &&
+                              (confirmDeleteProfileId === rp.id ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleDeleteRoleProfile(rp.id)}
+                                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold cursor-pointer"
+                                  >
+                                    Confirmar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => setConfirmDeleteProfileId(null)}
+                                    className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] text-[var(--ink-secondary)] text-[10px] font-semibold cursor-pointer"
+                                  >
+                                    Cancelar
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => setConfirmDeleteProfileId(rp.id)}
+                                  title="Eliminar perfil personalizado"
+                                  className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              ))}
+
+                            <button
+                              type="button"
+                              disabled={!dirty || isBusy}
+                              onClick={() => void handleSaveRoleProfile(rp.id)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              {isBusy && <Loader2 className="w-3 h-3 animate-spin" />}
+                              <span>{isBusy ? 'Guardando...' : 'Guardar perfil'}</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Scope & Company Inbox Controls */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)] mb-1">
+                            Alcance de datos
+                          </label>
+                          <select
+                            disabled={!isUserAdmin || rp.isAdmin || isBusy}
+                            value={draft.scope}
+                            onChange={(e) =>
+                              setProfileDrafts((prev) => ({
+                                ...prev,
+                                [rp.id]: { ...draft, scope: e.target.value as RoleScope },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-semibold text-[11px] disabled:opacity-65"
+                          >
+                            <option value="all">Todos los proyectos y clientes</option>
+                            <option value="assigned">Solo proyectos y clientes asignados</option>
+                          </select>
+                        </div>
+
+                        <div className="space-y-2 pt-2 sm:pt-3">
+                          <label
+                            className={`flex items-center gap-2 select-none ${
+                              isUserAdmin && !rp.isAdmin ? 'cursor-pointer' : 'opacity-70'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              disabled={!isUserAdmin || rp.isAdmin || isBusy}
+                              checked={draft.canViewCompanyInbox}
+                              onChange={(e) =>
+                                setProfileDrafts((prev) => ({
+                                  ...prev,
+                                  [rp.id]: { ...draft, canViewCompanyInbox: e.target.checked },
+                                }))
+                              }
+                              className="rounded accent-indigo-600"
+                            />
+                            <span className="text-[11px] font-semibold text-[var(--ink-primary)]">
+                              Ve leads de Formulario Web / empresa en &quot;A revisar&quot;
+                            </span>
+                          </label>
+
+                          <label
+                            className={`flex items-center gap-2 select-none ${
+                              isUserAdmin && !rp.isAdmin ? 'cursor-pointer' : 'opacity-70'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              disabled={!isUserAdmin || rp.isAdmin || isBusy}
+                              checked={rp.isAdmin ? true : Boolean(draft.canUseAgent)}
+                              onChange={(e) =>
+                                setProfileDrafts((prev) => ({
+                                  ...prev,
+                                  [rp.id]: { ...draft, canUseAgent: e.target.checked },
+                                }))
+                              }
+                              className="rounded accent-indigo-600"
+                            />
+                            <span className="text-[11px] font-semibold text-[var(--ink-primary)]">
+                              Habilitar asistente IA (Siwa)
+                            </span>
+                          </label>
+                        </div>
+                      </div>
+
+                      {/* Modules Checkboxes */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {MODULE_META.map((mod) => {
+                          const checked = draft.modules.includes(mod.id);
+                          const disabled = !isUserAdmin || rp.isAdmin || isBusy;
+                          return (
+                            <label
+                              key={mod.id}
+                              title={mod.desc}
+                              className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold select-none transition-colors ${
+                                checked
+                                  ? 'bg-indigo-600/10 border-indigo-500/35 text-[var(--ink-primary)]'
+                                  : 'bg-[var(--bg-well)] border-[var(--border-subtle)] text-[var(--ink-muted)]'
+                              } ${disabled ? 'opacity-75' : 'cursor-pointer hover:border-[var(--border-strong)]'}`}
+                            >
+                              <input
+                                type="checkbox"
+                                disabled={disabled}
+                                checked={checked}
+                                onChange={() => handleToggleProfileDraftModule(rp.id, mod.id)}
+                                className="rounded accent-indigo-600 shrink-0"
+                              />
+                              <span className="truncate">{mod.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+
+                      {/* Folder Permissions Checkboxes */}
+                      <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                          Carpetas raíz visibles en Entregables &amp; Drive
+                        </span>
+                        <div className="flex flex-wrap gap-2">
+                          {driveFoldersList.map((folder) => {
+                            const checked = rp.isAdmin || (draft.allowedFolders || []).includes(folder.id);
+                            const disabled = !isUserAdmin || rp.isAdmin || isBusy;
+                            return (
+                              <label
+                                key={folder.id}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold select-none transition-colors ${
+                                  checked
+                                    ? 'bg-emerald-500/10 border-emerald-500/35 text-[var(--ink-primary)]'
+                                    : 'bg-[var(--bg-well)] border-[var(--border-subtle)] text-[var(--ink-muted)]'
+                                } ${disabled ? 'opacity-75' : 'cursor-pointer hover:border-[var(--border-strong)]'}`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  disabled={disabled}
+                                  checked={checked}
+                                  onChange={() => handleToggleProfileDraftFolder(rp.id, folder.id)}
+                                  className="rounded accent-emerald-600 shrink-0"
+                                />
+                                <span>{folder.name}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex justify-end pt-2 border-t border-[var(--border-subtle)]">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-semibold cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        ) : activeTab === 'workspace' ? (
+          <div className="space-y-4">
+            {workspaceFeedback && (
+              <div
+                className={`p-3 rounded-xl border text-xs ${
+                  workspaceFeedback.type === 'success'
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-300'
+                }`}
+              >
+                {workspaceFeedback.text}
+              </div>
+            )}
+
+            <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  {authUser && hasWorkspaceToken ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
+                  )}
+                  <div>
+                    <div className="font-bold text-[var(--ink-primary)]">
+                      Sincronización Directa Google Workspace
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-secondary)]">
+                      {authUser
+                        ? hasWorkspaceToken
+                          ? `Conectado como ${authUser.email} · Gmail, Drive y Calendar activos`
+                          : `Sesión iniciada (${authUser.email}) · Autoriza Gmail, Drive y Calendar en esta sesión`
+                        : 'Trabajando en Modo Demo Local sin cuenta conectada'}
+                    </div>
+                  </div>
+                </div>
+
+                {authUser ? (
+                  <button
+                    type="button"
+                    disabled={reconnectingWorkspace}
+                    onClick={handleWorkspaceConnect}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-semibold cursor-pointer"
+                  >
+                    {reconnectingWorkspace && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                    <span>
+                      {reconnectingWorkspace
+                        ? 'Conectando...'
+                        : hasWorkspaceToken
+                        ? 'Renovar permisos'
+                        : 'Conectar Google Workspace'}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenLogin?.();
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
+                  >
+                    Ingresar con Google
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed">
+                Al estar conectado, el CRM sincroniza automáticamente los correos de clientes hacia &quot;A revisar&quot;, explora y sube archivos a Google Drive, y sincroniza hitos con tu Google Calendar.
+              </p>
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-[var(--border-subtle)]">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-semibold cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        ) : null}
+        </div>
       </div>
     </ModalShell>
   );

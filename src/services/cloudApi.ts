@@ -14,12 +14,19 @@ import type {
   Contacto,
   DriveItemFile,
   DriveItemFolder,
+  DriveRootFolderConfig,
+  DriveRootFolderKind,
   DriveSyncResult,
   Entregable,
   Hito,
   MovimientoTesoreria,
+  NavViewId,
   Proyecto,
+  RoleProfile,
+  RoleScope,
   SheetOptions,
+  SiwaActionProposal,
+  WeatherTodayInfo,
 } from '../types';
 
 export class WorkspaceAuthRequiredError extends Error {
@@ -82,6 +89,12 @@ async function apiFetch<T = Record<string, unknown>>(
 
   if (!resp.ok) {
     const errMsg = String(json.error || json.message || `Error HTTP ${resp.status}`);
+    if (
+      resp.status === 429 &&
+      (json.code === 'GMP_QUOTA_EXCEEDED' || json.status === 'RESOURCE_EXHAUSTED')
+    ) {
+      window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+    }
     if (path.startsWith('/api/workspace') && (resp.status === 400 || resp.status === 401)) {
       clearWorkspaceAccessToken();
       throw new WorkspaceAuthRequiredError(errMsg);
@@ -101,12 +114,108 @@ export async function fetchAuthMe(): Promise<{ user: AuthUser }> {
 
 export async function patchCloudUserProfile(
   nombre: string,
-  fotoUrl: string
+  fotoUrl: string,
+  location?: {
+    ubicacion: string;
+    ubicacionLat?: number | null;
+    ubicacionLng?: number | null;
+  }
 ): Promise<{ user: AuthUser }> {
   return apiFetch<{ user: AuthUser }>('/api/auth/profile', {
     method: 'PATCH',
-    body: { nombre, fotoUrl },
+    body: {
+      nombre,
+      fotoUrl,
+      ...(location !== undefined
+        ? {
+            ubicacion: location.ubicacion,
+            ubicacionLat: location.ubicacionLat ?? null,
+            ubicacionLng: location.ubicacionLng ?? null,
+          }
+        : {}),
+    },
   });
+}
+
+export async function fetchTodayWeather(params: {
+  lat?: number;
+  lng?: number;
+  ubicacion?: string;
+}): Promise<WeatherTodayInfo> {
+  const qs = new URLSearchParams();
+  if (typeof params.lat === 'number' && Number.isFinite(params.lat)) {
+    qs.set('lat', String(params.lat));
+  }
+  if (typeof params.lng === 'number' && Number.isFinite(params.lng)) {
+    qs.set('lng', String(params.lng));
+  }
+  if (params.ubicacion) {
+    qs.set('ubicacion', params.ubicacion);
+  }
+
+  const resp = await fetch(`/api/weather?${qs.toString()}`);
+  const text = await resp.text();
+  let json: Record<string, unknown> = {};
+  try {
+    json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    json = { error: text };
+  }
+  if (!resp.ok) {
+    if (
+      resp.status === 429 &&
+      (json.code === 'GMP_QUOTA_EXCEEDED' || json.status === 'RESOURCE_EXHAUSTED')
+    ) {
+      window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+    }
+    throw new ApiRequestError(
+      String(json.error || 'No se pudo obtener el clima del día.'),
+      resp.status
+    );
+  }
+  const weather = json.weather as WeatherTodayInfo | undefined;
+  if (!weather) {
+    throw new ApiRequestError('Respuesta de clima inválida.', 502);
+  }
+  return weather;
+}
+
+export async function geocodeLocationInput(input: {
+  address?: string;
+  lat?: number;
+  lng?: number;
+}): Promise<{ label: string; formattedAddress: string; lat: number; lng: number }> {
+  const resp = await fetch('/api/weather/geocode', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const text = await resp.text();
+  let json: Record<string, unknown> = {};
+  try {
+    json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    json = { error: text };
+  }
+  if (!resp.ok) {
+    if (
+      resp.status === 429 &&
+      (json.code === 'GMP_QUOTA_EXCEEDED' || json.status === 'RESOURCE_EXHAUSTED')
+    ) {
+      window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+    }
+    throw new ApiRequestError(
+      String(json.error || 'No se pudo validar la ubicación geográfica.'),
+      resp.status
+    );
+  }
+  const loc = json.location as
+    | { label: string; formattedAddress: string; lat: number; lng: number }
+    | undefined;
+  if (!loc) {
+    throw new ApiRequestError('No se pudo resolver la ubicación geográfica.', 404);
+  }
+  return loc;
 }
 
 /* ============================================================================
@@ -309,6 +418,7 @@ export async function saveCloudCatalog(
 ============================================================================ */
 export async function fetchAuthorizedUsers(): Promise<{
   users: AuthorizedUserEntry[];
+  profiles?: RoleProfile[];
   isAdmin: boolean;
   currentEmail: string;
 }> {
@@ -340,6 +450,132 @@ export async function deleteCloudAuthorizedUser(
   email: string
 ): Promise<{ users: AuthorizedUserEntry[]; message: string }> {
   return apiFetch(`/api/crm/authorized-users/${encodeURIComponent(email)}`, {
+    method: 'DELETE',
+  });
+}
+
+/* ============================================================================
+   ROLE PROFILES & MODULE PERMISSIONS
+============================================================================ */
+export async function fetchRoleProfiles(): Promise<{
+  profiles: RoleProfile[];
+  isAdmin: boolean;
+}> {
+  return apiFetch('/api/crm/role-profiles');
+}
+
+export async function createCloudRoleProfile(payload: {
+  name: string;
+  description?: string;
+  scope: RoleScope;
+  canViewCompanyInbox: boolean;
+  canUseAgent?: boolean;
+  modules: NavViewId[];
+  allowedFolders?: string[];
+}): Promise<{ profile: RoleProfile; profiles: RoleProfile[]; message: string }> {
+  return apiFetch('/api/crm/role-profiles', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function updateCloudRoleProfile(
+  id: string,
+  payload: {
+    name?: string;
+    description?: string;
+    scope?: RoleScope;
+    canViewCompanyInbox?: boolean;
+    canUseAgent?: boolean;
+    modules?: NavViewId[];
+    allowedFolders?: string[];
+  }
+): Promise<{ profile: RoleProfile; profiles: RoleProfile[]; message: string }> {
+  return apiFetch(`/api/crm/role-profiles/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export async function deleteCloudRoleProfile(
+  id: string
+): Promise<{ profiles: RoleProfile[]; message: string }> {
+  return apiFetch(`/api/crm/role-profiles/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+/* ============================================================================
+   DRIVE ROOT FOLDERS & FOLDER PERMISSIONS
+============================================================================ */
+export async function fetchDriveRootFolders(): Promise<{
+  folders: DriveRootFolderConfig[];
+  profiles?: RoleProfile[];
+  isAdmin: boolean;
+}> {
+  return apiFetch('/api/crm/drive-folders');
+}
+
+export async function createCloudDriveRootFolder(payload: {
+  name: string;
+  description?: string;
+  kind?: DriveRootFolderKind;
+  driveUrlOrId?: string;
+  grantToProfiles?: string[];
+}): Promise<{
+  folders: DriveRootFolderConfig[];
+  profiles: RoleProfile[];
+  data: AppData;
+  message: string;
+}> {
+  return apiFetch('/api/crm/drive-folders', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function updateCloudDriveRootFolder(
+  id: string,
+  payload: {
+    name?: string;
+    description?: string;
+    driveUrlOrId?: string;
+    grantToProfiles?: string[];
+  }
+): Promise<{
+  folders: DriveRootFolderConfig[];
+  profiles: RoleProfile[];
+  data: AppData;
+  message: string;
+}> {
+  return apiFetch(`/api/crm/drive-folders/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export async function updateCloudFolderAccess(
+  id: string,
+  allowedProfileIds: string[]
+): Promise<{
+  folders: DriveRootFolderConfig[];
+  profiles: RoleProfile[];
+  data: AppData;
+  message: string;
+}> {
+  return apiFetch(`/api/crm/drive-folders/${encodeURIComponent(id)}/access`, {
+    method: 'PUT',
+    body: { allowedProfileIds },
+  });
+}
+
+export async function deleteCloudDriveRootFolder(id: string): Promise<{
+  folders: DriveRootFolderConfig[];
+  profiles: RoleProfile[];
+  data: AppData;
+  message: string;
+}> {
+  return apiFetch(`/api/crm/drive-folders/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
 }
@@ -379,6 +615,7 @@ export async function sendWorkspaceGmail(payload: {
 export async function listWorkspaceDrive(opts: {
   query?: string;
   folderId?: string;
+  rootFolderKey?: string;
   section?: string;
   cliente?: string;
   projectDriveUrl?: string;
@@ -423,5 +660,37 @@ export async function syncWorkspaceCalendar(): Promise<{
     method: 'POST',
     body: {},
     requireWorkspaceToken: true,
+  });
+}
+
+/* ============================================================================
+   SIWA AI AGENT (GEMINI SERVER-SIDE WITH EXPLICIT USER CONFIRMATIONS)
+============================================================================ */
+export async function sendSiwaChatMessage(payload: {
+  message: string;
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  activeView?: NavViewId;
+}): Promise<{
+  reply: string;
+  proposals: SiwaActionProposal[];
+}> {
+  return apiFetch('/api/agent/chat', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function confirmSiwaProposal(payload: {
+  proposalId: string;
+  action: 'confirm' | 'cancel';
+}): Promise<{
+  ok: boolean;
+  cancelled?: boolean;
+  message: string;
+  data?: AppData;
+}> {
+  return apiFetch('/api/agent/confirm', {
+    method: 'POST',
+    body: payload,
   });
 }

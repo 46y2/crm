@@ -8,6 +8,7 @@ import {
   Contacto,
   DriveItemFile,
   DriveItemFolder,
+  DriveRootFolderConfig,
   DriveSyncResult,
   Entregable,
   GlobalFilters,
@@ -26,6 +27,30 @@ export const DRIVE_ROOT_FOLDER_URL =
   'https://drive.google.com/drive/folders/1IuifGGgeLQR44UhD0bNin6gvJj4caBku?usp=drive_link';
 export const DRIVE_TOP_SECTIONS = ['Clientes', 'Legal', 'Biblioteca de Conocimiento'] as const;
 export type DriveTopSection = (typeof DRIVE_TOP_SECTIONS)[number];
+
+export const DEFAULT_DRIVE_ROOT_FOLDERS: DriveRootFolderConfig[] = [
+  {
+    id: 'clientes',
+    name: 'Clientes',
+    description: 'Portafolio de carpetas organizadas por cliente y proyecto asignado.',
+    kind: 'clients',
+    isSystem: true,
+  },
+  {
+    id: 'legal',
+    name: 'Legal',
+    description: 'Contratos marco, NDAs, anexos y respaldos legales.',
+    kind: 'drive_folder',
+    isSystem: false,
+  },
+  {
+    id: 'biblioteca',
+    name: 'Biblioteca de Conocimiento',
+    description: 'Playbooks, benchmarks, frameworks y plantillas internas.',
+    kind: 'drive_folder',
+    isSystem: false,
+  },
+];
 
 export const STORAGE_KEYS = {
   THEME: 'outside_crm_theme_v2',
@@ -119,6 +144,7 @@ export function extractDriveFileId(url: unknown): string {
   const safe = sanitizeHttpsUrl(url);
   if (!safe) return '';
   const pathMatch =
+    safe.match(/\/folders\/([a-zA-Z0-9_-]{10,})/) ||
     safe.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/) ||
     safe.match(/\/document\/d\/([a-zA-Z0-9_-]{10,})/) ||
     safe.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]{10,})/) ||
@@ -127,6 +153,15 @@ export function extractDriveFileId(url: unknown): string {
   if (pathMatch && pathMatch[1]) return pathMatch[1];
   const qMatch = safe.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
   if (qMatch && qMatch[1]) return qMatch[1];
+  return '';
+}
+
+export function extractDriveFolderIdInput(raw: unknown): string {
+  const clean = String(raw || '').trim();
+  if (!clean) return '';
+  const fromUrl = extractDriveFileId(clean);
+  if (fromUrl) return fromUrl;
+  if (/^[a-zA-Z0-9_-]{10,128}$/.test(clean)) return clean;
   return '';
 }
 
@@ -1437,6 +1472,13 @@ export function loadDemoProfile(): AuthUser {
           nombre: parsed.nombre || 'Christian Díaz',
           rol: parsed.rol || 'Modo Demo',
           fotoUrl: parsed.fotoUrl || '',
+          ubicacion: typeof parsed.ubicacion === 'string' ? parsed.ubicacion : '',
+          ...(typeof parsed.ubicacionLat === 'number' && Number.isFinite(parsed.ubicacionLat)
+            ? { ubicacionLat: parsed.ubicacionLat }
+            : {}),
+          ...(typeof parsed.ubicacionLng === 'number' && Number.isFinite(parsed.ubicacionLng)
+            ? { ubicacionLng: parsed.ubicacionLng }
+            : {}),
         };
       }
     }
@@ -1448,6 +1490,7 @@ export function loadDemoProfile(): AuthUser {
     nombre: 'Christian Díaz',
     rol: 'Modo Demo',
     fotoUrl: '',
+    ubicacion: '',
   };
 }
 

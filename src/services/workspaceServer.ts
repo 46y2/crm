@@ -7,8 +7,11 @@ import {
   createEntregableRecord,
   createHitoRecord,
   getFullCrmData,
+  getScopedCrmData,
   updateHitoRecord,
+  type CrmAccessContext,
 } from '../db/crm.ts';
+import { getOrInitializeDriveRootFolders } from '../db/users.ts';
 import {
   DRIVE_ROOT_FOLDER_ID,
   DRIVE_ROOT_FOLDER_URL,
@@ -18,7 +21,13 @@ import {
   sanitizeHttpsUrl,
   toDrivePreviewUrl,
 } from './api.ts';
-import type { DriveItemFile, DriveItemFolder, DriveSyncResult, Hito } from '../types.ts';
+import type {
+  DriveItemFile,
+  DriveItemFolder,
+  DriveRootFolderConfig,
+  DriveSyncResult,
+  Hito,
+} from '../types.ts';
 
 const FREE_EMAIL_DOMAINS = new Set([
   'gmail.com',
@@ -86,7 +95,8 @@ async function googleFetchJson(
 export async function syncGmailMessagesToDb(
   accessToken: string,
   userEmail: string,
-  opts?: { daysBack?: number; maxThreads?: number }
+  opts?: { daysBack?: number; maxThreads?: number },
+  actor?: CrmAccessContext
 ) {
   const daysBack = Math.min(Math.max(Number(opts?.daysBack || 14), 1), 60);
   const maxResults = Math.min(Math.max(Number(opts?.maxThreads || 25), 5), 50);
@@ -236,12 +246,13 @@ export async function syncGmailMessagesToDb(
       remitente: fromRaw || fromEmail,
       asunto: subject,
       urlOrigen: gmailUrl,
+      ownerEmail: userLow,
     });
     existingExtIds.add(extId);
     addedCount++;
   }
 
-  const data = await getFullCrmData();
+  const data = actor ? await getScopedCrmData(actor) : await getFullCrmData();
   return {
     data,
     addedCount,
@@ -312,29 +323,219 @@ async function resolveDriveFolderMeta(
   }
 }
 
+function normalizeDriveName(val: unknown): string {
+  return String(val || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function createFolderForbiddenError(message: string): Error & { status: number; code: string } {
+  const err = new Error(message) as Error & { status: number; code: string };
+  err.status = 403;
+  err.code = 'FOLDER_FORBIDDEN';
+  return err;
+}
+
+async function listDriveSubfoldersRaw(
+  accessToken: string,
+  parentFolderId: string
+): Promise<Array<{ id: string; name: string; webViewLink?: string }>> {
+  try {
+    const json = await googleFetchJson(
+      `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
+        `'${escapeDriveQuery(parentFolderId)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`
+      )}&fields=files(id,name,webViewLink)&supportsAllDrives=true&includeItemsFromAllDrives=true&pageSize=100`,
+      accessToken
+    );
+    return Array.isArray(json.files)
+      ? (json.files as Array<{ id: string; name: string; webViewLink?: string }>)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function verifyDriveFolderDescendant(
+  accessToken: string,
+  targetFolderId: string,
+  allowedAncestorIds: Set<string>
+): Promise<boolean> {
+  const cleanTarget = String(targetFolderId || '').trim();
+  if (!cleanTarget || cleanTarget === 'root') return false;
+  if (allowedAncestorIds.has(cleanTarget)) return true;
+  if (allowedAncestorIds.size === 0) return false;
+
+  const queue: Array<{ id: string; depth: number }> = [{ id: cleanTarget, depth: 0 }];
+  const visited = new Set<string>([cleanTarget]);
+
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    if (curr.depth >= 6) continue;
+    try {
+      const meta = await googleFetchJson(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+          curr.id
+        )}?fields=id,parents&supportsAllDrives=true`,
+        accessToken
+      );
+      const parents = Array.isArray(meta.parents)
+        ? (meta.parents as unknown[]).map((p) => String(p || '').trim()).filter(Boolean)
+        : [];
+      for (const pid of parents) {
+        if (allowedAncestorIds.has(pid)) return true;
+        if (!visited.has(pid)) {
+          visited.add(pid);
+          queue.push({ id: pid, depth: curr.depth + 1 });
+        }
+      }
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export async function resolveAllowedDriveAncestors(
+  accessToken: string,
+  allowedFolders: DriveRootFolderConfig[],
+  opts?: {
+    scopeAll?: boolean;
+    visibleClientNames?: Set<string>;
+    visibleProjectDriveUrls?: string[];
+  }
+): Promise<{
+  allowedAncestorIds: Set<string>;
+  clientesDriveFolderId: string | null;
+  resolvedRootFolderIds: Map<string, { id: string; name: string; url: string }>;
+}> {
+  const allowedAncestorIds = new Set<string>();
+  const resolvedRootFolderIds = new Map<string, { id: string; name: string; url: string }>();
+  let clientesDriveFolderId: string | null = null;
+
+  const rootChildren = await listDriveSubfoldersRaw(accessToken, DRIVE_ROOT_FOLDER_ID);
+
+  for (const rf of allowedFolders) {
+    let driveId = String(rf.driveFolderId || '').trim();
+    let driveUrl =
+      sanitizeHttpsUrl(rf.driveUrl) ||
+      (driveId ? `https://drive.google.com/drive/folders/${driveId}` : '');
+
+    if (!driveId) {
+      const matched = rootChildren.find(
+        (c) => normalizeDriveName(c.name) === normalizeDriveName(rf.name)
+      );
+      if (matched) {
+        driveId = matched.id;
+        driveUrl =
+          sanitizeHttpsUrl(matched.webViewLink) ||
+          `https://drive.google.com/drive/folders/${matched.id}`;
+      }
+    }
+
+    if (driveId) {
+      resolvedRootFolderIds.set(rf.id, {
+        id: driveId,
+        name: rf.name,
+        url: driveUrl || `https://drive.google.com/drive/folders/${driveId}`,
+      });
+      if (rf.kind === 'clients') {
+        clientesDriveFolderId = driveId;
+        if (opts?.scopeAll !== false) {
+          allowedAncestorIds.add(driveId);
+        }
+      } else {
+        allowedAncestorIds.add(driveId);
+      }
+    }
+  }
+
+  const hasClientesAccess = allowedFolders.some((f) => f.kind === 'clients' || f.id === 'clientes');
+  if (hasClientesAccess) {
+    if (opts?.scopeAll === false && clientesDriveFolderId) {
+      const clientSubfolders = await listDriveSubfoldersRaw(accessToken, clientesDriveFolderId);
+      const visibleSet = opts.visibleClientNames || new Set<string>();
+      for (const sf of clientSubfolders) {
+        if (visibleSet.has(normalizeDriveName(sf.name))) {
+          allowedAncestorIds.add(sf.id);
+        }
+      }
+    }
+    for (const url of opts?.visibleProjectDriveUrls || []) {
+      const pid = extractDriveFileId(url);
+      if (pid && String(url).includes('/folders/')) {
+        allowedAncestorIds.add(pid);
+      }
+    }
+  }
+
+  return {
+    allowedAncestorIds,
+    clientesDriveFolderId,
+    resolvedRootFolderIds,
+  };
+}
+
 export async function listDriveFolderItems(
   accessToken: string,
   opts: {
     query?: string;
     folderId?: string;
+    rootFolderKey?: string;
     section?: string;
     cliente?: string;
     projectDriveUrl?: string;
     ignoreProjectFolder?: boolean;
     limit?: number;
+    actor?: CrmAccessContext;
+    allRootFolders?: DriveRootFolderConfig[];
+    visibleClientNames?: Set<string>;
+    visibleProjectDriveUrls?: string[];
   }
 ) {
   const warnings: string[] = [];
-  let rootId = DRIVE_ROOT_FOLDER_ID;
-  const rootMeta = await resolveDriveFolderMeta(accessToken, rootId);
-  if (!rootMeta) {
-    rootId = 'root';
-    warnings.push(
-      'Mostrando "Mi Unidad" de tu Google Drive (la carpeta compartida configurada por defecto no es accesible desde esta cuenta).'
+  const allRootFolders =
+    opts.allRootFolders && opts.allRootFolders.length > 0
+      ? opts.allRootFolders
+      : await getOrInitializeDriveRootFolders();
+  const isAdmin = !opts.actor || opts.actor.isAdmin;
+  const scopeAll = isAdmin || opts.actor?.scope === 'all';
+  const allowedRootFolders = isAdmin
+    ? allRootFolders
+    : allRootFolders.filter((f) => opts.actor!.allowedFolders.includes(f.id));
+
+  const requestedRootKey = String(opts.rootFolderKey || opts.section || '').trim();
+  let requestedRootConfig: DriveRootFolderConfig | undefined;
+  if (requestedRootKey) {
+    requestedRootConfig = allRootFolders.find(
+      (f) => f.id === requestedRootKey || normalizeDriveName(f.name) === normalizeDriveName(requestedRootKey)
     );
+    if (!requestedRootConfig) {
+      throw createFolderForbiddenError(`La carpeta "${requestedRootKey}" no está configurada.`);
+    }
+    if (!isAdmin && !opts.actor!.allowedFolders.includes(requestedRootConfig.id)) {
+      throw createFolderForbiddenError(`Tu perfil no tiene permiso para acceder a "${requestedRootConfig.name}".`);
+    }
   }
 
+  const rootMeta = await resolveDriveFolderMeta(accessToken, DRIVE_ROOT_FOLDER_ID);
+  const {
+    allowedAncestorIds,
+    clientesDriveFolderId,
+    resolvedRootFolderIds,
+  } = await resolveAllowedDriveAncestors(accessToken, allowedRootFolders, {
+    scopeAll,
+    visibleClientNames: opts.visibleClientNames,
+    visibleProjectDriveUrls: opts.visibleProjectDriveUrls,
+  });
+
   let targetFolderId = String(opts.folderId || '').trim();
+  if (!targetFolderId && requestedRootConfig) {
+    const resolved = resolvedRootFolderIds.get(requestedRootConfig.id);
+    if (resolved) targetFolderId = resolved.id;
+  }
   if (!targetFolderId && !opts.ignoreProjectFolder && opts.projectDriveUrl) {
     const pId = extractDriveFileId(opts.projectDriveUrl);
     if (pId) {
@@ -342,30 +543,73 @@ export async function listDriveFolderItems(
       if (pMeta) targetFolderId = pMeta.id;
     }
   }
-  if (!targetFolderId) targetFolderId = rootId;
+  if (!targetFolderId) {
+    targetFolderId = DRIVE_ROOT_FOLDER_ID;
+  }
+
+  if (targetFolderId === 'root') {
+    throw createFolderForbiddenError(
+      'Por seguridad, la exploración directa de "Mi Unidad" está deshabilitada.'
+    );
+  }
+
+  // Enforce non-admin access checks before hitting Google Drive contents
+  const isListingCrmRoot = targetFolderId === DRIVE_ROOT_FOLDER_ID;
+  const isListingClientesRoot = Boolean(clientesDriveFolderId && targetFolderId === clientesDriveFolderId);
+
+  if (!isAdmin && !isListingCrmRoot && !isListingClientesRoot) {
+    const allowed = await verifyDriveFolderDescendant(accessToken, targetFolderId, allowedAncestorIds);
+    if (!allowed) {
+      throw createFolderForbiddenError(
+        'No tienes permisos en tu perfil para explorar esta carpeta de Google Drive.'
+      );
+    }
+  }
+
+  if (isListingClientesRoot && !isAdmin && !opts.actor!.allowedFolders.includes('clientes')) {
+    throw createFolderForbiddenError('Tu perfil no tiene acceso a la carpeta Clientes.');
+  }
+
+  if (isListingCrmRoot && !rootMeta) {
+    warnings.push(
+      'La carpeta raíz compartida de Outside Co. no es accesible desde tu cuenta de Google. Puedes vincular enlaces directos por carpeta en Variables & Catálogo.'
+    );
+    const configuredSubfolders: DriveItemFolder[] = [];
+    for (const rf of allowedRootFolders) {
+      const resMeta = resolvedRootFolderIds.get(rf.id);
+      if (resMeta) {
+        configuredSubfolders.push({ id: resMeta.id, name: rf.name, url: resMeta.url });
+      }
+    }
+    return {
+      folderId: DRIVE_ROOT_FOLDER_ID,
+      folderName: 'Drive Outside Co.',
+      folderUrl: DRIVE_ROOT_FOLDER_URL,
+      rootFolderId: DRIVE_ROOT_FOLDER_ID,
+      folders: configuredSubfolders,
+      files: [],
+      warnings,
+    };
+  }
 
   const targetMeta =
-    targetFolderId === 'root'
-      ? { id: 'root', name: 'Mi Unidad', url: 'https://drive.google.com/drive/my-drive' }
-      : (await resolveDriveFolderMeta(accessToken, targetFolderId)) || {
-          id: targetFolderId,
-          name: 'Repositorio Outside Co.',
-          url: targetFolderId === DRIVE_ROOT_FOLDER_ID ? DRIVE_ROOT_FOLDER_URL : `https://drive.google.com/drive/folders/${targetFolderId}`,
-        };
+    (await resolveDriveFolderMeta(accessToken, targetFolderId)) || {
+      id: targetFolderId,
+      name: requestedRootConfig?.name || 'Repositorio Outside Co.',
+      url:
+        targetFolderId === DRIVE_ROOT_FOLDER_ID
+          ? DRIVE_ROOT_FOLDER_URL
+          : `https://drive.google.com/drive/folders/${targetFolderId}`,
+    };
 
-  // Optional subfolder jump by section or cliente when navigating root
-  if (!opts.folderId && (opts.section || opts.cliente) && targetFolderId === rootId) {
-    const childrenJson = await googleFetchJson(
-      `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
-        `'${escapeDriveQuery(targetFolderId)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`
-      )}&fields=files(id,name,webViewLink)&supportsAllDrives=true&includeItemsFromAllDrives=true&pageSize=100`,
-      accessToken
-    );
-    const subFolders = Array.isArray(childrenJson.files)
-      ? (childrenJson.files as Array<{ id: string; name: string; webViewLink?: string }>)
-      : [];
-    const wanted = (opts.cliente || opts.section || '').toLowerCase();
-    const matched = subFolders.find((f) => f.name.toLowerCase().includes(wanted));
+  // Optional subfolder jump by cliente when starting at Clientes root
+  if (!opts.folderId && opts.cliente && isListingClientesRoot) {
+    if (!scopeAll && opts.visibleClientNames && !opts.visibleClientNames.has(normalizeDriveName(opts.cliente))) {
+      throw createFolderForbiddenError('No tienes acceso a la carpeta de este cliente.');
+    }
+    const subFolders = await listDriveSubfoldersRaw(accessToken, targetFolderId);
+    const wanted = normalizeDriveName(opts.cliente);
+    const matched = subFolders.find((f) => normalizeDriveName(f.name) === wanted || normalizeDriveName(f.name).includes(wanted));
     if (matched) {
       targetFolderId = matched.id;
       targetMeta.id = matched.id;
@@ -374,6 +618,9 @@ export async function listDriveFolderItems(
         sanitizeHttpsUrl(matched.webViewLink) || `https://drive.google.com/drive/folders/${matched.id}`;
     }
   }
+
+  const finalIsCrmRoot = targetFolderId === DRIVE_ROOT_FOLDER_ID;
+  const finalIsClientesRoot = Boolean(clientesDriveFolderId && targetFolderId === clientesDriveFolderId);
 
   const pageSize = Math.min(Math.max(Number(opts.limit || 80), 10), 200);
   const searchQuery = String(opts.query || '').trim();
@@ -404,8 +651,21 @@ export async function listDriveFolderItems(
         : `https://drive.google.com/file/d/${id}/view`);
 
     if (mimeType === 'application/vnd.google-apps.folder') {
+      if (finalIsCrmRoot) {
+        const matchedCfg = allowedRootFolders.find(
+          (rf) => rf.driveFolderId === id || normalizeDriveName(rf.name) === normalizeDriveName(name)
+        );
+        if (!matchedCfg) continue;
+        folders.push({ id, name: matchedCfg.name, url });
+        continue;
+      }
+      if (finalIsClientesRoot && !scopeAll && opts.visibleClientNames) {
+        if (!opts.visibleClientNames.has(normalizeDriveName(name))) continue;
+      }
       folders.push({ id, name, url });
     } else {
+      // Never expose loose files outside folders (neither at root Outside Co. nor at Clientes root)
+      if (finalIsCrmRoot || finalIsClientesRoot) continue;
       const caps = (item.capabilities as Record<string, unknown>) || {};
       files.push({
         id,
@@ -421,11 +681,22 @@ export async function listDriveFolderItems(
     }
   }
 
+  // Also include configured custom root folders linked via external Drive URL when listing CRM root
+  if (finalIsCrmRoot && !searchQuery) {
+    const presentIds = new Set(folders.map((f) => f.id));
+    for (const rf of allowedRootFolders) {
+      const resolved = resolvedRootFolderIds.get(rf.id);
+      if (resolved && !presentIds.has(resolved.id)) {
+        folders.push({ id: resolved.id, name: rf.name, url: resolved.url });
+      }
+    }
+  }
+
   return {
     folderId: targetMeta.id,
     folderName: targetMeta.name,
     folderUrl: targetMeta.url,
-    rootFolderId: rootId,
+    rootFolderId: DRIVE_ROOT_FOLDER_ID,
     folders,
     files,
     warnings,
@@ -523,14 +794,29 @@ function inferDocCategory(name: string, folderPath: string): string {
 export async function syncDriveFilesToDb(
   accessToken: string,
   userNombre: string,
-  clienteFilter?: string
+  clienteFilter?: string,
+  actor?: CrmAccessContext,
+  scopedContext?: {
+    allRootFolders: DriveRootFolderConfig[];
+    visibleClientNames: Set<string>;
+    visibleProjectIds: Set<string>;
+  }
 ) {
   const warnings: string[] = [];
-  const [proyRows, cliRows, existingEntRows] = await Promise.all([
+  const [proyRows, cliRows, existingEntRows, loadedFolders] = await Promise.all([
     db.select().from(proyectos),
     db.select().from(clientes),
     db.select({ driveFileId: entregables.driveFileId, driveUrl: entregables.driveUrl }).from(entregables),
+    scopedContext?.allRootFolders
+      ? Promise.resolve(scopedContext.allRootFolders)
+      : getOrInitializeDriveRootFolders(),
   ]);
+
+  const isAdmin = !actor || actor.isAdmin;
+  const scopeAll = isAdmin || actor?.scope === 'all';
+  const allowedRootFolders = isAdmin
+    ? loadedFolders
+    : loadedFolders.filter((f) => actor!.allowedFolders.includes(f.id));
 
   const seenFileIds = new Set<string>();
   for (const e of existingEntRows) {
@@ -539,33 +825,91 @@ export async function syncDriveFilesToDb(
     if (extracted) seenFileIds.add(extracted);
   }
 
-  const scanQueue: Array<{ folderId: string; folderPath: string; clienteHint: string; proyectoHint: string; depth: number }> = [];
+  const scanQueue: Array<{
+    folderId: string;
+    folderPath: string;
+    rootKind: 'clients' | 'drive_folder';
+    clienteHint: string;
+    proyectoHint: string;
+    depth: number;
+  }> = [];
   const visitedFolders = new Set<string>();
 
   const rootMeta = await resolveDriveFolderMeta(accessToken, DRIVE_ROOT_FOLDER_ID);
-  if (rootMeta) {
-    scanQueue.push({
-      folderId: rootMeta.id,
-      folderPath: rootMeta.name,
-      clienteHint: clienteFilter || '',
-      proyectoHint: '',
-      depth: 0,
-    });
-  } else {
-    warnings.push('No se pudo acceder a la carpeta raíz predeterminada de Drive; escaneando carpetas asociadas a proyectos.');
+  const rootChildren = rootMeta ? await listDriveSubfoldersRaw(accessToken, DRIVE_ROOT_FOLDER_ID) : [];
+  if (!rootMeta && allowedRootFolders.every((rf) => !rf.driveFolderId)) {
+    warnings.push(
+      'No se pudo acceder a la carpeta raíz predeterminada de Drive; escaneando carpetas vinculadas a proyectos permitidos.'
+    );
   }
 
-  for (const p of proyRows) {
-    if (clienteFilter && p.cliente.toLowerCase() !== clienteFilter.toLowerCase()) continue;
-    const fId = extractDriveFileId(p.driveUrl);
-    if (fId && p.driveUrl.includes('/folders/')) {
+  for (const rf of allowedRootFolders) {
+    const resolvedId =
+      rf.driveFolderId ||
+      rootChildren.find((c) => normalizeDriveName(c.name) === normalizeDriveName(rf.name))?.id ||
+      '';
+    if (!resolvedId) continue;
+
+    if (rf.kind === 'clients') {
+      const clientSubfolders = await listDriveSubfoldersRaw(accessToken, resolvedId);
+      for (const sub of clientSubfolders) {
+        const matchedCli =
+          cliRows.find((c) => normalizeDriveName(c.empresa) === normalizeDriveName(sub.name))?.empresa ||
+          sub.name;
+        if (clienteFilter && normalizeDriveName(matchedCli) !== normalizeDriveName(clienteFilter)) {
+          continue;
+        }
+        if (
+          !scopeAll &&
+          scopedContext?.visibleClientNames &&
+          !scopedContext.visibleClientNames.has(normalizeDriveName(matchedCli))
+        ) {
+          continue;
+        }
+        scanQueue.push({
+          folderId: sub.id,
+          folderPath: `${rf.name} / ${matchedCli}`,
+          rootKind: 'clients',
+          clienteHint: matchedCli,
+          proyectoHint: '',
+          depth: 1,
+        });
+      }
+    } else if (!clienteFilter) {
       scanQueue.push({
-        folderId: fId,
-        folderPath: `${p.cliente} / ${p.iniciativa}`,
-        clienteHint: p.cliente,
-        proyectoHint: `${p.id} · ${p.iniciativa}`,
+        folderId: resolvedId,
+        folderPath: rf.name,
+        rootKind: 'drive_folder',
+        clienteHint: '',
+        proyectoHint: '',
         depth: 0,
       });
+    }
+  }
+
+  const hasClientesAccess = allowedRootFolders.some((f) => f.kind === 'clients' || f.id === 'clientes');
+  if (hasClientesAccess) {
+    const clientesFolderName =
+      allowedRootFolders.find((f) => f.kind === 'clients' || f.id === 'clientes')?.name || 'Clientes';
+    for (const p of proyRows) {
+      if (clienteFilter && normalizeDriveName(p.cliente) !== normalizeDriveName(clienteFilter)) continue;
+      if (!scopeAll && scopedContext) {
+        const canAccessProy =
+          scopedContext.visibleProjectIds.has(p.id.trim().toLowerCase()) ||
+          scopedContext.visibleClientNames.has(normalizeDriveName(p.cliente));
+        if (!canAccessProy) continue;
+      }
+      const fId = extractDriveFileId(p.driveUrl);
+      if (fId && p.driveUrl.includes('/folders/')) {
+        scanQueue.push({
+          folderId: fId,
+          folderPath: `${clientesFolderName} / ${p.cliente} / ${p.iniciativa}`,
+          rootKind: 'clients',
+          clienteHint: p.cliente,
+          proyectoHint: `${p.id} · ${p.iniciativa}`,
+          depth: 1,
+        });
+      }
     }
   }
 
@@ -573,7 +917,7 @@ export async function syncDriveFilesToDb(
   let existingCount = 0;
   let foldersScanned = 0;
 
-  while (scanQueue.length > 0 && foldersScanned < 35) {
+  while (scanQueue.length > 0 && foldersScanned < 40) {
     const curr = scanQueue.shift()!;
     if (visitedFolders.has(curr.folderId)) continue;
     visitedFolders.add(curr.folderId);
@@ -599,18 +943,12 @@ export async function syncDriveFilesToDb(
       if (!id || !name) continue;
 
       if (mimeType === 'application/vnd.google-apps.folder') {
-        if (curr.depth < 2) {
-          const matchedCli =
-            curr.clienteHint ||
-            cliRows.find((c) => name.toLowerCase().includes(c.empresa.toLowerCase()))?.empresa ||
-            '';
-          if (clienteFilter && matchedCli && matchedCli.toLowerCase() !== clienteFilter.toLowerCase()) {
-            continue;
-          }
+        if (curr.depth < 3) {
           scanQueue.push({
             folderId: id,
             folderPath: `${curr.folderPath} / ${name}`,
-            clienteHint: matchedCli,
+            rootKind: curr.rootKind,
+            clienteHint: curr.clienteHint,
             proyectoHint: curr.proyectoHint,
             depth: curr.depth + 1,
           });
@@ -624,19 +962,24 @@ export async function syncDriveFilesToDb(
       }
 
       const inferredCliente =
-        curr.clienteHint ||
-        cliRows.find((c) => `${name} ${curr.folderPath}`.toLowerCase().includes(c.empresa.toLowerCase()))?.empresa ||
-        'General';
-      if (clienteFilter && inferredCliente.toLowerCase() !== clienteFilter.toLowerCase()) {
+        curr.rootKind === 'drive_folder'
+          ? ''
+          : curr.clienteHint ||
+            cliRows.find((c) => `${name} ${curr.folderPath}`.toLowerCase().includes(c.empresa.toLowerCase()))?.empresa ||
+            '';
+      if (clienteFilter && normalizeDriveName(inferredCliente) !== normalizeDriveName(clienteFilter)) {
         continue;
       }
 
       const inferredProyecto =
-        curr.proyectoHint ||
-        (() => {
-          const p = proyRows.find((x) => x.cliente.toLowerCase() === inferredCliente.toLowerCase());
-          return p ? `${p.id} · ${p.iniciativa}` : '';
-        })();
+        curr.rootKind === 'drive_folder'
+          ? ''
+          : curr.proyectoHint ||
+            (() => {
+              if (!inferredCliente) return '';
+              const p = proyRows.find((x) => normalizeDriveName(x.cliente) === normalizeDriveName(inferredCliente));
+              return p ? `${p.id} · ${p.iniciativa}` : '';
+            })();
 
       const url = sanitizeHttpsUrl(item.webViewLink) || `https://drive.google.com/file/d/${id}/view`;
       await createEntregableRecord({
@@ -660,7 +1003,7 @@ export async function syncDriveFilesToDb(
     }
   }
 
-  const data = await getFullCrmData();
+  const data = actor ? await getScopedCrmData(actor) : await getFullCrmData();
   const syncSummary: DriveSyncResult = {
     addedCount,
     existingCount,
@@ -780,7 +1123,10 @@ export async function deleteCalendarEvent(accessToken: string, googleEventId: st
   }
 }
 
-export async function syncCalendarBidirectional(accessToken: string) {
+export async function syncCalendarBidirectional(
+  accessToken: string,
+  actor?: CrmAccessContext
+) {
   const [hitoRows, cliRows, proyRows] = await Promise.all([
     db.select().from(hitos),
     db.select().from(clientes),
@@ -889,7 +1235,7 @@ export async function syncCalendarBidirectional(accessToken: string) {
     pulledCount++;
   }
 
-  const data = await getFullCrmData();
+  const data = actor ? await getScopedCrmData(actor) : await getFullCrmData();
   return {
     data,
     pushedCount,

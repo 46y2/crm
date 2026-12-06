@@ -9,7 +9,6 @@ import {
   Bank as Landmark,
   ChevronLeft,
   CircleHalf,
-  ArrowClockwise as RefreshCw,
   Sliders as SlidersHorizontal,
   Gear,
   ChevronUp,
@@ -18,16 +17,32 @@ import {
   ArrowCounterclockwise as RotateCcw,
   List as Menu,
   XLg as X,
-  Database,
   BoxArrowRight as LogOut,
   PersonGear as UserCog,
   Key as KeyRound,
   Camera,
-  CheckCircle as CheckCircle2,
-  ExclamationCircle as AlertCircle,
   ThreeDotsVertical as MoreVertical,
+  GeoAlt,
+  Sun,
+  MoonStars,
+  CloudSun,
+  CloudMoon,
+  Clouds,
+  CloudRain,
+  CloudRainHeavy,
+  CloudLightningRain,
+  CloudSnow,
+  CloudFog2,
+  Wind,
 } from 'react-bootstrap-icons';
-import { AuthUser, GlobalFilters, NavViewId, Proyecto, ThemeMode } from '../types';
+import {
+  AuthUser,
+  GlobalFilters,
+  NavViewId,
+  Proyecto,
+  ThemeMode,
+  WeatherTodayInfo,
+} from '../types';
 import {
   formatProjectOptionLabel,
   getProjectFilterKey,
@@ -52,14 +67,14 @@ interface LayoutShellProps {
   authUser: AuthUser | null;
   demoProfile: AuthUser;
   isLiveConnected: boolean;
-  hasWorkspaceToken: boolean;
-  isSyncing: boolean;
-  onSync: () => void;
-  onOpenConfig: () => void;
   onOpenVariables: () => void;
   onOpenLogin: () => void;
   onOpenEditProfile: () => void;
   onLogout: () => void;
+  weather?: WeatherTodayInfo | null;
+  weatherLoading?: boolean;
+  weatherError?: string;
+  hasConfiguredLocation?: boolean;
   children: React.ReactNode;
 }
 
@@ -121,6 +136,50 @@ const NAV_ITEMS: Array<{
   },
 ];
 
+function renderWeatherIcon(conditionType?: string, isDaytime = true) {
+  const type = String(conditionType || '').toUpperCase();
+  if (type === 'CLEAR' || type === 'MOSTLY_CLEAR') {
+    return isDaytime ? (
+      <Sun className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" />
+    ) : (
+      <MoonStars className="w-4 h-4 text-indigo-500 dark:text-indigo-300 shrink-0" />
+    );
+  }
+  if (type === 'PARTLY_CLOUDY') {
+    return isDaytime ? (
+      <CloudSun className="w-4 h-4 text-amber-500 dark:text-amber-300 shrink-0" />
+    ) : (
+      <CloudMoon className="w-4 h-4 text-indigo-500 dark:text-indigo-300 shrink-0" />
+    );
+  }
+  if (type === 'MOSTLY_CLOUDY' || type === 'CLOUDY') {
+    return <Clouds className="w-4 h-4 text-slate-500 dark:text-slate-300 shrink-0" />;
+  }
+  if (type.includes('THUNDER')) {
+    return <CloudLightningRain className="w-4 h-4 text-amber-500 dark:text-amber-300 shrink-0" />;
+  }
+  if (type.includes('HEAVY_RAIN')) {
+    return <CloudRainHeavy className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />;
+  }
+  if (type.includes('RAIN') || type.includes('SHOWERS')) {
+    return <CloudRain className="w-4 h-4 text-sky-500 dark:text-sky-400 shrink-0" />;
+  }
+  if (type.includes('SNOW') || type.includes('SLEET') || type.includes('HAIL')) {
+    return <CloudSnow className="w-4 h-4 text-cyan-500 dark:text-cyan-300 shrink-0" />;
+  }
+  if (type === 'WINDY' || type === 'WIND_AND_RAIN') {
+    return <Wind className="w-4 h-4 text-teal-600 dark:text-teal-300 shrink-0" />;
+  }
+  if (type === 'FOG' || type === 'HAZE' || type === 'MIST' || type === 'SMOKE' || type === 'DUST') {
+    return <CloudFog2 className="w-4 h-4 text-slate-500 dark:text-slate-300 shrink-0" />;
+  }
+  return isDaytime ? (
+    <CloudSun className="w-4 h-4 text-amber-500 dark:text-amber-300 shrink-0" />
+  ) : (
+    <CloudMoon className="w-4 h-4 text-indigo-500 dark:text-indigo-300 shrink-0" />
+  );
+}
+
 export const LayoutShell: React.FC<LayoutShellProps> = ({
   currentView,
   onSelectView,
@@ -138,14 +197,14 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   authUser,
   demoProfile,
   isLiveConnected,
-  hasWorkspaceToken,
-  isSyncing,
-  onSync,
-  onOpenConfig,
   onOpenVariables,
   onOpenLogin,
   onOpenEditProfile,
   onLogout,
+  weather,
+  weatherLoading = false,
+  weatherError = '',
+  hasConfiguredLocation = false,
   children,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -172,7 +231,12 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
     };
   }, []);
 
-  const currentNav = NAV_ITEMS.find((n) => n.id === currentView) || NAV_ITEMS[0];
+  const visibleNavItems =
+    isLiveConnected && authUser?.allowedModules && authUser.allowedModules.length > 0
+      ? NAV_ITEMS.filter((item) => authUser.allowedModules!.includes(item.id))
+      : NAV_ITEMS;
+
+  const currentNav = visibleNavItems.find((n) => n.id === currentView) || visibleNavItems[0] || NAV_ITEMS[0];
   const displayUser = authUser || demoProfile;
 
   // Cascading filter options computation
@@ -266,11 +330,11 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             <button
               type="button"
               onClick={() => {
-                onSelectView('dashboard');
+                onSelectView(visibleNavItems[0]?.id || 'dashboard');
                 if (isMobile) setMobileMenuOpen(false);
               }}
               className="flex items-center min-w-0 cursor-pointer"
-              title="Ir al Dashboard"
+              title="Ir al inicio"
             >
               <div
                 className={`relative h-[58px] shrink-0 overflow-hidden transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -322,7 +386,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
 
           {/* Navigation */}
           <nav className="p-2.5 space-y-1 overflow-x-hidden">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const active = currentView === item.id;
               return (
@@ -354,16 +418,16 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
           </nav>
         </div>
 
-        {/* Bottom Controls: Connection, Theme & User Profile */}
+        {/* Bottom Controls: Theme, Settings & User Profile */}
         <div className="p-2.5 border-t border-[var(--border-subtle)] space-y-2">
           {/* Theme Switcher */}
           <button
             type="button"
             onClick={onToggleTheme}
             title={theme === 'dark' ? 'Cambiar a Papel Claro' : 'Cambiar a Modo Oscuro'}
-            className="w-full flex items-center px-[21px] py-2 rounded-xl bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer overflow-hidden"
+            className="group w-full flex items-center px-[21px] py-2 rounded-xl bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer overflow-hidden"
           >
-            <CircleHalf className="w-4 h-4 shrink-0 text-[var(--ink-primary)] dark:text-[#fcf8f8] drop-shadow-[0_0_6px_rgba(99,102,241,0.55)] dark:drop-shadow-[0_0_7px_rgba(191,178,234,0.65)]" />
+            <CircleHalf className="w-4 h-4 shrink-0 text-[var(--ink-primary)] dark:text-[#fcf8f8] opacity-80 group-hover:opacity-100 transition-opacity" />
             <span
               className={`whitespace-nowrap overflow-hidden transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 collapsed ? 'max-w-0 opacity-0 ml-0' : 'max-w-[175px] opacity-100 ml-2.5'
@@ -373,57 +437,23 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             </span>
           </button>
 
-          {/* Catalog & Variables Config */}
+          {/* Settings Menu */}
           <button
             type="button"
             onClick={() => {
               onOpenVariables();
               if (isMobile) setMobileMenuOpen(false);
             }}
-            title="Configuración de Variables & Catálogo"
-            className="w-full flex items-center px-[21px] py-2 rounded-xl bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer overflow-hidden"
+            title="Configuración"
+            className="group w-full flex items-center px-[21px] py-2 rounded-xl bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer overflow-hidden"
           >
-            <Gear className="w-4 h-4 shrink-0 text-[var(--ink-primary)] dark:text-[#fcf8f8] drop-shadow-[0_0_6px_rgba(99,102,241,0.55)] dark:drop-shadow-[0_0_7px_rgba(191,178,234,0.65)]" />
+            <Gear className="w-4 h-4 shrink-0 text-[var(--ink-primary)] dark:text-[#fcf8f8] opacity-80 group-hover:opacity-100 transition-opacity" />
             <span
               className={`whitespace-nowrap overflow-hidden transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 collapsed ? 'max-w-0 opacity-0 ml-0' : 'max-w-[175px] opacity-100 ml-2.5'
               }`}
             >
-              Variables &amp; Catálogo
-            </span>
-          </button>
-
-          {/* Google Workspace Connection Status */}
-          <button
-            type="button"
-            onClick={onOpenConfig}
-            title={
-              isLiveConnected
-                ? hasWorkspaceToken
-                  ? 'Google Workspace conectado (Gmail, Drive y Calendar)'
-                  : 'Sesión activa · Conectar permisos de Google Workspace'
-                : 'Configurar Google Workspace'
-            }
-            className="w-full flex items-center px-[21px] py-2 rounded-xl bg-[var(--bg-elevated)]/70 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer overflow-hidden"
-          >
-            <Database className="w-4 h-4 shrink-0 text-[var(--ink-primary)] dark:text-[#fcf8f8] drop-shadow-[0_0_6px_rgba(99,102,241,0.55)] dark:drop-shadow-[0_0_7px_rgba(191,178,234,0.65)]" />
-            <span
-              className={`flex-1 flex items-center justify-between gap-2 min-w-0 overflow-hidden transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                collapsed ? 'max-w-0 opacity-0 ml-0' : 'max-w-[175px] opacity-100 ml-2.5'
-              }`}
-            >
-              <span className="truncate whitespace-nowrap">
-                {isLiveConnected
-                  ? hasWorkspaceToken
-                    ? 'Workspace Conectado'
-                    : 'Reconectar Workspace'
-                  : 'Modo Demo Local'}
-              </span>
-              {isLiveConnected && hasWorkspaceToken ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-              ) : (
-                <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              )}
+              Configuración
             </span>
           </button>
 
@@ -432,16 +462,18 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             <button
               type="button"
               onClick={() => setProfileMenuOpen((v) => !v)}
-              className="w-full flex items-center px-[13px] py-1.5 rounded-xl hover:bg-[var(--bg-elevated)] border border-transparent hover:border-[var(--border-subtle)] transition-colors cursor-pointer text-left overflow-hidden"
+              className={`w-full flex items-center py-1.5 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer text-left overflow-hidden ${
+                collapsed ? 'px-1' : 'px-2'
+              }`}
             >
               {displayUser.fotoUrl ? (
                 <img
                   src={displayUser.fotoUrl}
                   alt={displayUser.nombre}
-                  className="w-8 h-8 rounded-full object-cover border border-[var(--border-strong)] shrink-0"
+                  className="w-[52px] h-[52px] rounded-full object-cover shrink-0"
                 />
               ) : (
-                <div className="w-8 h-8 rounded-full bg-indigo-500/15 dark:bg-[#BFB2EA]/20 text-indigo-700 dark:text-[#BFB2EA] border border-indigo-500/30 flex items-center justify-center text-xs font-bold shrink-0">
+                <div className="w-[52px] h-[52px] rounded-full bg-indigo-500/15 dark:bg-[#BFB2EA]/20 text-indigo-700 dark:text-[#BFB2EA] flex items-center justify-center text-sm font-bold shrink-0">
                   {getUserInitials(displayUser.nombre || displayUser.email)}
                 </div>
               )}
@@ -576,35 +608,16 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                 </div>
               </div>
 
-              {/* Right: Theme Quick Toggle (Mobile), Sync, Toggle Filters */}
+              {/* Right: Theme Quick Toggle (Mobile), Toggle Filters & Today's Weather */}
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={onToggleTheme}
-                  className="md:hidden w-8 h-8 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center cursor-pointer"
+                  className="md:hidden w-8 h-8 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] flex items-center justify-center transition-colors cursor-pointer"
                   title={theme === 'dark' ? 'Papel Claro' : 'Modo Oscuro'}
                   aria-label="Cambiar tema"
                 >
-                  <CircleHalf
-                    className={`w-4 h-4 transition-colors ${
-                      theme === 'dark' ? 'text-amber-400' : 'text-indigo-600'
-                    }`}
-                  />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onSync}
-                  disabled={isSyncing}
-                  title="Sincronizar CRM y Google Workspace"
-                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] sm:text-xs font-semibold text-[var(--ink-primary)] transition cursor-pointer disabled:opacity-50"
-                >
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 ${
-                      isSyncing ? 'animate-spin' : ''
-                    }`}
-                  />
-                  <span className="hidden sm:inline">{isSyncing ? 'Sincronizando...' : 'Sincronizar'}</span>
+                  <CircleHalf className="w-4 h-4 text-[var(--ink-primary)] dark:text-[#fcf8f8] opacity-85" />
                 </button>
 
                 <button
@@ -624,6 +637,56 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                     <ChevronUp className="w-3.5 h-3.5 text-[var(--ink-secondary)]" />
                   ) : (
                     <ChevronDown className="w-3.5 h-3.5 text-[var(--ink-secondary)]" />
+                  )}
+                </button>
+
+                {/* Today's Weather Widget (to the right of Filters toggle) */}
+                <button
+                  type="button"
+                  onClick={onOpenEditProfile}
+                  title={
+                    weather
+                      ? `${weather.locationLabel} · ${weather.description} · Máx ${Math.round(
+                          weather.maxTempC
+                        )}° / Mín ${Math.round(weather.minTempC)}° (Clic para cambiar ubicación)`
+                      : weatherLoading
+                      ? 'Consultando clima de hoy...'
+                      : !hasConfiguredLocation
+                      ? 'Configura tu ubicación geográfica en Editar perfil para ver el clima de hoy'
+                      : weatherError || 'No se pudo cargar el clima. Clic para revisar tu ubicación'
+                  }
+                  aria-label="Clima de hoy y ubicación geográfica"
+                  className="inline-flex items-center gap-1.5 px-1 py-1 text-[11px] sm:text-xs font-semibold text-[var(--ink-primary)] hover:opacity-75 transition-opacity cursor-pointer"
+                >
+                  {weather ? (
+                    <>
+                      {renderWeatherIcon(weather.conditionType, weather.isDaytime)}
+                      <span className="tabular-nums whitespace-nowrap">
+                        <span className="font-bold">{Math.round(weather.maxTempC)}°</span>
+                        <span className="text-[var(--ink-muted)] font-normal mx-0.5">/</span>
+                        <span className="text-[var(--ink-secondary)]">{Math.round(weather.minTempC)}°</span>
+                      </span>
+                      {weather.locationLabel && (
+                        <span className="hidden lg:inline text-[11px] font-medium text-[var(--ink-secondary)] max-w-[115px] truncate">
+                          {weather.locationLabel.split(',')[0]}
+                        </span>
+                      )}
+                    </>
+                  ) : weatherLoading ? (
+                    <>
+                      <CloudSun className="w-4 h-4 text-[var(--ink-muted)] animate-pulse shrink-0" />
+                      <span className="hidden sm:inline text-[var(--ink-muted)]">Clima...</span>
+                    </>
+                  ) : !hasConfiguredLocation ? (
+                    <>
+                      <GeoAlt className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA] shrink-0" />
+                      <span className="hidden sm:inline text-[var(--ink-secondary)]">Ubicación</span>
+                    </>
+                  ) : (
+                    <>
+                      <CloudSun className="w-4 h-4 text-amber-500 shrink-0" />
+                      <span className="hidden sm:inline text-[var(--ink-secondary)]">Clima</span>
+                    </>
                   )}
                 </button>
               </div>

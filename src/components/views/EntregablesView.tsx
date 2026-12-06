@@ -31,6 +31,7 @@ import {
   AppData,
   DriveItemFile,
   DriveItemFolder,
+  DriveRootFolderConfig,
   Entregable,
   GlobalFilters,
   Hito,
@@ -42,9 +43,9 @@ import {
   buildHitoPresetFromEntregable,
   buildProyectoSelectOptions,
   DEFAULT_CATALOG_FALLBACKS,
+  DEFAULT_DRIVE_ROOT_FOLDERS,
   DRIVE_ROOT_FOLDER_ID,
   DRIVE_ROOT_FOLDER_URL,
-  DRIVE_TOP_SECTIONS,
   extractProjectKey,
   FileTypeKind,
   formatDateDisplay,
@@ -74,6 +75,7 @@ interface EntregablesViewProps {
   filters: GlobalFilters;
   isAuthenticated: boolean;
   hasWorkspaceToken: boolean;
+  allowedFolders?: string[];
   isSyncing?: boolean;
   externalViewerDoc?: Entregable | null;
   onClearExternalViewer?: () => void;
@@ -88,6 +90,9 @@ interface EntregablesViewProps {
     estadoDoc: string;
     driveUrl: string;
     notas: string;
+    folderPath?: string;
+    rootFolderKey?: string;
+    targetFolderId?: string;
     fileBase64?: string;
     fileName?: string;
     fileMimeType?: string;
@@ -110,6 +115,29 @@ function normalizeFolderKey(name: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function parseFolderPathParts(folderPath?: string): string[] {
+  const parts = String(folderPath || '')
+    .split('/')
+    .map((p) => normalizeFolderKey(p))
+    .filter(Boolean);
+  if (
+    parts[0] === 'drive outside co.' ||
+    parts[0] === 'repositorio outside co.' ||
+    parts[0] === 'outside co.'
+  ) {
+    return parts.slice(1);
+  }
+  return parts;
+}
+
+function arraysEqual(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 interface DisplayFolderCard {
@@ -384,6 +412,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
   filters,
   isAuthenticated,
   hasWorkspaceToken,
+  allowedFolders,
   isSyncing = false,
   externalViewerDoc,
   onClearExternalViewer,
@@ -401,7 +430,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
 
   // Navigation within Outside Co. Drive structure (Root ID: 1IuifGGgeLQR44UhD0bNin6gvJj4caBku)
   const [rootFolders, setRootFolders] = useState<DriveItemFolder[]>([]);
-  const [activeSection, setActiveSection] = useState<string | null>(null);
+  const [activeRootFolderId, setActiveRootFolderId] = useState<string | null>(null);
   const [activeSectionFolderId, setActiveSectionFolderId] = useState<string | null>(null);
   const [activeClienteFolder, setActiveClienteFolder] = useState<string | null>(null);
   const [activeClienteFolderId, setActiveClienteFolderId] = useState<string | null>(null);
@@ -463,8 +492,39 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     notas: '',
   });
 
+  const configuredRootFolders = useMemo<DriveRootFolderConfig[]>(() => {
+    const raw =
+      data.driveRootFolders && data.driveRootFolders.length > 0
+        ? data.driveRootFolders
+        : DEFAULT_DRIVE_ROOT_FOLDERS;
+    if (isAuthenticated && allowedFolders) {
+      const allowedSet = new Set(allowedFolders);
+      return raw.filter((f) => allowedSet.has(f.id));
+    }
+    return raw;
+  }, [data.driveRootFolders, isAuthenticated, allowedFolders]);
+
+  const activeRootFolder = useMemo(
+    () => configuredRootFolders.find((f) => f.id === activeRootFolderId) || null,
+    [configuredRootFolders, activeRootFolderId]
+  );
+
   const isLiveConnected = Boolean(isAuthenticated && hasWorkspaceToken);
-  const isClientesSection = activeSection ? normalizeFolderKey(activeSection) === 'clientes' : false;
+  const activeSection = activeRootFolder?.name || null;
+  const isClientesSection = Boolean(
+    activeRootFolder && (activeRootFolder.kind === 'clients' || activeRootFolder.id === 'clientes')
+  );
+  const isInsideTargetFolder = Boolean(activeRootFolder && (!isClientesSection || activeClienteFolder));
+
+  useEffect(() => {
+    if (activeRootFolderId && !configuredRootFolders.some((f) => f.id === activeRootFolderId)) {
+      setActiveRootFolderId(null);
+      setActiveSectionFolderId(null);
+      setActiveClienteFolder(null);
+      setActiveClienteFolderId(null);
+      setDriveTrail([]);
+    }
+  }, [activeRootFolderId, configuredRootFolders]);
 
   useEffect(() => {
     setTrashDriveOnDelete(false);
@@ -496,19 +556,24 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     setDriveWarnings([]);
 
     if (!isAuthenticated) {
-      setLiveFolderUrl(DRIVE_ROOT_FOLDER_URL);
-      if (!activeSection) {
+      setLiveFolderUrl(activeRootFolder?.driveUrl || DRIVE_ROOT_FOLDER_URL);
+      if (!activeRootFolder || isClientesSection) {
         setLiveSubfolders([]);
         setLiveFiles([]);
         return;
       }
-      if (normalizeFolderKey(activeSection) === 'clientes') {
+      const normName = normalizeFolderKey(activeRootFolder.name);
+      const demoKey: keyof typeof DEMO_SECTION_CONTENT | null =
+        activeRootFolder.id === 'legal' || normName === 'legal'
+          ? 'Legal'
+          : activeRootFolder.id === 'biblioteca' || normName.includes('biblioteca')
+          ? 'Biblioteca de Conocimiento'
+          : null;
+      if (!demoKey) {
         setLiveSubfolders([]);
         setLiveFiles([]);
         return;
       }
-      const demoKey =
-        normalizeFolderKey(activeSection) === 'legal' ? 'Legal' : 'Biblioteca de Conocimiento';
       const demoSec = DEMO_SECTION_CONTENT[demoKey];
       const currentTrail = driveTrail[driveTrail.length - 1];
       if (currentTrail) {
@@ -525,7 +590,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     }
 
     if (!hasWorkspaceToken) {
-      setLiveFolderUrl(DRIVE_ROOT_FOLDER_URL);
+      setLiveFolderUrl(activeRootFolder?.driveUrl || DRIVE_ROOT_FOLDER_URL);
       setLiveSubfolders([]);
       setLiveFiles([]);
       setDriveWarnings([
@@ -536,9 +601,12 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
 
     setDriveSectionLoading(true);
     try {
-      // 1) Ensure we have resolved the exact subfolder IDs inside DRIVE_ROOT_FOLDER_ID (1IuifGGgeLQR44UhD0bNin6gvJj4caBku)
+      // 1) Resolve root children inside DRIVE_ROOT_FOLDER_ID when at root or not yet cached
       let knownRootFolders = rootFolders;
-      if (!activeSection || (knownRootFolders.length === 0 && !activeSectionFolderId)) {
+      if (
+        !activeRootFolder ||
+        (knownRootFolders.length === 0 && !activeSectionFolderId && !activeRootFolder.driveFolderId)
+      ) {
         const rootRes = await listWorkspaceDrive({
           folderId: DRIVE_ROOT_FOLDER_ID,
           ignoreProjectFolder: true,
@@ -546,10 +614,10 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         knownRootFolders = rootRes.folders;
         setRootFolders(rootRes.folders);
 
-        if (!activeSection) {
+        if (!activeRootFolder) {
           setLiveFolderUrl(rootRes.folderUrl || DRIVE_ROOT_FOLDER_URL);
-          setLiveSubfolders(rootRes.folders);
-          setLiveFiles(rootRes.files);
+          setLiveSubfolders([]);
+          setLiveFiles([]);
           setDriveWarnings(rootRes.warnings || []);
           return;
         }
@@ -558,8 +626,14 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       // 2) Deepest trail subfolder (explicit ID)
       const deepestTrail = driveTrail[driveTrail.length - 1];
       if (deepestTrail) {
+        if (deepestTrail.id.startsWith('virtual:')) {
+          setLiveSubfolders([]);
+          setLiveFiles([]);
+          return;
+        }
         const res = await listWorkspaceDrive({
           folderId: deepestTrail.id,
+          rootFolderKey: activeRootFolder.id,
           ignoreProjectFolder: true,
         });
         setLiveFolderUrl(res.folderUrl || deepestTrail.url || DRIVE_ROOT_FOLDER_URL);
@@ -569,28 +643,33 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         return;
       }
 
-      // 3) Resolve exact ID for activeSection (Clientes / Legal / Biblioteca de Conocimiento)
+      // 3) Resolve exact Drive folder ID for activeRootFolder
       const matchedSection = knownRootFolders.find(
-        (f) => normalizeFolderKey(f.name) === normalizeFolderKey(activeSection)
+        (f) =>
+          (activeRootFolder.driveFolderId && f.id === activeRootFolder.driveFolderId) ||
+          normalizeFolderKey(f.name) === normalizeFolderKey(activeRootFolder.name)
       );
-      const targetSectionId = activeSectionFolderId || matchedSection?.id || '';
+      const targetSectionId =
+        activeRootFolder.driveFolderId || activeSectionFolderId || matchedSection?.id || '';
 
       if (!targetSectionId) {
+        setLiveFolderUrl(activeRootFolder.driveUrl || DRIVE_ROOT_FOLDER_URL);
         setLiveSubfolders([]);
         setLiveFiles([]);
         setDriveWarnings([
-          `La carpeta "${activeSection}" no fue encontrada o no tienes permisos en Google Drive.`,
+          `La carpeta "${activeRootFolder.name}" aún no está vinculada en Google Drive. Puedes asignar su enlace en Variables & Catálogo → Carpetas & Drive.`,
         ]);
         return;
       }
 
-      // 4) If inside Clientes/<Cliente>, resolve or use exact client folder ID inside Clientes
-      if (normalizeFolderKey(activeSection) === 'clientes' && activeClienteFolder) {
+      // 4) Inside Clientes/<Cliente>
+      if (isClientesSection && activeClienteFolder) {
         let targetCliId = activeClienteFolderId || '';
         let targetCliUrl = '';
         if (!targetCliId) {
           const cliListRes = await listWorkspaceDrive({
             folderId: targetSectionId,
+            rootFolderKey: activeRootFolder.id,
             ignoreProjectFolder: true,
           });
           const matchedCli = cliListRes.folders.find(
@@ -606,12 +685,13 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
           setLiveSubfolders([]);
           setLiveFiles([]);
           setDriveWarnings([
-            `Aún no existe la subcarpeta "${activeClienteFolder}" dentro de "Clientes" en Google Drive.`,
+            `Aún no existe la subcarpeta "${activeClienteFolder}" dentro de "${activeRootFolder.name}" en Google Drive.`,
           ]);
           return;
         }
         const cliRes = await listWorkspaceDrive({
           folderId: targetCliId,
+          rootFolderKey: activeRootFolder.id,
           ignoreProjectFolder: true,
         });
         setLiveFolderUrl(cliRes.folderUrl || targetCliUrl || DRIVE_ROOT_FOLDER_URL);
@@ -621,14 +701,17 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         return;
       }
 
-      // 5) Listing directly inside activeSection (Clientes root, Legal root, or Biblioteca de Conocimiento root)
+      // 5) Inside activeRootFolder (Clientes root -> folders only; general root folder -> subfolders & files)
       const secRes = await listWorkspaceDrive({
         folderId: targetSectionId,
+        rootFolderKey: activeRootFolder.id,
         ignoreProjectFolder: true,
       });
-      setLiveFolderUrl(secRes.folderUrl || matchedSection?.url || DRIVE_ROOT_FOLDER_URL);
+      setLiveFolderUrl(
+        secRes.folderUrl || activeRootFolder.driveUrl || matchedSection?.url || DRIVE_ROOT_FOLDER_URL
+      );
       setLiveSubfolders(secRes.folders);
-      setLiveFiles(secRes.files);
+      setLiveFiles(isClientesSection ? [] : secRes.files);
       setDriveWarnings(secRes.warnings || []);
     } catch (err) {
       setLiveSubfolders([]);
@@ -651,7 +734,8 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
   }, [
     isAuthenticated,
     hasWorkspaceToken,
-    activeSection,
+    activeRootFolder,
+    isClientesSection,
     activeSectionFolderId,
     activeClienteFolder,
     activeClienteFolderId,
@@ -719,23 +803,77 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     [data.entregables, data.proyectos, filters]
   );
 
+  const nonClientRootKeys = useMemo(() => {
+    const keys = new Set<string>();
+    configuredRootFolders.forEach((rf) => {
+      if (rf.kind !== 'clients' && rf.id !== 'clientes') {
+        keys.add(normalizeFolderKey(rf.id));
+        keys.add(normalizeFolderKey(rf.name));
+      }
+    });
+    return keys;
+  }, [configuredRootFolders]);
+
   const scopedEntregables = useMemo(() => {
+    if (!isInsideTargetFolder || !activeRootFolder) return [];
     let list = baseList;
+    const expectedSubParts = driveTrail.map((t) => normalizeFolderKey(t.name));
+
     if (isClientesSection && activeClienteFolder) {
-      const target = activeClienteFolder.trim().toLowerCase();
-      list = list.filter((d) => d.cliente.trim().toLowerCase() === target);
+      const targetCli = normalizeFolderKey(activeClienteFolder);
+      list = list.filter((d) => {
+        if (normalizeFolderKey(d.cliente) !== targetCli) return false;
+        const parts = parseFolderPathParts(d.folderPath);
+        if (parts.length > 0 && nonClientRootKeys.has(parts[0])) return false;
+
+        if (parts.length >= 2) {
+          const docSubParts = parts.slice(2);
+          if (expectedSubParts.length === 0) {
+            return docSubParts.length === 0 || (d.driveFileId ? liveFiles.some((lf) => lf.id === d.driveFileId) : false);
+          }
+          return (
+            arraysEqual(docSubParts, expectedSubParts) ||
+            (d.driveFileId ? liveFiles.some((lf) => lf.id === d.driveFileId) : false)
+          );
+        }
+        return expectedSubParts.length === 0;
+      });
+    } else if (!isClientesSection) {
+      const rootNameNorm = normalizeFolderKey(activeRootFolder.name);
+      const rootIdNorm = normalizeFolderKey(activeRootFolder.id);
+      list = list.filter((d) => {
+        const parts = parseFolderPathParts(d.folderPath);
+        if (parts.length === 0) return false;
+        if (parts[0] !== rootNameNorm && parts[0] !== rootIdNorm) return false;
+        const docSubParts = parts.slice(1);
+        return (
+          arraysEqual(docSubParts, expectedSubParts) ||
+          (d.driveFileId ? liveFiles.some((lf) => lf.id === d.driveFileId) : false)
+        );
+      });
     }
+
     if (estadoFilter) {
       list = list.filter((d) => d.estado.toLowerCase() === estadoFilter.toLowerCase());
     }
     return list;
-  }, [baseList, isClientesSection, activeClienteFolder, estadoFilter]);
+  }, [
+    isInsideTargetFolder,
+    activeRootFolder,
+    baseList,
+    driveTrail,
+    isClientesSection,
+    activeClienteFolder,
+    nonClientRootKeys,
+    liveFiles,
+    estadoFilter,
+  ]);
 
   const clientFolderNames = useMemo(() => {
     const seen = new Map<string, string>();
     const pushName = (raw: string) => {
       const clean = String(raw || '').trim();
-      if (!clean) return;
+      if (!clean || normalizeFolderKey(clean) === 'general') return;
       const key = normalizeFolderKey(clean);
       if (!seen.has(key)) seen.set(key, clean);
     };
@@ -744,7 +882,11 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       liveSubfolders.forEach((f) => pushName(f.name));
     }
     data.clientes.forEach((c) => pushName(c.empresa));
-    data.entregables.forEach((d) => pushName(d.cliente));
+    data.entregables.forEach((d) => {
+      const parts = parseFolderPathParts(d.folderPath);
+      if (parts.length > 0 && nonClientRootKeys.has(parts[0])) return;
+      pushName(d.cliente);
+    });
 
     const all = Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'es'));
     if (filters.cliente) {
@@ -762,42 +904,50 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     liveSubfolders,
     data.clientes,
     data.entregables,
+    nonClientRootKeys,
     filters.cliente,
     filters.search,
   ]);
 
   // Folders to display for current level (no filler subtitles)
   const visibleFolders = useMemo<DisplayFolderCard[]>(() => {
-    if (!activeSection) {
-      const sourceSections: Array<{ id?: string; name: string; url?: string }> =
-        isLiveConnected && rootFolders.length > 0
-          ? rootFolders
-          : DRIVE_TOP_SECTIONS.map((secName) => ({ name: secName }));
-
-      // Keep canonical order: Clientes, Legal, Biblioteca de Conocimiento
-      const orderRank = (name: string) => {
-        const k = normalizeFolderKey(name);
-        if (k === 'clientes') return 0;
-        if (k === 'legal') return 1;
-        if (k.includes('biblioteca')) return 2;
-        return 3;
-      };
-
-      const sorted = [...sourceSections].sort(
-        (a, b) => orderRank(a.name) - orderRank(b.name) || a.name.localeCompare(b.name, 'es')
+    if (!activeRootFolder) {
+      const q = filters.search.trim().toLowerCase();
+      const filteredRoots = configuredRootFolders.filter(
+        (cfg) => !q || cfg.name.toLowerCase().includes(q)
       );
 
-      return sorted.map((sec) => {
-        const isCli = normalizeFolderKey(sec.name) === 'clientes';
+      return filteredRoots.map((cfg) => {
+        const matchedDrive = rootFolders.find(
+          (rf) =>
+            (cfg.driveFolderId && rf.id === cfg.driveFolderId) ||
+            normalizeFolderKey(rf.name) === normalizeFolderKey(cfg.name)
+        );
+        const isCli = cfg.kind === 'clients' || cfg.id === 'clientes';
+        let countLabel: string | undefined;
+        if (isCli) {
+          countLabel = `${clientFolderNames.length} carpeta${clientFolderNames.length === 1 ? '' : 's'}`;
+        } else {
+          const folderDocsCount = baseList.filter((d) => {
+            const parts = parseFolderPathParts(d.folderPath);
+            return (
+              parts.length > 0 &&
+              (parts[0] === normalizeFolderKey(cfg.name) || parts[0] === normalizeFolderKey(cfg.id))
+            );
+          }).length;
+          if (folderDocsCount > 0) {
+            countLabel = `${folderDocsCount} archivo${folderDocsCount === 1 ? '' : 's'}`;
+          }
+        }
         return {
-          key: `root-${sec.id || sec.name}`,
-          id: sec.id,
-          name: sec.name,
-          countLabel: isCli ? `${clientFolderNames.length} carpetas` : undefined,
-          driveUrl: sec.url,
+          key: `root-${cfg.id}`,
+          id: cfg.driveFolderId || matchedDrive?.id,
+          name: cfg.name,
+          countLabel,
+          driveUrl: cfg.driveUrl || matchedDrive?.url,
           onOpen: () => {
-            setActiveSection(sec.name);
-            setActiveSectionFolderId(sec.id || null);
+            setActiveRootFolderId(cfg.id);
+            setActiveSectionFolderId(cfg.driveFolderId || matchedDrive?.id || null);
             setActiveClienteFolder(null);
             setActiveClienteFolderId(null);
             setDriveTrail([]);
@@ -808,9 +958,11 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
 
     if (isClientesSection && !activeClienteFolder) {
       return clientFolderNames.map((cliName) => {
-        const cliDocs = baseList.filter(
-          (d) => normalizeFolderKey(d.cliente) === normalizeFolderKey(cliName)
-        ).length;
+        const cliDocs = baseList.filter((d) => {
+          if (normalizeFolderKey(d.cliente) !== normalizeFolderKey(cliName)) return false;
+          const parts = parseFolderPathParts(d.folderPath);
+          return !(parts.length > 0 && nonClientRootKeys.has(parts[0]));
+        }).length;
         const matchedDriveFolder = liveSubfolders.find(
           (sf) => normalizeFolderKey(sf.name) === normalizeFolderKey(cliName)
         );
@@ -829,26 +981,81 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       });
     }
 
-    // Subfolders inside Clientes/<Cliente>, Legal, or Biblioteca de Conocimiento
-    return liveSubfolders.map((sf) => ({
-      key: `sub-${sf.id}`,
-      id: sf.id,
-      name: sf.name,
-      countLabel: sf.itemCount !== undefined ? `${sf.itemCount} archivos` : undefined,
-      driveUrl: sf.url,
-      onOpen: () => {
-        setDriveTrail((prev) => [...prev, { id: sf.id, name: sf.name, url: sf.url }]);
-      },
-    }));
+    // Subfolders inside Clientes/<Cliente>, Legal, Biblioteca, or custom root folder
+    if (liveSubfolders.length > 0) {
+      return liveSubfolders.map((sf) => ({
+        key: `sub-${sf.id}`,
+        id: sf.id,
+        name: sf.name,
+        countLabel: sf.itemCount !== undefined ? `${sf.itemCount} archivos` : undefined,
+        driveUrl: sf.url,
+        onOpen: () => {
+          setDriveTrail((prev) => [...prev, { id: sf.id, name: sf.name, url: sf.url }]);
+        },
+      }));
+    }
+
+    // Synthesize subfolder navigation from synced DB folderPath when Drive live listing isn't available
+    if (activeRootFolder && driveTrail.length === 0) {
+      const subMap = new Map<string, { name: string; count: number }>();
+      baseList.forEach((d) => {
+        const parts = parseFolderPathParts(d.folderPath);
+        if (isClientesSection && activeClienteFolder) {
+          if (normalizeFolderKey(d.cliente) !== normalizeFolderKey(activeClienteFolder)) return;
+          if (parts.length > 2 && !nonClientRootKeys.has(parts[0])) {
+            const rawParts = String(d.folderPath || '')
+              .split('/')
+              .map((s) => s.trim())
+              .filter(Boolean);
+            const subRaw = rawParts[2];
+            const subKey = parts[2];
+            if (subRaw && subKey) {
+              const prev = subMap.get(subKey);
+              subMap.set(subKey, { name: prev?.name || subRaw, count: (prev?.count || 0) + 1 });
+            }
+          }
+        } else if (!isClientesSection && parts.length > 1) {
+          if (
+            parts[0] === normalizeFolderKey(activeRootFolder.name) ||
+            parts[0] === normalizeFolderKey(activeRootFolder.id)
+          ) {
+            const rawParts = String(d.folderPath || '')
+              .split('/')
+              .map((s) => s.trim())
+              .filter(Boolean);
+            const subRaw = rawParts[1];
+            const subKey = parts[1];
+            if (subRaw && subKey) {
+              const prev = subMap.get(subKey);
+              subMap.set(subKey, { name: prev?.name || subRaw, count: (prev?.count || 0) + 1 });
+            }
+          }
+        }
+      });
+      return Array.from(subMap.entries()).map(([k, v]) => ({
+        key: `virtual-sub-${k}`,
+        id: `virtual:${k}`,
+        name: v.name,
+        countLabel: `${v.count} archivo${v.count === 1 ? '' : 's'}`,
+        onOpen: () => {
+          setDriveTrail((prev) => [...prev, { id: `virtual:${k}`, name: v.name }]);
+        },
+      }));
+    }
+
+    return [];
   }, [
-    activeSection,
-    isLiveConnected,
+    activeRootFolder,
+    configuredRootFolders,
     rootFolders,
+    filters.search,
+    clientFolderNames,
     isClientesSection,
     activeClienteFolder,
-    clientFolderNames,
     baseList,
+    nonClientRootKeys,
     liveSubfolders,
+    driveTrail.length,
   ]);
 
   const openCreateModal = (prefill?: {
@@ -863,7 +1070,12 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       createEstadoOptions.find((st) => st.toLowerCase() === 'borrador') ||
       createEstadoOptions[0] ||
       'Borrador';
-    const targetCliente = prefill?.cliente || activeClienteFolder || filters.cliente || '';
+    const targetCliente =
+      prefill?.cliente !== undefined
+        ? prefill.cliente
+        : activeRootFolder && !isClientesSection
+        ? ''
+        : activeClienteFolder || filters.cliente || '';
     const matchedProy = filters.proyecto
       ? data.proyectos.find(
           (p) =>
@@ -872,8 +1084,8 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         )
       : null;
     setCreateForm({
-      cliente: targetCliente || matchedProy?.cliente || '',
-      proyecto: matchedProy ? matchedProy.id : filters.proyecto || '',
+      cliente: targetCliente || (!activeRootFolder || isClientesSection ? matchedProy?.cliente || '' : ''),
+      proyecto: targetCliente || !activeRootFolder || isClientesSection ? (matchedProy ? matchedProy.id : filters.proyecto || '') : '',
       categoria: prefill?.categoria || createCategoriaOptions[0] || 'Entregable Final',
       titulo: prefill?.titulo || '',
       version: 'v1.0',
@@ -916,32 +1128,10 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     });
   };
 
-  // Unified list of files to display in Grid or List mode
+  // Unified list of files to display ONLY when inside a target folder (never at root or Clientes root)
   const visibleFiles = useMemo<UnifiedFileRow[]>(() => {
-    if (activeSection && !isClientesSection) {
-      const q = filters.search.trim().toLowerCase();
-      return liveFiles
-        .filter((f) => !q || f.name.toLowerCase().includes(q))
-        .map((f) => ({
-          key: `drv-${f.id}`,
-          isDriveOnly: true,
-          driveFile: f,
-          idLabel: 'DRIVE',
-          titulo: f.name,
-          categoria: activeSection,
-          fecha: f.updatedAt,
-          version: 'v1.0',
-          estado: f.accessRole || 'Google Drive',
-          notas: driveTrail.length
-            ? `${activeSection} / ${driveTrail.map((t) => t.name).join(' / ')}`
-            : activeSection,
-          cliente: '',
-          proyecto: '',
-          driveUrl: sanitizeHttpsUrl(f.url) || DRIVE_ROOT_FOLDER_URL,
-          previewUrl: f.previewUrl || toDrivePreviewUrl(f.url),
-          mimeType: f.mimeType,
-          canEdit: f.canEdit !== false,
-        }));
+    if (!isInsideTargetFolder || !activeRootFolder) {
+      return [];
     }
 
     const rows: UnifiedFileRow[] = scopedEntregables.map((d) => ({
@@ -963,25 +1153,32 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       canEdit: true,
     }));
 
-    if (isClientesSection && activeClienteFolder && liveFiles.length > 0) {
+    if (liveFiles.length > 0) {
       const knownIds = new Set(scopedEntregables.map((d) => d.driveFileId).filter(Boolean));
       const knownNames = new Set(scopedEntregables.map((d) => d.titulo.trim().toLowerCase()));
       const q = filters.search.trim().toLowerCase();
       liveFiles.forEach((f) => {
         if (knownIds.has(f.id) || knownNames.has(f.name.trim().toLowerCase())) return;
         if (q && !f.name.toLowerCase().includes(q)) return;
+        const folderLabel = !isClientesSection
+          ? driveTrail.length
+            ? `${activeRootFolder.name} / ${driveTrail.map((t) => t.name).join(' / ')}`
+            : activeRootFolder.name
+          : driveTrail.length
+          ? `${activeRootFolder.name} / ${activeClienteFolder} / ${driveTrail.map((t) => t.name).join(' / ')}`
+          : `${activeRootFolder.name} / ${activeClienteFolder}`;
         rows.push({
-          key: `unsynced-${f.id}`,
+          key: `drv-${f.id}`,
           isDriveOnly: true,
           driveFile: f,
           idLabel: 'DRIVE',
           titulo: f.name,
-          categoria: 'Drive',
+          categoria: isClientesSection ? 'Drive' : activeRootFolder.name,
           fecha: f.updatedAt,
           version: 'v1.0',
-          estado: 'En Drive',
-          notas: `Clientes/${activeClienteFolder}`,
-          cliente: activeClienteFolder,
+          estado: f.accessRole || (!isClientesSection ? 'Google Drive' : 'En Drive'),
+          notas: folderLabel,
+          cliente: isClientesSection ? activeClienteFolder || '' : '',
           proyecto: '',
           driveUrl: sanitizeHttpsUrl(f.url) || DRIVE_ROOT_FOLDER_URL,
           previewUrl: f.previewUrl || toDrivePreviewUrl(f.url),
@@ -993,13 +1190,14 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
 
     return rows;
   }, [
-    activeSection,
+    isInsideTargetFolder,
+    activeRootFolder,
+    scopedEntregables,
+    liveFiles,
+    filters.search,
     isClientesSection,
     activeClienteFolder,
     driveTrail,
-    liveFiles,
-    scopedEntregables,
-    filters.search,
   ]);
 
   const handleRowOpenViewer = (row: UnifiedFileRow) => {
@@ -1095,13 +1293,13 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
     try {
       if (isAuthenticated && hasWorkspaceToken) {
         const res = await listWorkspaceDrive({
-          folderId: query ? '' : folderId || DRIVE_ROOT_FOLDER_ID,
+          folderId: folderId || DRIVE_ROOT_FOLDER_ID,
           query,
           ignoreProjectFolder: true,
         });
         setDriveFolderName(res.folderName || 'Repositorio Outside Co.');
         setDriveFolders(res.folders);
-        setDriveFiles(res.files);
+        setDriveFiles(folderId === DRIVE_ROOT_FOLDER_ID && !query ? [] : res.files);
       } else if (isAuthenticated && !hasWorkspaceToken) {
         setDriveFolderName('Google Drive (Permisos pendientes)');
         setDriveFolders([]);
@@ -1109,29 +1307,14 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         setFormError('Conecta Google Drive para explorar tus carpetas reales.');
       } else {
         setDriveFolderName('Repositorio Outside Co. (Demo)');
-        setDriveFolders([
-          { id: 'demo-clientes', name: 'Clientes' },
-          { id: 'demo-legal', name: 'Legal' },
-          { id: 'demo-bib', name: 'Biblioteca de Conocimiento' },
-        ]);
-        setDriveFiles([
-          {
-            id: 'demo-doc1',
-            name: 'Benchmark_Lealtad_2026.pdf',
-            mimeType: 'application/pdf',
-            url: DRIVE_ROOT_FOLDER_URL,
-            size: 2400000,
-            updatedAt: '2026-11-28',
-          },
-          {
-            id: 'demo-doc2',
-            name: 'Propuesta_Comercial_OutsideCo.docx',
-            mimeType: 'application/vnd.google-apps.document',
-            url: DRIVE_ROOT_FOLDER_URL,
-            size: 1850000,
-            updatedAt: '2026-11-29',
-          },
-        ]);
+        setDriveFolders(
+          configuredRootFolders.map((rf) => ({
+            id: rf.driveFolderId || `demo-${rf.id}`,
+            name: rf.name,
+            url: rf.driveUrl,
+          }))
+        );
+        setDriveFiles([]);
       }
     } catch (err) {
       if (err instanceof WorkspaceAuthRequiredError) {
@@ -1158,10 +1341,55 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       setFormError('El enlace de Google Drive debe comenzar con https://');
       return;
     }
+    const cleanCli = createForm.cliente.trim();
+    if ((isClientesSection || !activeRootFolder) && !cleanCli) {
+      setFormError('Selecciona un cliente para este entregable.');
+      return;
+    }
+
+    const clientesCfg = configuredRootFolders.find((rf) => rf.kind === 'clients' || rf.id === 'clientes');
+    let computedFolderPath = '';
+    let computedRootKey = activeRootFolder?.id;
+    let computedTargetFolderId: string | undefined;
+
+    if (activeRootFolder && !isClientesSection) {
+      computedFolderPath = [activeRootFolder.name, ...driveTrail.map((t) => t.name)]
+        .filter(Boolean)
+        .join(' / ');
+      computedRootKey = activeRootFolder.id;
+      const trailId = driveTrail[driveTrail.length - 1]?.id;
+      computedTargetFolderId =
+        (trailId && !trailId.startsWith('virtual:') ? trailId : undefined) ||
+        activeSectionFolderId ||
+        activeRootFolder.driveFolderId ||
+        undefined;
+    } else if (cleanCli) {
+      const sameCliAsCurrent =
+        isClientesSection &&
+        activeClienteFolder &&
+        normalizeFolderKey(activeClienteFolder) === normalizeFolderKey(cleanCli);
+      const rootLabel = (isClientesSection ? activeRootFolder?.name : clientesCfg?.name) || 'Clientes';
+      computedRootKey = (isClientesSection ? activeRootFolder?.id : clientesCfg?.id) || 'clientes';
+      computedFolderPath = [
+        rootLabel,
+        cleanCli,
+        ...(sameCliAsCurrent ? driveTrail.map((t) => t.name) : []),
+      ]
+        .filter(Boolean)
+        .join(' / ');
+      if (sameCliAsCurrent) {
+        const trailId = driveTrail[driveTrail.length - 1]?.id;
+        computedTargetFolderId =
+          (trailId && !trailId.startsWith('virtual:') ? trailId : undefined) ||
+          activeClienteFolderId ||
+          undefined;
+      }
+    }
+
     setSaving(true);
     try {
       const savedDoc = await onCreateEntregable({
-        cliente: createForm.cliente.trim(),
+        cliente: cleanCli,
         proyecto: createForm.proyecto.trim(),
         categoria: createForm.categoria,
         titulo: createForm.titulo.trim(),
@@ -1169,6 +1397,9 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         estadoDoc: createForm.estadoDoc,
         driveUrl: createForm.driveUrl ? sanitizeHttpsUrl(createForm.driveUrl) : '',
         notas: createForm.notas.trim(),
+        folderPath: computedFolderPath || undefined,
+        rootFolderKey: computedRootKey,
+        targetFolderId: computedTargetFolderId,
         fileBase64: createForm.fileBase64 || undefined,
         fileName: createForm.fileName || undefined,
         fileMimeType: createForm.fileMimeType || undefined,
@@ -1234,7 +1465,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       setActiveClienteFolderId(null);
       return;
     }
-    setActiveSection(null);
+    setActiveRootFolderId(null);
     setActiveSectionFolderId(null);
   };
 
@@ -1245,29 +1476,37 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       {/* Toolbar */}
       <SemanticCard accent="amber" className="p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Status filter tabs */}
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {filterEstadoTabs.map((st) => {
-              const count = st
-                ? baseList.filter((x) => x.estado.toLowerCase() === st.toLowerCase()).length
-                : baseList.length;
-              const active = estadoFilter === st;
-              return (
-                <button
-                  key={st || 'all'}
-                  type="button"
-                  onClick={() => setEstadoFilter(st)}
-                  className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition border cursor-pointer ${
-                    active
-                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
-                      : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  {st || 'Todos los estados'} ({count})
-                </button>
-              );
-            })}
-          </div>
+          {/* Folder header at root OR status filter tabs inside a target folder */}
+          {isInsideTargetFolder ? (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {filterEstadoTabs.map((st) => {
+                const active = estadoFilter === st;
+                return (
+                  <button
+                    key={st || 'all'}
+                    type="button"
+                    onClick={() => setEstadoFilter(st)}
+                    className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition border cursor-pointer ${
+                      active
+                        ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
+                        : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {st || 'Todos los estados'}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 text-xs text-[var(--ink-secondary)]">
+              <FolderOpen className="w-4 h-4 text-indigo-600 dark:text-[#BFB2EA] shrink-0" />
+              <span className="font-semibold text-[var(--ink-primary)]">
+                {!activeRootFolder
+                  ? 'Selecciona una carpeta raíz para explorar documentos'
+                  : `Selecciona un cliente dentro de ${activeRootFolder.name}`}
+              </span>
+            </div>
+          )}
 
           {/* View mode toggle + Sync Drive + Create */}
           <div className="flex items-center gap-2 flex-wrap">
@@ -1356,7 +1595,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                setActiveSection(null);
+                setActiveRootFolderId(null);
                 setActiveSectionFolderId(null);
                 setActiveClienteFolder(null);
                 setActiveClienteFolderId(null);
@@ -1476,12 +1715,12 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
       )}
 
       {/* Folders Section */}
-      {(visibleFolders.length > 0 || driveSectionLoading) && (
+      {(visibleFolders.length > 0 || driveSectionLoading || !isInsideTargetFolder) && (
         <section className="space-y-2.5">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
               {!activeSection
-                ? 'Carpetas'
+                ? `Carpetas (${visibleFolders.length})`
                 : isClientesSection && !activeClienteFolder
                 ? `Clientes (${visibleFolders.length})`
                 : `Subcarpetas (${visibleFolders.length})`}
@@ -1494,7 +1733,20 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
             )}
           </div>
 
-          {viewMode === 'grid' ? (
+          {visibleFolders.length === 0 && !driveSectionLoading ? (
+            <div className="py-10 px-4 text-center text-xs text-[var(--ink-muted)] rounded-2xl bg-[var(--bg-surface)] border border-dashed border-[var(--border-subtle)] space-y-1">
+              <p className="font-semibold text-[var(--ink-secondary)]">
+                {!activeRootFolder
+                  ? 'Tu perfil no tiene carpetas asignadas o no coinciden con la búsqueda.'
+                  : 'No tienes carpetas de clientes visibles para tu perfil o los filtros actuales.'}
+              </p>
+              <p>
+                {!activeRootFolder
+                  ? 'Un administrador puede habilitar carpetas desde Variables & Catálogo → Carpetas & Drive.'
+                  : 'Ingresa a un proyecto asignado o ajusta tus filtros para explorar carpetas.'}
+              </p>
+            </div>
+          ) : viewMode === 'grid' ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5">
               {visibleFolders.map((folder) => (
                 <button
@@ -1543,15 +1795,18 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         </section>
       )}
 
-      {/* Files Section (Grid View OR List View) */}
+      {/* Files Section: STRICT Drive hierarchy — only render inside a target folder */}
+      {isInsideTargetFolder && (
       <section className="space-y-2.5">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
             {activeSection && !isClientesSection
-              ? `Archivos en ${activeSection} (${visibleFiles.length})`
-              : activeClienteFolder
-              ? `Documentos de ${activeClienteFolder} (${visibleFiles.length})`
-              : `Entregables & Documentos (${visibleFiles.length})`}
+              ? driveTrail.length > 0
+                ? `Archivos en ${activeSection} / ${driveTrail.map((t) => t.name).join(' / ')} (${visibleFiles.length})`
+                : `Archivos en ${activeSection} (${visibleFiles.length})`
+              : driveTrail.length > 0
+              ? `Documentos en ${activeClienteFolder} / ${driveTrail.map((t) => t.name).join(' / ')} (${visibleFiles.length})`
+              : `Documentos de ${activeClienteFolder} (${visibleFiles.length})`}
           </h2>
         </div>
 
@@ -1776,6 +2031,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {/* CREATE ENTREGABLE MODAL */}
       <ModalShell
@@ -1843,9 +2099,13 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Cliente</label>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">
+                {activeRootFolder && !isClientesSection
+                  ? `Cliente (opcional · se guardará en ${activeRootFolder.name})`
+                  : 'Cliente'}
+              </label>
               <select
-                required
+                required={Boolean(!activeRootFolder || isClientesSection)}
                 value={createForm.cliente}
                 onChange={(e) => {
                   const nextCli = e.target.value;
@@ -1860,9 +2120,13 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                 }}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                <option value="" disabled>
-                  Selecciona un cliente...
-                </option>
+                {activeRootFolder && !isClientesSection ? (
+                  <option value="">— Carpeta general ({activeRootFolder.name}) —</option>
+                ) : (
+                  <option value="" disabled>
+                    Selecciona un cliente...
+                  </option>
+                )}
                 {createClienteOptions.map((empresa) => (
                   <option key={empresa} value={empresa}>
                     {empresa}
@@ -2057,9 +2321,11 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Cliente</label>
+              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">
+                {editDoc?.folderPath && !editForm.cliente ? 'Cliente (opcional · carpeta general)' : 'Cliente'}
+              </label>
               <select
-                required
+                required={!editDoc?.folderPath || Boolean(editForm.cliente)}
                 value={editForm.cliente}
                 onChange={(e) => {
                   const nextCli = e.target.value;
@@ -2074,9 +2340,13 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                 }}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                <option value="" disabled>
-                  Selecciona un cliente...
-                </option>
+                {editDoc?.folderPath && !editForm.cliente ? (
+                  <option value="">— Carpeta general ({editDoc.folderPath}) —</option>
+                ) : (
+                  <option value="" disabled>
+                    Selecciona un cliente...
+                  </option>
+                )}
                 {editClienteOptions.map((empresa) => (
                   <option key={empresa} value={empresa}>
                     {empresa}
@@ -2393,7 +2663,8 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    void loadDriveFolder(DRIVE_ROOT_FOLDER_ID, driveQuery);
+                    const currFolder = driveStack[driveStack.length - 1]?.id || DRIVE_ROOT_FOLDER_ID;
+                    void loadDriveFolder(currFolder, driveQuery);
                   }
                 }}
                 placeholder="Buscar archivo en Drive..."
@@ -2403,7 +2674,10 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
             <button
               type="button"
               disabled={driveLoading}
-              onClick={() => void loadDriveFolder(DRIVE_ROOT_FOLDER_ID, driveQuery)}
+              onClick={() => {
+                const currFolder = driveStack[driveStack.length - 1]?.id || DRIVE_ROOT_FOLDER_ID;
+                void loadDriveFolder(currFolder, driveQuery);
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-semibold cursor-pointer"
             >
               {driveLoading && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}

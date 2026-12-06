@@ -47,6 +47,7 @@ import { IconActionBtn, ModalShell, SemanticCard, StatusDotBadge } from '../ui/C
 interface DashboardViewProps {
   data: AppData;
   filters: GlobalFilters;
+  canViewFinanzas?: boolean;
   onEditProyecto: (proyectoId: string) => void;
   onEditHito: (hito: Hito) => void;
   onCreateHito: () => void;
@@ -295,6 +296,7 @@ function buildRibbonPath(
 export const DashboardView: React.FC<DashboardViewProps> = ({
   data,
   filters,
+  canViewFinanzas = true,
   onEditProyecto,
   onEditHito,
   onCreateHito,
@@ -387,13 +389,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // 1. KPIs + Pipeline Calculations
   const pipelineMetrics = useMemo(() => {
+    const projectWeight = (p: Proyecto) => (canViewFinanzas ? p.honorarios : 1);
     const openDeals = filteredProyectos.filter((p) => getPipelineBucket(p) === 'open_deal');
     const leads = filteredProyectos.filter((p) => getPipelineBucket(p) === 'lead');
     const wonDeals = filteredProyectos.filter((p) => getPipelineBucket(p) === 'won');
 
-    const openVal = openDeals.reduce((a, b) => a + b.honorarios, 0);
-    const leadVal = leads.reduce((a, b) => a + b.honorarios, 0);
-    const wonVal = wonDeals.reduce((a, b) => a + b.honorarios, 0);
+    const openVal = openDeals.reduce((a, b) => a + projectWeight(b), 0);
+    const leadVal = leads.reduce((a, b) => a + projectWeight(b), 0);
+    const wonVal = wonDeals.reduce((a, b) => a + projectWeight(b), 0);
 
     const stage1Total = leadVal + openVal + wonVal;
     const stage2Total = openVal + wonVal;
@@ -401,13 +404,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
     const hotVal = filteredProyectos
       .filter((p) => getTemperature(p) === 'hot')
-      .reduce((a, b) => a + b.honorarios, 0);
+      .reduce((a, b) => a + projectWeight(b), 0);
     const warmVal = filteredProyectos
       .filter((p) => getTemperature(p) === 'warm')
-      .reduce((a, b) => a + b.honorarios, 0);
+      .reduce((a, b) => a + projectWeight(b), 0);
     const coldVal = filteredProyectos
       .filter((p) => getTemperature(p) === 'cold')
-      .reduce((a, b) => a + b.honorarios, 0);
+      .reduce((a, b) => a + projectWeight(b), 0);
 
     const safeTotal = Math.max(stage1Total, 1);
     const pctHot = Math.round((hotVal / safeTotal) * 100);
@@ -423,11 +426,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const h1Cold = Math.max(stage1Total > 0 ? (pctCold / 100) * totalH1 : 12, coldVal > 0 ? 34 : 12);
 
     const s2HotVal =
-      openDeals.filter((d) => getTemperature(d) === 'hot').reduce((a, b) => a + b.honorarios, 0) +
-      wonDeals.filter((d) => getTemperature(d) === 'hot').reduce((a, b) => a + b.honorarios, 0);
+      openDeals.filter((d) => getTemperature(d) === 'hot').reduce((a, b) => a + projectWeight(b), 0) +
+      wonDeals.filter((d) => getTemperature(d) === 'hot').reduce((a, b) => a + projectWeight(b), 0);
     const s2WarmVal =
-      openDeals.filter((d) => getTemperature(d) === 'warm').reduce((a, b) => a + b.honorarios, 0) +
-      wonDeals.filter((d) => getTemperature(d) === 'warm').reduce((a, b) => a + b.honorarios, 0);
+      openDeals.filter((d) => getTemperature(d) === 'warm').reduce((a, b) => a + projectWeight(b), 0) +
+      wonDeals.filter((d) => getTemperature(d) === 'warm').reduce((a, b) => a + projectWeight(b), 0);
     const s2ColdVal = Math.max(0, stage2Total - s2HotVal - s2WarmVal);
 
     const s2HotPct = stage2Total > 0 ? Math.round((s2HotVal / stage2Total) * 100) : 0;
@@ -506,7 +509,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       topB2Cold: toPctTop((y1ColdTop + y1ColdBot) / 2),
       topB3Win: toPctTop((y2HotTop + y2ColdBot) / 2),
     };
-  }, [filteredProyectos]);
+  }, [filteredProyectos, canViewFinanzas]);
 
   const pipelineRows = useMemo(() => {
     const now = new Date();
@@ -696,7 +699,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // 4. Sales Donut Breakdown
   const salesBreakdown = useMemo(() => {
-    const totalAll = filteredProyectos.reduce((a, b) => a + b.honorarios, 0);
+    const projectWeight = (p: Proyecto) => (canViewFinanzas ? p.honorarios : 1);
+    const totalAll = filteredProyectos.reduce((a, b) => a + projectWeight(b), 0);
     const groups: Record<string, { label: string; amount: number; count: number }> = {};
 
     filteredProyectos.forEach((p) => {
@@ -704,7 +708,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       if (salesDimension === 'etapa') key = p.etapa || 'Sin etapa';
       if (salesDimension === 'responsable') key = normalizeRespName(p.responsable) || 'Sin asignar';
       if (!groups[key]) groups[key] = { label: key, amount: 0, count: 0 };
-      groups[key].amount += p.honorarios;
+      groups[key].amount += projectWeight(p);
       groups[key].count += 1;
     });
 
@@ -726,7 +730,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     });
 
     return { totalAll, rows };
-  }, [filteredProyectos, salesDimension]);
+  }, [filteredProyectos, salesDimension, canViewFinanzas]);
 
   // 5. Engagement & Contact Health (Unified 10-channel radial graph)
   const engagementStats = useMemo(() => {
@@ -929,7 +933,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     Open Deals
                   </span>
                   <div className="mt-1 text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--ink-primary)] tabular-nums truncate">
-                    {formatShortCLP(pipelineMetrics.openVal)}
+                    {canViewFinanzas
+                      ? formatShortCLP(pipelineMetrics.openVal)
+                      : `${pipelineMetrics.openDeals.length} prop.`}
                   </div>
                 </div>
                 <div className="w-9 h-9 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-indigo-600 dark:text-[#BFB2EA] flex items-center justify-center shrink-0">
@@ -941,7 +947,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {pipelineMetrics.openDeals.length} deal{pipelineMetrics.openDeals.length === 1 ? '' : 's'}
                 </span>
                 <span className="text-[var(--ink-muted)] font-medium truncate tabular-nums">
-                  Prom. {formatShortCLP(pipelineMetrics.avgOpen)}
+                  {canViewFinanzas
+                    ? `Prom. ${formatShortCLP(pipelineMetrics.avgOpen)}`
+                    : `Avance ${pipelineMetrics.convEst}%`}
                 </span>
               </div>
             </SemanticCard>
@@ -954,7 +962,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     Leads Activos
                   </span>
                   <div className="mt-1 text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--ink-primary)] tabular-nums truncate">
-                    {formatShortCLP(pipelineMetrics.leadVal)}
+                    {canViewFinanzas
+                      ? formatShortCLP(pipelineMetrics.leadVal)
+                      : `${pipelineMetrics.leads.length} lead${pipelineMetrics.leads.length === 1 ? '' : 's'}`}
                   </div>
                 </div>
                 <div className="w-9 h-9 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
@@ -976,10 +986,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <span className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-secondary)] truncate">
-                    Revenue Cerrado
+                    {canViewFinanzas ? 'Revenue Cerrado' : 'Proyectos Cerrados'}
                   </span>
                   <div className="mt-1 text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--ink-primary)] tabular-nums truncate">
-                    {formatShortCLP(pipelineMetrics.wonVal)}
+                    {canViewFinanzas
+                      ? formatShortCLP(pipelineMetrics.wonVal)
+                      : `${pipelineMetrics.wonDeals.length} cerrado${pipelineMetrics.wonDeals.length === 1 ? '' : 's'}`}
                   </div>
                 </div>
                 <div className="w-9 h-9 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
@@ -1026,7 +1038,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </span>
                       </div>
                       <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
-                        Conversión de valor ($) desde Leads hasta Cierre Ganado
+                        {canViewFinanzas
+                          ? 'Conversión de valor ($) desde Leads hasta Cierre Ganado'
+                          : 'Conversión de proyectos desde Leads hasta Cierre Ganado'}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 text-[10px] sm:text-xs shrink-0">
@@ -1072,7 +1086,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         1. Leads Calificados
                       </div>
                       <div className="text-sm sm:text-lg font-extrabold text-[var(--ink-primary)] mt-0.5 truncate tabular-nums">
-                        {formatShortCLP(pipelineMetrics.stage1Total)}
+                        {canViewFinanzas
+                          ? formatShortCLP(pipelineMetrics.stage1Total)
+                          : `${pipelineMetrics.stage1Total} proy.`}
                       </div>
                       <div className="text-[9px] sm:text-[11px] text-indigo-600 dark:text-[#BFB2EA] font-semibold mt-0.5 truncate">
                         {pipelineMetrics.leads.length} lead{pipelineMetrics.leads.length === 1 ? '' : 's'} · {filteredProyectos.length} total
@@ -1097,7 +1113,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </span>
                       </div>
                       <div className="text-sm sm:text-lg font-extrabold text-[var(--ink-primary)] mt-0.5 truncate tabular-nums">
-                        {formatShortCLP(pipelineMetrics.stage2Total)}
+                        {canViewFinanzas
+                          ? formatShortCLP(pipelineMetrics.stage2Total)
+                          : `${pipelineMetrics.stage2Total} proy.`}
                       </div>
                       <div className="text-[9px] sm:text-[11px] text-[var(--ink-secondary)] font-medium mt-0.5 truncate">
                         {pipelineMetrics.openDeals.length} en negociación/ejec.
@@ -1122,7 +1140,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </span>
                       </div>
                       <div className="text-sm sm:text-lg font-extrabold text-indigo-600 dark:text-[#BFB2EA] mt-0.5 truncate tabular-nums">
-                        {formatShortCLP(pipelineMetrics.stage3Total)}
+                        {canViewFinanzas
+                          ? formatShortCLP(pipelineMetrics.stage3Total)
+                          : `${pipelineMetrics.stage3Total} proy.`}
                       </div>
                       <div className="text-[9px] sm:text-[11px] text-[var(--ink-secondary)] font-medium mt-0.5 truncate">
                         {pipelineMetrics.wonDeals.length} ganado{pipelineMetrics.wonDeals.length === 1 ? '' : 's'}
@@ -1144,19 +1164,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         style={{ top: pipelineMetrics.topB1Hot, transform: 'translateY(-50%)' }}
                         className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-indigo-600 dark:text-[#BFB2EA] text-[9px] sm:text-[10px] font-bold border border-[var(--border-strong)] shadow-xs whitespace-nowrap tabular-nums"
                       >
-                        {pipelineMetrics.pctHot}% · {formatShortCLP(pipelineMetrics.hotVal)}
+                        {pipelineMetrics.pctHot}% · {canViewFinanzas ? formatShortCLP(pipelineMetrics.hotVal) : `${pipelineMetrics.hotVal} proy.`}
                       </div>
                       <div
                         style={{ top: pipelineMetrics.topB1Warm, transform: 'translateY(-50%)' }}
                         className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-[var(--ink-primary)] text-[9px] sm:text-[10px] font-bold border border-[var(--border-subtle)] shadow-xs whitespace-nowrap tabular-nums"
                       >
-                        {pipelineMetrics.pctWarm}% · {formatShortCLP(pipelineMetrics.warmVal)}
+                        {pipelineMetrics.pctWarm}% · {canViewFinanzas ? formatShortCLP(pipelineMetrics.warmVal) : `${pipelineMetrics.warmVal} proy.`}
                       </div>
                       <div
                         style={{ top: pipelineMetrics.topB1Cold, transform: 'translateY(-50%)' }}
                         className="absolute left-2 sm:left-3 px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 text-[var(--ink-secondary)] text-[9px] sm:text-[10px] font-bold border border-[var(--border-subtle)] shadow-xs whitespace-nowrap tabular-nums"
                       >
-                        {pipelineMetrics.pctCold}% · {formatShortCLP(pipelineMetrics.coldVal)}
+                        {pipelineMetrics.pctCold}% · {canViewFinanzas ? formatShortCLP(pipelineMetrics.coldVal) : `${pipelineMetrics.coldVal} proy.`}
                       </div>
 
                       <div
@@ -1184,7 +1204,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         style={{ top: pipelineMetrics.topB3Win, transform: 'translateY(-50%)' }}
                         className="absolute right-2 sm:right-3 px-2.5 py-0.5 sm:py-1 rounded-full bg-indigo-600 text-white text-[9px] sm:text-[10px] font-extrabold shadow-sm whitespace-nowrap tabular-nums"
                       >
-                        {formatShortCLP(pipelineMetrics.stage3Total)}
+                        {canViewFinanzas ? formatShortCLP(pipelineMetrics.stage3Total) : `${pipelineMetrics.stage3Total} cerrados`}
                       </div>
                     </div>
                   </div>
@@ -1212,7 +1232,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </span>
                       </div>
                       <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
-                        Etapa · Cliente · Proyecto · Monto · Días últ. comunicación · Clasificación
+                        {canViewFinanzas
+                          ? 'Etapa · Cliente · Proyecto · Monto · Días últ. comunicación · Clasificación'
+                          : 'Etapa · Cliente · Proyecto · Días últ. comunicación · Clasificación'}
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -1267,7 +1289,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             <th className="py-2 px-2.5">Pipeline</th>
                             <th className="py-2 px-2">Cliente</th>
                             <th className="py-2 px-2">Proyecto</th>
-                            <th className="py-2 px-2 text-right">Monto</th>
+                            {canViewFinanzas && <th className="py-2 px-2 text-right">Monto</th>}
                             <th className="py-2 px-2 text-right">Últ. Com.</th>
                             <th className="py-2 px-2.5 text-right">Clasif.</th>
                           </tr>
@@ -1275,7 +1297,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <tbody className="divide-y divide-[var(--border-subtle)] text-[11px]">
                           {visiblePipelineRows.length === 0 ? (
                             <tr>
-                              <td colSpan={6} className="py-8 text-center text-[var(--ink-muted)]">
+                              <td colSpan={canViewFinanzas ? 6 : 5} className="py-8 text-center text-[var(--ink-muted)]">
                                 No hay proyectos en esta etapa para el filtro activo.
                               </td>
                             </tr>
@@ -1317,9 +1339,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                   <td className="py-2 px-2 text-[var(--ink-secondary)] max-w-[155px] truncate">
                                     {row.proyecto.iniciativa}
                                   </td>
-                                  <td className="py-2 px-2 text-right font-bold text-[var(--ink-primary)] whitespace-nowrap tabular-nums">
-                                    {formatShortCLP(row.proyecto.honorarios)}
-                                  </td>
+                                  {canViewFinanzas && (
+                                    <td className="py-2 px-2 text-right font-bold text-[var(--ink-primary)] whitespace-nowrap tabular-nums">
+                                      {formatShortCLP(row.proyecto.honorarios)}
+                                    </td>
+                                  )}
                                   <td
                                     className={`py-2 px-2 text-right whitespace-nowrap tabular-nums ${
                                       daysAlert
@@ -1351,7 +1375,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       Toca una fila para editar proyecto
                     </span>
                     <span className="font-extrabold text-[var(--ink-primary)] tabular-nums">
-                      {formatCLP(visiblePipelineRows.reduce((acc, r) => acc + r.proyecto.honorarios, 0))}
+                      {canViewFinanzas
+                        ? formatCLP(visiblePipelineRows.reduce((acc, r) => acc + r.proyecto.honorarios, 0))
+                        : `${visiblePipelineRows.length} proyecto(s)`}
                     </span>
                   </div>
                 </SemanticCard>
@@ -1772,10 +1798,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4">
                 <div>
                   <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
-                    Detalle de Ventas & Pipeline
+                    {canViewFinanzas ? 'Detalle de Ventas & Pipeline' : 'Distribución de Cartera'}
                   </h2>
                   <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
-                    Participación porcentual (%) y monto ($) del total
+                    {canViewFinanzas
+                      ? 'Participación porcentual (%) y monto ($) del total'
+                      : 'Participación porcentual (%) por cantidad de proyectos'}
                   </p>
                 </div>
 
@@ -1847,7 +1875,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             onClick={() => setSelectedDonutIdx(isSelected ? null : idx)}
                           >
                             <title>
-                              {item.label}: {formatCLP(item.amount)} ({item.pct}%)
+                              {canViewFinanzas
+                                ? `${item.label}: ${formatCLP(item.amount)} (${item.pct}%)`
+                                : `${item.label}: ${item.count} proy. (${item.pct}%)`}
                             </title>
                           </circle>
                         );
@@ -1858,7 +1888,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {selectedDonutRow ? selectedDonutRow.label : 'Total Cartera'}
                       </span>
                       <span className="text-base sm:text-lg font-extrabold text-[var(--ink-primary)] leading-tight mt-0.5 tabular-nums">
-                        {formatShortCLP(selectedDonutRow ? selectedDonutRow.amount : salesBreakdown.totalAll)}
+                        {canViewFinanzas
+                          ? formatShortCLP(selectedDonutRow ? selectedDonutRow.amount : salesBreakdown.totalAll)
+                          : `${selectedDonutRow ? selectedDonutRow.count : salesBreakdown.totalAll} proy.`}
                       </span>
                       <span className="text-[11px] font-bold text-indigo-600 dark:text-[#BFB2EA] mt-0.5 tabular-nums">
                         {selectedDonutRow ? `${selectedDonutRow.pct}% del total` : '100%'}
@@ -1884,7 +1916,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               : 'Responsable'}
                           </th>
                           <th className="py-2.5 px-2 text-center">Proy.</th>
-                          <th className="py-2.5 px-2 text-right">Monto</th>
+                          {canViewFinanzas && <th className="py-2.5 px-2 text-right">Monto</th>}
                           <th className="py-2.5 px-3 text-right">%</th>
                         </tr>
                       </thead>
@@ -1925,9 +1957,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               <td className="py-2.5 px-2 text-center text-[11px] text-[var(--ink-secondary)] tabular-nums">
                                 {item.count}
                               </td>
-                              <td className="py-2.5 px-2 text-right text-[11px] font-bold text-[var(--ink-primary)] whitespace-nowrap tabular-nums">
-                                {formatShortCLP(item.amount)}
-                              </td>
+                              {canViewFinanzas && (
+                                <td className="py-2.5 px-2 text-right text-[11px] font-bold text-[var(--ink-primary)] whitespace-nowrap tabular-nums">
+                                  {formatShortCLP(item.amount)}
+                                </td>
+                              )}
                               <td className="py-2.5 px-3 text-right text-[11px] font-extrabold text-[var(--ink-primary)] tabular-nums">
                                 {item.pct}%
                               </td>
@@ -1942,9 +1976,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             <div className="mt-auto pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs">
-              <span className="text-[var(--ink-secondary)] text-[11px]">Total cartera filtrada (Deals + Cerrado):</span>
+              <span className="text-[var(--ink-secondary)] text-[11px]">
+                {canViewFinanzas
+                  ? 'Total cartera filtrada (Deals + Cerrado):'
+                  : 'Total proyectos filtrados:'}
+              </span>
               <span className="font-extrabold text-[var(--ink-primary)] tabular-nums">
-                {formatCLP(salesBreakdown.totalAll)}
+                {canViewFinanzas ? formatCLP(salesBreakdown.totalAll) : `${filteredProyectos.length} proyecto(s)`}
               </span>
             </div>
           </SemanticCard>
@@ -3505,7 +3543,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             <th className="py-2.5 px-3">Pipeline</th>
                             <th className="py-2.5 px-2.5">Cliente</th>
                             <th className="py-2.5 px-2.5">Proyecto</th>
-                            <th className="py-2.5 px-2.5 text-right">Monto</th>
+                            {canViewFinanzas && <th className="py-2.5 px-2.5 text-right">Monto</th>}
                             <th className="py-2.5 px-2.5 text-right">Días últ. com.</th>
                             <th className="py-2.5 px-2.5 text-right">Estado Temp.</th>
                             <th className="py-2.5 px-2.5 text-right" aria-label="Editar" />
@@ -3514,7 +3552,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <tbody className="divide-y divide-[var(--border-subtle)] text-xs">
                           {visiblePipelineRows.length === 0 ? (
                             <tr>
-                              <td colSpan={7} className="py-8 text-center text-[var(--ink-muted)]">
+                              <td colSpan={canViewFinanzas ? 7 : 6} className="py-8 text-center text-[var(--ink-muted)]">
                                 No hay proyectos en esta etapa del Pipeline.
                               </td>
                             </tr>
@@ -3563,9 +3601,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                       {row.proyecto.id} · {row.proyecto.estado}
                                     </div>
                                   </td>
-                                  <td className="py-2.5 px-2.5 text-right font-bold text-[var(--ink-primary)] whitespace-nowrap tabular-nums">
-                                    {formatCLP(row.proyecto.honorarios)}
-                                  </td>
+                                  {canViewFinanzas && (
+                                    <td className="py-2.5 px-2.5 text-right font-bold text-[var(--ink-primary)] whitespace-nowrap tabular-nums">
+                                      {formatCLP(row.proyecto.honorarios)}
+                                    </td>
+                                  )}
                                   <td className="py-2.5 px-2.5 text-right whitespace-nowrap tabular-nums">
                                     <span
                                       className={`font-bold ${
@@ -3637,10 +3677,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
               ) : (
                 <span className="text-[11px] text-[var(--ink-secondary)] tabular-nums">
-                  Total filtrado:{' '}
-                  <strong className="text-[var(--ink-primary)]">
-                    {formatCLP(visiblePipelineRows.reduce((acc, r) => acc + r.proyecto.honorarios, 0))}
-                  </strong>
+                  {canViewFinanzas ? (
+                    <>
+                      Total filtrado:{' '}
+                      <strong className="text-[var(--ink-primary)]">
+                        {formatCLP(visiblePipelineRows.reduce((acc, r) => acc + r.proyecto.honorarios, 0))}
+                      </strong>
+                    </>
+                  ) : (
+                    <>
+                      Mostrando{' '}
+                      <strong className="text-[var(--ink-primary)]">
+                        {visiblePipelineRows.length} proyecto(s)
+                      </strong>
+                    </>
+                  )}
                 </span>
               )}
               <button

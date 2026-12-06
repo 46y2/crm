@@ -377,7 +377,8 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
 
   const getMapsHref = (c: Cliente | null) => {
     if (!c) return '';
-    if (c.mapsUrl) return c.mapsUrl;
+    const safeMaps = sanitizeHttpsUrl(c.mapsUrl);
+    if (safeMaps) return safeMaps;
     if (c.direccion) return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c.direccion)}`;
     return '';
   };

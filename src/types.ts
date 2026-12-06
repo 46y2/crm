@@ -91,6 +91,7 @@ export interface Comunicacion {
   remitente?: string;
   asunto?: string;
   urlOrigen?: string;
+  ownerEmail?: string;
 }
 
 export interface Entregable {
@@ -194,6 +195,18 @@ export interface SheetOptions {
   ubicaciones?: string[];
 }
 
+export type DriveRootFolderKind = 'clients' | 'drive_folder';
+
+export interface DriveRootFolderConfig {
+  id: string;
+  name: string;
+  description?: string;
+  kind: DriveRootFolderKind;
+  driveFolderId?: string;
+  driveUrl?: string;
+  isSystem?: boolean;
+}
+
 export interface AppData {
   proyectos: Proyecto[];
   clientes: Cliente[];
@@ -204,6 +217,22 @@ export interface AppData {
   tesoreria: MovimientoTesoreria[];
   sheetOptions?: SheetOptions;
   catalogColumns?: CatalogColumn[];
+  driveRootFolders?: DriveRootFolderConfig[];
+}
+
+export type RoleScope = 'all' | 'assigned';
+
+export interface RoleProfile {
+  id: string;
+  name: string;
+  description?: string;
+  isSystem?: boolean;
+  isAdmin?: boolean;
+  scope: RoleScope;
+  canViewCompanyInbox: boolean;
+  canUseAgent?: boolean;
+  modules: NavViewId[];
+  allowedFolders?: string[];
 }
 
 export interface AuthUser {
@@ -211,10 +240,34 @@ export interface AuthUser {
   nombre: string;
   rol: string;
   fotoUrl?: string;
+  ubicacion?: string;
+  ubicacionLat?: number;
+  ubicacionLng?: number;
   exp?: number;
+  allowedModules?: NavViewId[];
+  allowedFolders?: string[];
+  dataScope?: RoleScope;
+  isAdmin?: boolean;
+  canViewFinanzas?: boolean;
+  canViewCompanyInbox?: boolean;
+  canUseAgent?: boolean;
 }
 
-export type AuthorizedUserRole = 'Admin' | 'Consultor';
+export interface WeatherTodayInfo {
+  locationLabel: string;
+  lat: number;
+  lng: number;
+  conditionType: string;
+  description: string;
+  maxTempC: number;
+  minTempC: number;
+  currentTempC?: number;
+  isDaytime?: boolean;
+  iconBaseUri?: string;
+  updatedAt: string;
+}
+
+export type AuthorizedUserRole = string;
 
 export interface AuthorizedUserEntry {
   email: string;
@@ -282,5 +335,43 @@ export interface RoadmapPreset {
   participantes: string;
   notas: string;
   mapsUrl?: string;
+}
+
+export type SiwaEntityType =
+  | 'proyecto'
+  | 'cliente'
+  | 'contacto'
+  | 'comunicacion'
+  | 'hito'
+  | 'tesoreria';
+
+export type SiwaActionType = 'create' | 'update' | 'delete';
+
+export interface SiwaProposalField {
+  label: string;
+  before?: string;
+  value: string;
+}
+
+export interface SiwaActionProposal {
+  proposalId: string;
+  action: SiwaActionType;
+  entityType: SiwaEntityType;
+  entityLabel: string;
+  targetId?: string;
+  summary: string;
+  fields: SiwaProposalField[];
+  isDestructive: boolean;
+  status?: 'pending' | 'confirmed' | 'cancelled' | 'expired';
+  resultMessage?: string;
+}
+
+export interface SiwaChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  createdAt: string;
+  proposals?: SiwaActionProposal[];
+  error?: string;
 }
 

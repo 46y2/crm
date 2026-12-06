@@ -58,6 +58,8 @@ interface ComunicacionesViewProps {
   isLiveConnected: boolean;
   hasWorkspaceToken: boolean;
   isSyncing: boolean;
+  isAdmin?: boolean;
+  canViewCompanyInbox?: boolean;
   externalEditCom?: Comunicacion | null;
   onClearExternalEdit?: () => void;
   onReconnectWorkspace: () => Promise<void>;
@@ -196,6 +198,8 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
   isLiveConnected,
   hasWorkspaceToken,
   isSyncing,
+  isAdmin = true,
+  canViewCompanyInbox = true,
   externalEditCom,
   onClearExternalEdit,
   onReconnectWorkspace,
@@ -210,6 +214,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
   onSendToRoadmap,
   onOpenConfig,
 }) => {
+  const canManageWebhook = !isLiveConnected || isAdmin || canViewCompanyInbox;
   const [activeTab, setActiveTab] = useState<ComunicacionesTab>('bitacora');
   const [triageOriginFilter, setTriageOriginFilter] = useState<TriageOriginFilter>('all');
   const [triageDrafts, setTriageDrafts] = useState<Record<string, TriageDraft>>({});
@@ -607,7 +612,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
   };
 
   useEffect(() => {
-    if (!flowModalOpen || !isLiveConnected) return;
+    if (!flowModalOpen || !isLiveConnected || !canManageWebhook) return;
     let active = true;
     setLoadingWebhook(true);
     void fetchCloudWebhookKey()
@@ -623,10 +628,10 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
     return () => {
       active = false;
     };
-  }, [flowModalOpen, isLiveConnected]);
+  }, [flowModalOpen, isLiveConnected, canManageWebhook]);
 
   const handleRotateWebhookKey = async () => {
-    if (!isLiveConnected || rotatingWebhook) return;
+    if (!isLiveConnected || !canManageWebhook || rotatingWebhook) return;
     setRotatingWebhook(true);
     try {
       const res = await rotateCloudWebhookKey();
@@ -845,7 +850,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
               ))}
             </div>
             <p className="text-[11px] text-[var(--ink-secondary)]">
-              Valida cada correo o consulta web antes de ingresarlo al historial y métricas del CRM.
+              Tu bandeja privada de ingreso: nadie más ve tus correos sincronizados aquí hasta que los apruebes en el CRM.
             </p>
           </div>
         )}
@@ -1340,6 +1345,7 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
           </div>
 
           {/* Web Webhook Section */}
+          {canManageWebhook ? (
           <div className="p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1457,6 +1463,11 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
               </pre>
             </div>
           </div>
+          ) : (
+            <div className="p-3.5 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[11px] text-[var(--ink-secondary)]">
+              La clave y configuración del Webhook Web de empresa son administradas únicamente por perfiles habilitados o Admin.
+            </div>
+          )}
 
           {/* Footer */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">

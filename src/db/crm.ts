@@ -18,18 +18,24 @@ import type {
   Cliente,
   Comunicacion,
   Contacto,
+  DriveRootFolderConfig,
   Entregable,
   Hito,
   MovimientoTesoreria,
+  NavViewId,
   Proyecto,
+  RoleScope,
   SheetOptions,
 } from '../types.ts';
+import { getOrInitializeDriveRootFolders } from './users.ts';
 import {
   DEFAULT_CATALOG_COLUMNS,
   DEFAULT_CATALOG_FALLBACKS,
   deriveProjectTemperature,
+  extractProjectKey,
   inferChannel,
   inferLane,
+  normalizeRespName,
   sanitizeHttpsUrl,
   toDrivePreviewUrl,
 } from '../services/api.ts';
@@ -68,6 +74,7 @@ export async function getFullCrmData(): Promise<AppData> {
       hitoRows,
       tesRows,
       catRows,
+      driveRootFolders,
     ] = await Promise.all([
       db.select().from(proyectos).orderBy(desc(proyectos.createdAt)),
       db.select().from(clientes).orderBy(desc(clientes.createdAt)),
@@ -77,6 +84,7 @@ export async function getFullCrmData(): Promise<AppData> {
       db.select().from(hitos).orderBy(hitos.fecha),
       db.select().from(tesoreria).orderBy(desc(tesoreria.createdAt)),
       db.select().from(catalogConfig).where(eq(catalogConfig.key, 'main_catalog')).limit(1),
+      getOrInitializeDriveRootFolders(),
     ]);
 
     const cat = catRows[0];
@@ -158,6 +166,7 @@ export async function getFullCrmData(): Promise<AppData> {
         remitente: m.remitente || undefined,
         asunto: m.asunto || undefined,
         urlOrigen: m.urlOrigen || undefined,
+        ownerEmail: m.ownerEmail || undefined,
       })),
       entregables: entRows.map((d) => ({
         id: d.id,
@@ -215,6 +224,7 @@ export async function getFullCrmData(): Promise<AppData> {
         ? cat.columns
         : buildDefaultCatalogColumns(cat?.sheetOptions || DEFAULT_CATALOG_FALLBACKS),
       sheetOptions: cat?.sheetOptions || DEFAULT_CATALOG_FALLBACKS,
+      driveRootFolders,
     };
   } catch (error) {
     console.error('getFullCrmData failed:', error);
@@ -510,6 +520,7 @@ export async function createComunicacionRecord(input: Partial<Comunicacion>): Pr
       remitente: input.remitente || '',
       asunto: input.asunto || '',
       urlOrigen: sanitizeHttpsUrl(input.urlOrigen || ''),
+      ownerEmail: String(input.ownerEmail || '').trim().toLowerCase(),
     };
 
     if (extId) {
@@ -522,6 +533,7 @@ export async function createComunicacionRecord(input: Partial<Comunicacion>): Pr
       sentido: row.sentido as Comunicacion['sentido'],
       estadoRevision: row.estadoRevision as Comunicacion['estadoRevision'],
       externalId: row.externalId || undefined,
+      ownerEmail: row.ownerEmail || undefined,
     };
   } catch (error) {
     console.error('createComunicacionRecord failed:', error);
@@ -549,6 +561,7 @@ export async function updateComunicacionRecord(id: string, updates: Partial<Comu
     if (updates.remitente !== undefined) setObj.remitente = updates.remitente;
     if (updates.asunto !== undefined) setObj.asunto = updates.asunto;
     if (updates.urlOrigen !== undefined) setObj.urlOrigen = sanitizeHttpsUrl(updates.urlOrigen);
+    if (updates.ownerEmail !== undefined) setObj.ownerEmail = String(updates.ownerEmail || '').trim().toLowerCase();
 
     if (Object.keys(setObj).length > 0) {
       await db.update(comunicaciones).set(setObj).where(eq(comunicaciones.id, id));
@@ -1238,3 +1251,299 @@ export async function rotateWebhookKey(): Promise<string> {
     throw new Error('Error al rotar llave de webhook.', { cause: error });
   }
 }
+
+/* ============================================================================
+   ROLE-BASED DATA SCOPING & PRIVATE INBOX ISOLATION
+============================================================================ */
+export interface CrmAccessContext {
+  email: string;
+  nombre: string;
+  rol: string;
+  isAdmin: boolean;
+  scope: RoleScope;
+  canViewCompanyInbox: boolean;
+  canUseAgent: boolean;
+  modules: NavViewId[];
+  allowedFolders: string[];
+}
+
+function normalizeMatchToken(val: unknown): string {
+  return normalizeRespName(String(val || ''))
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export function matchesAssignedUser(
+  responsableField: string | undefined,
+  ownerEmailField: string | undefined,
+  actor: { email: string; nombre: string }
+): boolean {
+  const actorEmail = String(actor.email || '').trim().toLowerCase();
+  const ownerEmail = String(ownerEmailField || '').trim().toLowerCase();
+  if (actorEmail && ownerEmail && actorEmail === ownerEmail) {
+    return true;
+  }
+
+  const respRaw = String(responsableField || '').trim();
+  if (!respRaw) return false;
+
+  const respLow = respRaw.toLowerCase();
+  if (actorEmail && respLow.includes(actorEmail)) return true;
+
+  const respNorm = normalizeMatchToken(respRaw);
+  const actorNameNorm = normalizeMatchToken(actor.nombre);
+  if (!respNorm || !actorNameNorm) return false;
+  if (respNorm === actorNameNorm) return true;
+
+  const respWords = respNorm.split(/\s+/).filter(Boolean);
+  const actorWords = actorNameNorm.split(/\s+/).filter(Boolean);
+  const emailLocal = actorEmail.split('@')[0]?.replace(/[^a-z0-9]/g, '') || '';
+
+  if (respWords.length === 1) {
+    const single = respWords[0];
+    if (single.length >= 3) {
+      if (actorWords[0] === single || emailLocal === single) return true;
+    }
+  } else if (actorWords.length >= 2) {
+    const respSet = new Set(respWords);
+    if (actorWords.every((w) => respSet.has(w))) return true;
+    const actorSet = new Set(actorWords);
+    if (respWords.every((w) => actorSet.has(w))) return true;
+  }
+
+  return false;
+}
+
+export function canActorAccessComunicacion(
+  com: Comunicacion,
+  actor: CrmAccessContext,
+  visibleClientNames: Set<string>,
+  visibleProjectIds: Set<string>
+): boolean {
+  const estado = com.estadoRevision || 'aprobado';
+  const actorEmail = actor.email.trim().toLowerCase();
+  const ownerEmail = String(com.ownerEmail || '').trim().toLowerCase();
+
+  if (estado === 'por_revisar' || estado === 'descartado') {
+    if (ownerEmail) {
+      return ownerEmail === actorEmail;
+    }
+    const origen = String(com.origenIngesta || '').trim().toLowerCase();
+    if (origen === 'gmail') {
+      return actor.isAdmin;
+    }
+    return actor.isAdmin || actor.canViewCompanyInbox;
+  }
+
+  if (actor.isAdmin || actor.scope === 'all') {
+    return true;
+  }
+
+  if (ownerEmail && ownerEmail === actorEmail) return true;
+  if (matchesAssignedUser(com.responsable, com.ownerEmail, actor)) return true;
+
+  const cliKey = String(com.cliente || '').trim().toLowerCase();
+  if (cliKey && visibleClientNames.has(cliKey)) return true;
+
+  const proyKey = extractProjectKey(com.proyecto || '').trim().toLowerCase();
+  if (proyKey && visibleProjectIds.has(proyKey)) return true;
+
+  return false;
+}
+
+function normalizeFolderSegment(val: unknown): string {
+  return String(val || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function matchDriveRootFolderByPath(
+  folderPath: string | undefined,
+  rootFolders: DriveRootFolderConfig[]
+): DriveRootFolderConfig | null {
+  const raw = String(folderPath || '').trim();
+  if (!raw) return null;
+  const parts = raw
+    .split('/')
+    .map((p) => normalizeFolderSegment(p))
+    .filter(Boolean);
+  if (parts.length === 0) return null;
+
+  const trimmed =
+    parts[0] === 'drive outside co.' ||
+    parts[0] === 'repositorio outside co.' ||
+    parts[0] === 'outside co.'
+      ? parts.slice(1)
+      : parts;
+  const first = trimmed[0] || '';
+  if (!first) return null;
+
+  for (const rf of rootFolders) {
+    if (normalizeFolderSegment(rf.name) === first || normalizeFolderSegment(rf.id) === first) {
+      return rf;
+    }
+  }
+  return null;
+}
+
+function filterDataForActor(full: AppData, actor: CrmAccessContext): {
+  data: AppData;
+  visibleClientNames: Set<string>;
+  visibleClientIds: Set<string>;
+  visibleProjectIds: Set<string>;
+} {
+  const hasModule = (m: NavViewId) => actor.isAdmin || actor.modules.includes(m);
+  const canViewFinanzas = hasModule('finanzas');
+  const fullAccessScope = actor.isAdmin || actor.scope === 'all';
+  const allRootFolders = full.driveRootFolders || [];
+  const allowedFolderSet = new Set(
+    actor.isAdmin ? allRootFolders.map((f) => f.id) : actor.allowedFolders || []
+  );
+  const visibleRootFolders = allRootFolders.filter(
+    (f) => actor.isAdmin || allowedFolderSet.has(f.id)
+  );
+
+  let proyectosList = full.proyectos;
+  if (!fullAccessScope) {
+    proyectosList = full.proyectos.filter((p) =>
+      matchesAssignedUser(p.responsable, undefined, actor)
+    );
+  }
+  if (!canViewFinanzas) {
+    proyectosList = proyectosList.map((p) => ({
+      ...p,
+      honorarios: 0,
+      facturado: 0,
+      pagado: 0,
+      proximoPagoMonto: 0,
+      fechaProximoPago: '',
+      estadoCobranza: '',
+      hitoFacturacion: '',
+    }));
+  }
+
+  const visibleProjectClients = new Set(
+    proyectosList.map((p) => p.cliente.trim().toLowerCase()).filter(Boolean)
+  );
+  const visibleProjectIds = new Set(
+    proyectosList.map((p) => p.id.trim().toLowerCase()).filter(Boolean)
+  );
+
+  let clientesList = full.clientes;
+  if (!fullAccessScope) {
+    clientesList = full.clientes.filter(
+      (c) =>
+        matchesAssignedUser(c.responsable, undefined, actor) ||
+        matchesAssignedUser(c.sponsor, undefined, actor) ||
+        visibleProjectClients.has(c.empresa.trim().toLowerCase())
+    );
+  }
+
+  const visibleClientNames = new Set([
+    ...visibleProjectClients,
+    ...clientesList.map((c) => c.empresa.trim().toLowerCase()).filter(Boolean),
+  ]);
+  const visibleClientIds = new Set(clientesList.map((c) => c.id));
+
+  let contactosList = full.contactos;
+  if (!fullAccessScope) {
+    contactosList = full.contactos.filter(
+      (ct) =>
+        (ct.clienteId && visibleClientIds.has(ct.clienteId)) ||
+        visibleClientNames.has(ct.empresa.trim().toLowerCase())
+    );
+  }
+
+  let comunicacionesList = full.comunicaciones;
+  if (!hasModule('comunicaciones') && !hasModule('dashboard') && !hasModule('proyectos')) {
+    comunicacionesList = [];
+  } else {
+    comunicacionesList = full.comunicaciones.filter((m) =>
+      canActorAccessComunicacion(m, actor, visibleClientNames, visibleProjectIds)
+    );
+  }
+
+  let entregablesList = full.entregables;
+  if (!hasModule('entregables') && !hasModule('proyectos') && !hasModule('calendario')) {
+    entregablesList = [];
+  } else if (!actor.isAdmin) {
+    entregablesList = full.entregables.filter((d) => {
+      const matchedRoot = matchDriveRootFolderByPath(d.folderPath, allRootFolders);
+      if (matchedRoot && matchedRoot.kind !== 'clients') {
+        if (!allowedFolderSet.has(matchedRoot.id)) return false;
+        const cleanCli = d.cliente.trim().toLowerCase();
+        if (!fullAccessScope && cleanCli && cleanCli !== 'general') {
+          return (
+            matchesAssignedUser(d.responsable, undefined, actor) ||
+            visibleClientNames.has(cleanCli) ||
+            visibleProjectIds.has(extractProjectKey(d.proyecto).trim().toLowerCase())
+          );
+        }
+        return true;
+      }
+
+      if (!allowedFolderSet.has('clientes')) {
+        return false;
+      }
+      if (!fullAccessScope) {
+        return (
+          matchesAssignedUser(d.responsable, undefined, actor) ||
+          visibleClientNames.has(d.cliente.trim().toLowerCase()) ||
+          visibleProjectIds.has(extractProjectKey(d.proyecto).trim().toLowerCase())
+        );
+      }
+      return true;
+    });
+  }
+
+  let calendarioList = full.calendario;
+  if (!hasModule('calendario') && !hasModule('dashboard')) {
+    calendarioList = [];
+  } else if (!fullAccessScope) {
+    calendarioList = full.calendario.filter(
+      (h) =>
+        visibleClientNames.has(h.cliente.trim().toLowerCase()) ||
+        visibleProjectIds.has(extractProjectKey(h.proyecto).trim().toLowerCase()) ||
+        matchesAssignedUser(h.participantes, undefined, actor)
+    );
+  }
+
+  const tesoreriaList = canViewFinanzas ? full.tesoreria : [];
+
+  return {
+    data: {
+      ...full,
+      proyectos: proyectosList,
+      clientes: clientesList,
+      contactos: contactosList,
+      comunicaciones: comunicacionesList,
+      entregables: entregablesList,
+      calendario: calendarioList,
+      tesoreria: tesoreriaList,
+      driveRootFolders: visibleRootFolders,
+    },
+    visibleClientNames,
+    visibleClientIds,
+    visibleProjectIds,
+  };
+}
+
+export async function getScopedCrmData(actor: CrmAccessContext): Promise<AppData> {
+  const full = await getFullCrmData();
+  return filterDataForActor(full, actor).data;
+}
+
+export async function getScopedCrmContext(actor: CrmAccessContext) {
+  const full = await getFullCrmData();
+  const scoped = filterDataForActor(full, actor);
+  return {
+    full,
+    ...scoped,
+  };
+}
+

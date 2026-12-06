@@ -24,6 +24,7 @@ import {
   SheetOptions,
   ThemeMode,
   ToastItem,
+  WeatherTodayInfo,
 } from './types';
 import {
   buildHitoPresetFromComunicacion,
@@ -44,6 +45,7 @@ import {
   STORAGE_KEYS,
   toDrivePreviewUrl,
 } from './services/api';
+import { OUTSIDE_INITIAL_DATA } from './data/initialData';
 import {
   clearWorkspaceAccessToken,
   getWorkspaceAccessToken,
@@ -68,6 +70,8 @@ import {
   deleteCloudProyecto,
   deleteCloudTesoreria,
   fetchCloudCrmData,
+  fetchTodayWeather,
+  geocodeLocationInput,
   patchCloudUserProfile,
   saveCloudCatalog,
   sendWorkspaceGmail,
@@ -85,12 +89,12 @@ import {
 } from './services/cloudApi';
 import { LayoutShell } from './components/LayoutShell';
 import {
-  ConfigModal,
   EditProfileModal,
   LoginModal,
   SendEmailModal,
   SendToRoadmapModal,
   SendWhatsAppModal,
+  SettingsMenuTab,
   VariablesModal,
 } from './components/modals/WorkspaceModals';
 import { DashboardView } from './components/views/DashboardView';
@@ -100,6 +104,7 @@ import { ComunicacionesView } from './components/views/ComunicacionesView';
 import { EntregablesView } from './components/views/EntregablesView';
 import { CalendarioView } from './components/views/CalendarioView';
 import { FinanzasView } from './components/views/FinanzasView';
+import { SiwaAgentWidget } from './components/SiwaAgentWidget';
 
 const DEFAULT_FILTERS: GlobalFilters = {
   cliente: '',
@@ -159,9 +164,20 @@ export default function App() {
 
   // Workspace Modals State
   const [loginModalOpen, setLoginModalOpen] = useState<boolean>(false);
-  const [configModalOpen, setConfigModalOpen] = useState<boolean>(false);
   const [variablesModalOpen, setVariablesModalOpen] = useState<boolean>(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsMenuTab>('catalog');
   const [editProfileOpen, setEditProfileOpen] = useState<boolean>(false);
+
+  const openSettingsModal = useCallback((tab: SettingsMenuTab = 'catalog') => {
+    setSettingsTab(tab);
+    setVariablesModalOpen(true);
+  }, []);
+
+  // Weather & Maps Quota Defense State
+  const [weatherInfo, setWeatherInfo] = useState<WeatherTodayInfo | null>(null);
+  const [weatherLoading, setWeatherLoading] = useState<boolean>(false);
+  const [weatherError, setWeatherError] = useState<string>('');
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
 
   const [emailModalCtx, setEmailModalCtx] = useState<{
     open: boolean;
@@ -192,6 +208,72 @@ export default function App() {
   const toastCounterRef = useRef(1);
 
   const isLiveConnected = isAuthenticated;
+  const isAdminUser = !isAuthenticated ? true : Boolean(authUser?.isAdmin);
+  const canViewFinanzas = !isAuthenticated ? true : Boolean(authUser?.canViewFinanzas);
+  const canViewCompanyInbox = !isAuthenticated ? true : Boolean(authUser?.canViewCompanyInbox || authUser?.isAdmin);
+
+  useEffect(() => {
+    if (!isAuthenticated || !authUser?.allowedModules?.length) return;
+    if (!authUser.allowedModules.includes(currentView)) {
+      setCurrentView(authUser.allowedModules[0]);
+    }
+  }, [isAuthenticated, authUser, currentView]);
+
+  useEffect(() => {
+    const handleQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+  }, []);
+
+  const activeProfile = authUser || demoProfile;
+  const profileUbicacion = (activeProfile.ubicacion || '').trim();
+  const profileLat =
+    typeof activeProfile.ubicacionLat === 'number' ? activeProfile.ubicacionLat : undefined;
+  const profileLng =
+    typeof activeProfile.ubicacionLng === 'number' ? activeProfile.ubicacionLng : undefined;
+  const hasConfiguredLocation = Boolean(
+    profileUbicacion || (profileLat !== undefined && profileLng !== undefined)
+  );
+
+  useEffect(() => {
+    if (!hasConfiguredLocation) {
+      setWeatherInfo(null);
+      setWeatherError('');
+      setWeatherLoading(false);
+      return;
+    }
+    let cancelled = false;
+    const loadWeather = async (silent = false) => {
+      if (!silent && !cancelled) setWeatherLoading(true);
+      try {
+        const res = await fetchTodayWeather({
+          lat: profileLat,
+          lng: profileLng,
+          ubicacion: profileUbicacion || undefined,
+        });
+        if (!cancelled) {
+          setWeatherInfo(res);
+          setWeatherError('');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setWeatherError(err instanceof Error ? err.message : 'No se pudo cargar el clima de hoy.');
+        }
+      } finally {
+        if (!cancelled) setWeatherLoading(false);
+      }
+    };
+    void loadWeather(false);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadWeather(true);
+      }
+    }, 30 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [hasConfiguredLocation, profileUbicacion, profileLat, profileLng]);
 
   const pushToast = useCallback(
     (message: string, type: ToastItem['type'] = 'info', onUndo?: () => void) => {
@@ -225,6 +307,16 @@ export default function App() {
     } catch {
       // ignore quota errors
     }
+  }, []);
+
+  const clearCachedSessionData = useCallback(() => {
+    try {
+      localStorage.removeItem(STORAGE_KEYS.CACHED_DATA);
+    } catch {
+      // ignore storage errors
+    }
+    setData(JSON.parse(JSON.stringify(OUTSIDE_INITIAL_DATA)) as AppData);
+    setFilters(DEFAULT_FILTERS);
   }, []);
 
   // Clear any legacy local auth tokens on mount
@@ -384,6 +476,7 @@ export default function App() {
       } catch (err) {
         if (err instanceof ApiRequestError && err.status === 403) {
           await signOutFirebase();
+          clearCachedSessionData();
           setIsAuthenticated(false);
           setHasWorkspaceToken(false);
           setAuthUser(null);
@@ -393,7 +486,10 @@ export default function App() {
           return;
         }
         if (err instanceof ApiRequestError && err.status === 401) {
+          clearWorkspaceAccessToken();
+          clearCachedSessionData();
           setIsAuthenticated(false);
+          setHasWorkspaceToken(false);
           setAuthUser(null);
           setLoginModalOpen(true);
           pushToast('Tu sesión expiró. Ingresa con Google nuevamente.', 'warning');
@@ -406,7 +502,7 @@ export default function App() {
         setIsSyncing(false);
       }
     },
-    [isAuthenticated, persistCache, pushToast, runWorkspaceAutoSync]
+    [clearCachedSessionData, isAuthenticated, persistCache, pushToast, runWorkspaceAutoSync]
   );
 
   // Subscribe to Firebase Auth changes
@@ -516,6 +612,7 @@ export default function App() {
     } catch (err) {
       if (err instanceof ApiRequestError && err.status === 403) {
         await signOutFirebase();
+        clearCachedSessionData();
         setIsAuthenticated(false);
         setHasWorkspaceToken(false);
         setAuthUser(null);
@@ -539,6 +636,7 @@ export default function App() {
 
   const handleLogout = async () => {
     await signOutFirebase();
+    clearCachedSessionData();
     setIsAuthenticated(false);
     setHasWorkspaceToken(false);
     setAuthUser(null);
@@ -547,13 +645,51 @@ export default function App() {
     pushToast('Sesión cerrada.', 'info');
   };
 
-  const handleSaveProfile = async (nombre: string, fotoUrl: string) => {
+  const handleSaveProfile = async (
+    nombre: string,
+    fotoUrl: string,
+    location?: {
+      ubicacion: string;
+      ubicacionLat?: number | null;
+      ubicacionLng?: number | null;
+    }
+  ) => {
+    const trimmedLoc = location?.ubicacion?.trim() || '';
     if (isAuthenticated && authUser) {
-      const res = await patchCloudUserProfile(nombre, fotoUrl);
+      const res = await patchCloudUserProfile(nombre, fotoUrl, location);
       setAuthUser(res.user);
       pushToast('Perfil actualizado correctamente.', 'success');
     } else {
-      const nextDemo: AuthUser = { ...demoProfile, nombre, fotoUrl };
+      let resolvedLabel = trimmedLoc;
+      let resolvedLat: number | undefined =
+        typeof location?.ubicacionLat === 'number' ? location.ubicacionLat : undefined;
+      let resolvedLng: number | undefined =
+        typeof location?.ubicacionLng === 'number' ? location.ubicacionLng : undefined;
+
+      if (!trimmedLoc) {
+        resolvedLabel = '';
+        resolvedLat = undefined;
+        resolvedLng = undefined;
+      } else if (resolvedLat === undefined || resolvedLng === undefined) {
+        try {
+          const geo = await geocodeLocationInput({ address: trimmedLoc });
+          resolvedLabel = geo.label || trimmedLoc;
+          resolvedLat = geo.lat;
+          resolvedLng = geo.lng;
+        } catch {
+          resolvedLat = undefined;
+          resolvedLng = undefined;
+        }
+      }
+
+      const nextDemo: AuthUser = {
+        ...demoProfile,
+        nombre,
+        fotoUrl,
+        ubicacion: resolvedLabel || undefined,
+        ubicacionLat: resolvedLat,
+        ubicacionLng: resolvedLng,
+      };
       setDemoProfile(nextDemo);
       try {
         localStorage.setItem(STORAGE_KEYS.DEMO_PROFILE, JSON.stringify(nextDemo));
@@ -1020,6 +1156,9 @@ export default function App() {
     estadoDoc: string;
     driveUrl: string;
     notas: string;
+    folderPath?: string;
+    rootFolderKey?: string;
+    targetFolderId?: string;
     fileBase64?: string;
     fileName?: string;
     fileMimeType?: string;
@@ -1046,6 +1185,7 @@ export default function App() {
       localPreviewUrl: payload.localPreviewUrl,
       responsable: authUser?.nombre || demoProfile.nombre,
       notas: payload.notas,
+      folderPath: payload.folderPath,
     };
     const serverFields: Record<string, unknown> = {
       id: nextId,
@@ -1058,6 +1198,9 @@ export default function App() {
       driveUrl: safeUrl,
       projectDriveUrl: matchedProy?.driveUrl || '',
       notas: payload.notas,
+      folderPath: payload.folderPath || '',
+      rootFolderKey: payload.rootFolderKey || '',
+      targetFolderId: payload.targetFolderId || '',
       fileBase64: payload.fileBase64,
       fileName: payload.fileName,
       fileMimeType: payload.fileMimeType,
@@ -1453,6 +1596,23 @@ export default function App() {
 
   return (
     <>
+      {gmpQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
       <LayoutShell
         currentView={currentView}
         onSelectView={setCurrentView}
@@ -1470,19 +1630,20 @@ export default function App() {
         authUser={authUser}
         demoProfile={demoProfile}
         isLiveConnected={isLiveConnected}
-        hasWorkspaceToken={hasWorkspaceToken}
-        isSyncing={isSyncing}
-        onSync={() => void syncAllData(false)}
-        onOpenConfig={() => setConfigModalOpen(true)}
-        onOpenVariables={() => setVariablesModalOpen(true)}
+        onOpenVariables={() => openSettingsModal('catalog')}
         onOpenLogin={() => setLoginModalOpen(true)}
         onOpenEditProfile={() => setEditProfileOpen(true)}
         onLogout={() => void handleLogout()}
+        weather={weatherInfo}
+        weatherLoading={weatherLoading}
+        weatherError={weatherError}
+        hasConfiguredLocation={hasConfiguredLocation}
       >
         {currentView === 'dashboard' && (
           <DashboardView
             data={data}
             filters={filters}
+            canViewFinanzas={canViewFinanzas}
             onEditProyecto={(proyectoId) => {
               setExternalEditingProyId(proyectoId);
               setCurrentView('proyectos');
@@ -1508,6 +1669,7 @@ export default function App() {
           <ProyectosView
             data={data}
             filters={filters}
+            canViewFinanzas={canViewFinanzas}
             externalEditingId={externalEditingProyId}
             onClearExternalEditing={() => setExternalEditingProyId(null)}
             onCreateProyecto={handleCreateProyecto}
@@ -1515,7 +1677,7 @@ export default function App() {
             onDeleteProyecto={handleDeleteProyecto}
             onOpenEmail={handleOpenEmail}
             onOpenWhatsApp={handleOpenWhatsApp}
-            onOpenVariables={() => setVariablesModalOpen(true)}
+            onOpenVariables={() => openSettingsModal('catalog')}
             onViewEntregable={(doc) => {
               setExternalViewerDoc(doc);
               setCurrentView('entregables');
@@ -1549,6 +1711,8 @@ export default function App() {
             isLiveConnected={isLiveConnected}
             hasWorkspaceToken={hasWorkspaceToken}
             isSyncing={isSyncing}
+            isAdmin={isAdminUser}
+            canViewCompanyInbox={canViewCompanyInbox}
             externalEditCom={externalEditCom}
             onClearExternalEdit={() => setExternalEditCom(null)}
             onReconnectWorkspace={handleReconnectWorkspace}
@@ -1561,7 +1725,7 @@ export default function App() {
             onDeleteComunicacion={handleDeleteComunicacion}
             onCreateHito={handleCreateHito}
             onSendToRoadmap={setRoadmapPreset}
-            onOpenConfig={() => setConfigModalOpen(true)}
+            onOpenConfig={() => openSettingsModal('workspace')}
           />
         )}
 
@@ -1571,6 +1735,7 @@ export default function App() {
             filters={filters}
             isAuthenticated={isAuthenticated}
             hasWorkspaceToken={hasWorkspaceToken}
+            allowedFolders={isAuthenticated ? authUser?.allowedFolders : undefined}
             isSyncing={isSyncing}
             externalViewerDoc={externalViewerDoc}
             onClearExternalViewer={() => setExternalViewerDoc(null)}
@@ -1604,7 +1769,7 @@ export default function App() {
           />
         )}
 
-        {currentView === 'finanzas' && (
+        {currentView === 'finanzas' && canViewFinanzas && (
           <FinanzasView
             data={data}
             filters={filters}
@@ -1632,30 +1797,20 @@ export default function App() {
         onClearExternalError={() => setLoginError('')}
       />
 
-      <ConfigModal
-        open={configModalOpen}
-        onClose={() => {
-          setConfigModalOpen(false);
-          if (!isAuthenticated && !demoSessionActive) {
-            setLoginModalOpen(true);
-          }
-        }}
-        authUser={authUser}
-        hasWorkspaceToken={hasWorkspaceToken}
-        onReconnectWorkspace={handleReconnectWorkspace}
-        onOpenLogin={() => setLoginModalOpen(true)}
-        onOpenVariables={() => setVariablesModalOpen(true)}
-      />
-
       <VariablesModal
         open={variablesModalOpen}
         onClose={() => setVariablesModalOpen(false)}
+        initialTab={settingsTab}
         sheetOptions={data.sheetOptions}
         catalogColumns={data.catalogColumns}
         isLiveConnected={isLiveConnected}
         isAuthenticated={isAuthenticated}
-        onOpenConfig={() => setConfigModalOpen(true)}
+        authUser={authUser}
+        hasWorkspaceToken={hasWorkspaceToken}
+        onReconnectWorkspace={handleReconnectWorkspace}
+        onOpenLogin={() => setLoginModalOpen(true)}
         onSaveCatalog={handleSaveCatalogVariables}
+        onRefreshAccess={() => syncAllData(true)}
         onNotify={pushToast}
       />
 
@@ -1702,6 +1857,21 @@ export default function App() {
           await handleCreateHito(payload);
           if (openRoadmap) setCurrentView('calendario');
         }}
+      />
+
+      <SiwaAgentWidget
+        isAuthenticated={isAuthenticated}
+        canUseAgent={!isAuthenticated ? true : Boolean(authUser?.isAdmin || authUser?.canUseAgent)}
+        userName={activeProfile.nombre || 'Consultor'}
+        userRole={activeProfile.rol || 'Consultor'}
+        activeView={currentView}
+        onOpenLogin={() => setLoginModalOpen(true)}
+        onDataUpdated={(nextData, message) => {
+          setData(nextData);
+          persistCache(nextData);
+          pushToast(message, 'success');
+        }}
+        onNotify={pushToast}
       />
 
       {/* Toast Notifications (Bottom-left so it doesn't overlap Dashboard's bottom-right navigator) */}

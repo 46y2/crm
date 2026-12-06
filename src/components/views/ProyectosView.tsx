@@ -41,6 +41,7 @@ import {
 interface ProyectosViewProps {
   data: AppData;
   filters: GlobalFilters;
+  canViewFinanzas?: boolean;
   externalEditingId?: string | null;
   onClearExternalEditing?: () => void;
   onCreateProyecto: (payload: Omit<Proyecto, 'id'>) => Promise<Proyecto>;
@@ -62,6 +63,7 @@ const PRIORIDADES = DEFAULT_CATALOG_FALLBACKS.prioridades;
 export const ProyectosView: React.FC<ProyectosViewProps> = ({
   data,
   filters,
+  canViewFinanzas = true,
   externalEditingId,
   onClearExternalEditing,
   onCreateProyecto,
@@ -428,7 +430,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                         </div>
                         <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
                           <span className="font-extrabold text-[var(--ink-primary)] tabular-nums">
-                            {formatShortCLP(p.honorarios)} · {p.avance}%
+                            {canViewFinanzas ? `${formatShortCLP(p.honorarios)} · ${p.avance}%` : `Avance: ${p.avance}%`}
                           </span>
                           <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                             <IconActionBtn
@@ -468,14 +470,14 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                   <th className="py-3 px-4">Etapa Framework</th>
                   <th className="py-3 px-4">Estado</th>
                   <th className="py-3 px-4">Avance</th>
-                  <th className="py-3 px-4 text-right">Honorarios</th>
+                  {canViewFinanzas && <th className="py-3 px-4 text-right">Honorarios</th>}
                   <th className="py-3 px-4 text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {filteredList.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-[var(--ink-muted)]">
+                    <td colSpan={canViewFinanzas ? 6 : 5} className="py-10 text-center text-[var(--ink-muted)]">
                       No hay proyectos para los filtros actuales.
                     </td>
                   </tr>
@@ -500,9 +502,11 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                       <td className="py-3.5 px-4 font-bold tabular-nums text-[var(--ink-primary)]">
                         {p.avance}%
                       </td>
-                      <td className="py-3.5 px-4 text-right font-extrabold tabular-nums text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                        {formatCLP(p.honorarios)}
-                      </td>
+                      {canViewFinanzas && (
+                        <td className="py-3.5 px-4 text-right font-extrabold tabular-nums text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                          {formatCLP(p.honorarios)}
+                        </td>
+                      )}
                       <td
                         className="py-3.5 px-4 text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
@@ -631,17 +635,19 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Honorarios ($)</label>
-              <input
-                type="number"
-                min={0}
-                value={newForm.honorarios}
-                onChange={(e) => setNewForm((f) => ({ ...f, honorarios: Number(e.target.value) }))}
-                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] tabular-nums"
-              />
-            </div>
+          <div className={`grid ${canViewFinanzas ? 'grid-cols-3' : 'grid-cols-2'} gap-3`}>
+            {canViewFinanzas && (
+              <div>
+                <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Honorarios ($)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={newForm.honorarios}
+                  onChange={(e) => setNewForm((f) => ({ ...f, honorarios: Number(e.target.value) }))}
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] tabular-nums"
+                />
+              </div>
+            )}
             <div>
               <label className="block font-semibold text-[var(--ink-secondary)] mb-1">% Avance</label>
               <input
@@ -763,8 +769,13 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                   </div>
                 </div>
                 <p className="text-[11px] text-[var(--ink-muted)]">
-                  Se registrará con estado <strong className="text-[var(--ink-primary)]">{newForm.estado}</strong> y honorarios{' '}
-                  <strong className="text-[var(--ink-primary)]">{formatCLP(newForm.honorarios)}</strong>.
+                  Se registrará con estado <strong className="text-[var(--ink-primary)]">{newForm.estado}</strong>
+                  {canViewFinanzas && (
+                    <>
+                      {' '}y honorarios <strong className="text-[var(--ink-primary)]">{formatCLP(newForm.honorarios)}</strong>
+                    </>
+                  )}
+                  .
                 </p>
               </div>
             )}
@@ -829,7 +840,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                   {activeProyecto.iniciativa}
                 </h3>
                 <p className="text-xs text-[var(--ink-secondary)] mt-0.5">
-                  {activeProyecto.linea} · Honorarios: {formatCLP(activeProyecto.honorarios)}
+                  {activeProyecto.linea}
+                  {canViewFinanzas ? ` · Honorarios: ${formatCLP(activeProyecto.honorarios)}` : ''}
                 </p>
               </div>
               <button
@@ -885,7 +897,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className={`grid ${canViewFinanzas ? 'grid-cols-3' : 'grid-cols-2'} gap-3`}>
                 <div>
                   <label className="block font-semibold text-[var(--ink-secondary)] mb-1">% Avance</label>
                   <input
@@ -897,16 +909,18 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] tabular-nums"
                   />
                 </div>
-                <div>
-                  <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Honorarios ($)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={editDraft.honorarios ?? 0}
-                    onChange={(e) => setEditDraft((d) => ({ ...d, honorarios: Number(e.target.value) }))}
-                    className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] tabular-nums"
-                  />
-                </div>
+                {canViewFinanzas && (
+                  <div>
+                    <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Honorarios ($)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editDraft.honorarios ?? 0}
+                      onChange={(e) => setEditDraft((d) => ({ ...d, honorarios: Number(e.target.value) }))}
+                      className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] tabular-nums"
+                    />
+                  </div>
+                )}
                 <div>
                   <label className="block font-semibold text-[var(--ink-secondary)] mb-1">Entrega</label>
                   <input

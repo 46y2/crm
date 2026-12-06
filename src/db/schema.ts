@@ -18,6 +18,9 @@ export const users = pgTable('users', {
   nombre: text('nombre').notNull().default(''),
   rol: text('rol').notNull().default('Consultor Outside'),
   fotoUrl: text('foto_url').notNull().default(''),
+  ubicacion: text('ubicacion').notNull().default(''),
+  ubicacionLat: doublePrecision('ubicacion_lat'),
+  ubicacionLng: doublePrecision('ubicacion_lng'),
   createdAt: timestamp('created_at').defaultNow(),
   updatedAt: timestamp('updated_at').defaultNow(),
 });
@@ -101,6 +104,7 @@ export const comunicaciones = pgTable('comunicaciones', {
   remitente: text('remitente').notNull().default(''),
   asunto: text('asunto').notNull().default(''),
   urlOrigen: text('url_origen').notNull().default(''),
+  ownerEmail: text('owner_email').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow(),
 });
 
