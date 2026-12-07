@@ -436,6 +436,20 @@ export async function addCloudAuthorizedUser(payload: {
   });
 }
 
+export async function sendCloudUserWelcomeEmail(payload: {
+  email: string;
+  nombre?: string;
+  subject?: string;
+  customNote?: string;
+  appUrl?: string;
+}): Promise<{ message: string }> {
+  return apiFetch('/api/crm/authorized-users/welcome-email', {
+    method: 'POST',
+    body: payload,
+    requireWorkspaceToken: true,
+  });
+}
+
 export async function updateCloudAuthorizedUserRole(
   email: string,
   rol: AuthorizedUserRole

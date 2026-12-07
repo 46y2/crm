@@ -50,7 +50,7 @@ import {
   fetchCloudWebhookKey,
   rotateCloudWebhookKey,
 } from '../../services/cloudApi';
-import { AccentTone, ConfirmDeleteModal, IconActionBtn, ModalShell, SemanticCard } from '../ui/CardPrimitives';
+import { AccentTone, ConfirmDeleteModal, IconActionBtn, ModalShell, ModuleHeaderCard, SemanticCard } from '../ui/CardPrimitives';
 
 interface ComunicacionesViewProps {
   data: AppData;
@@ -685,50 +685,63 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
   return (
     <div className="space-y-4 sm:space-y-5 pb-8">
       {/* Top Tabs & Intake Toolbar */}
-      <SemanticCard accent="indigo" className="p-4 sm:p-5 space-y-3.5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Segmented View Tabs */}
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] self-start overflow-x-auto max-w-full">
-            <button
-              type="button"
-              onClick={() => setActiveTab('bitacora')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
-                activeTab === 'bitacora'
-                  ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs border border-[var(--border-subtle)]'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              Bitácora CRM ({canalFilter ? `${filteredList.length}/${baseList.length}` : baseList.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('revisar')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
-                activeTab === 'revisar'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              <Inbox className="w-3.5 h-3.5 shrink-0" />
-              <span>A revisar ({pendingList.length})</span>
-            </button>
-            {discardedList.length > 0 && (
+      <ModuleHeaderCard
+        accent="indigo"
+        title={
+          activeTab === 'bitacora'
+            ? `Bitácora de Comunicaciones (${canalFilter ? `${filteredList.length}/${baseList.length}` : baseList.length})`
+            : activeTab === 'revisar'
+            ? `Bandeja de Entrada · A revisar (${pendingList.length})`
+            : `Comunicaciones Descartadas (${discardedList.length})`
+        }
+        subtitle={
+          activeTab === 'bitacora'
+            ? 'Historial activo del CRM que alimenta Activity, Engagement y Follow Up'
+            : activeTab === 'revisar'
+            ? 'Bandeja privada: tus correos de Gmail y leads Web esperan validación antes de pasar a bitácora'
+            : 'Registros descartados que conservan su ID externo para evitar reingreso automático'
+        }
+        actions={
+          <>
+            <div className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] overflow-x-auto max-w-full">
               <button
                 type="button"
-                onClick={() => setActiveTab('descartados')}
+                onClick={() => setActiveTab('bitacora')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
-                  activeTab === 'descartados'
-                    ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs border border-[var(--border-subtle)]'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                  activeTab === 'bitacora'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                 }`}
               >
-                Descartados ({discardedList.length})
+                Bitácora CRM ({baseList.length})
               </button>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('revisar')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                  activeTab === 'revisar'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <Inbox className="w-3.5 h-3.5 shrink-0" />
+                <span>A revisar ({pendingList.length})</span>
+              </button>
+              {discardedList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('descartados')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                    activeTab === 'descartados'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  Descartados ({discardedList.length})
+                </button>
+              )}
+            </div>
 
-          {/* Primary Actions */}
-          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={onSyncGmailInbox}
@@ -751,118 +764,102 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
             <button
               type="button"
               onClick={openCreate}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>Registrar Bitácora</span>
             </button>
-          </div>
-        </div>
-
-        {/* Sub-Toolbar specific to Active Tab */}
-        {activeTab === 'bitacora' && (
-          <div className="space-y-1.5 pt-2 border-t border-[var(--border-subtle)]">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {filterCanalTabs.map((c) => {
-                const count = c
-                  ? baseList.filter((x) => canalMatchesFilter(x.canal, c)).length
-                  : baseList.length;
-                const active = canalFilter === c;
-                return (
+          </>
+        }
+        subToolbar={
+          activeTab === 'bitacora' ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {filterCanalTabs.map((c) => {
+                  const count = c
+                    ? baseList.filter((x) => canalMatchesFilter(x.canal, c)).length
+                    : baseList.length;
+                  const active = canalFilter === c;
+                  return (
+                    <button
+                      key={c || 'all'}
+                      type="button"
+                      onClick={() => setCanalFilter((prev) => (c && prev === c ? '' : c))}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition border cursor-pointer whitespace-nowrap tabular-nums ${
+                        active
+                          ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
+                          : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      {c || 'Todos los canales'} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+              {canalFilter && (
+                <div className="flex items-center gap-2 text-[11px] text-[var(--ink-secondary)] shrink-0">
+                  <span>
+                    <strong className="text-[var(--ink-primary)] tabular-nums">{filteredList.length}</strong> de{' '}
+                    <span className="tabular-nums">{baseList.length}</span> ·{' '}
+                    <strong className="text-indigo-600 dark:text-[#BFB2EA]">{canalFilter}</strong>
+                  </span>
                   <button
-                    key={c || 'all'}
                     type="button"
-                    onClick={() => setCanalFilter((prev) => (c && prev === c ? '' : c))}
+                    onClick={() => setCanalFilter('')}
+                    className="font-semibold text-indigo-600 dark:text-[#BFB2EA] hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    Ver todos
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : activeTab === 'revisar' ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {(
+                  [
+                    ['all', 'Todos', pendingList.length],
+                    [
+                      'gmail',
+                      'Gmail',
+                      pendingList.filter(
+                        (m) =>
+                          String(m.origenIngesta || '').toLowerCase() === 'gmail' ||
+                          m.canal.toLowerCase().includes('mail')
+                      ).length,
+                    ],
+                    [
+                      'web',
+                      'Formulario Web',
+                      pendingList.filter(
+                        (m) =>
+                          String(m.origenIngesta || '').toLowerCase() === 'web' ||
+                          m.canal.toLowerCase().includes('web')
+                      ).length,
+                    ],
+                  ] as const
+                ).map(([key, label, count]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setTriageOriginFilter(key)}
                     className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition border cursor-pointer whitespace-nowrap tabular-nums ${
-                      active
+                      triageOriginFilter === key
                         ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
                         : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
                     }`}
                   >
-                    {c || 'Todos los canales'} ({count})
+                    {label} ({count})
                   </button>
-                );
-              })}
+                ))}
+              </div>
+              <span className="text-[11px] text-[var(--ink-secondary)]">
+                Mostrando <strong className="text-[var(--ink-primary)] tabular-nums">{filteredPendingList.length}</strong> pendiente{filteredPendingList.length === 1 ? '' : 's'}
+              </span>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-secondary)]">
-              <p>
-                {canalFilter ? (
-                  <>
-                    Mostrando <strong className="text-[var(--ink-primary)] tabular-nums">{filteredList.length}</strong> de{' '}
-                    <span className="tabular-nums">{baseList.length}</span> comunicaciones · Canal:{' '}
-                    <strong className="text-indigo-600 dark:text-[#BFB2EA]">{canalFilter}</strong>
-                  </>
-                ) : (
-                  'Historial activo del CRM que alimenta Activity, Engagement y Follow Up.'
-                )}
-              </p>
-              {canalFilter && (
-                <button
-                  type="button"
-                  onClick={() => setCanalFilter('')}
-                  className="font-semibold text-indigo-600 dark:text-[#BFB2EA] hover:underline cursor-pointer"
-                >
-                  Ver todos los canales
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'revisar' && (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
-            <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] self-start">
-              {(
-                [
-                  ['all', 'Todos', pendingList.length],
-                  [
-                    'gmail',
-                    'Gmail',
-                    pendingList.filter(
-                      (m) =>
-                        String(m.origenIngesta || '').toLowerCase() === 'gmail' ||
-                        m.canal.toLowerCase().includes('mail')
-                    ).length,
-                  ],
-                  [
-                    'web',
-                    'Formulario Web',
-                    pendingList.filter(
-                      (m) =>
-                        String(m.origenIngesta || '').toLowerCase() === 'web' ||
-                        m.canal.toLowerCase().includes('web')
-                    ).length,
-                  ],
-                ] as const
-              ).map(([key, label, count]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setTriageOriginFilter(key)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition cursor-pointer whitespace-nowrap tabular-nums ${
-                    triageOriginFilter === key
-                      ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs'
-                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  {label} ({count})
-                </button>
-              ))}
-            </div>
-            <p className="text-[11px] text-[var(--ink-secondary)]">
-              Tu bandeja privada de ingreso: nadie más ve tus correos sincronizados aquí hasta que los apruebes en el CRM.
-            </p>
-          </div>
-        )}
-
-        {activeTab === 'descartados' && (
-          <div className="pt-2 border-t border-[var(--border-subtle)]">
-            <p className="text-[11px] text-[var(--ink-secondary)]">
-              Los registros descartados conservan su ID externo para evitar que Gmail o el Webhook Web los vuelvan a ingresar automáticamente.
-            </p>
-          </div>
-        )}
-      </SemanticCard>
+          ) : undefined
+        }
+      />
 
       {/* TAB 1: BITÁCORA CRM (APPROVED) */}
       {activeTab === 'bitacora' && (

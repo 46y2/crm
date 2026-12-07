@@ -45,6 +45,7 @@ import {
   getStatusAccentTone,
   IconActionBtn,
   ModalShell,
+  ModuleHeaderCard,
   SemanticCard,
   StatusDotBadge,
 } from '../ui/CardPrimitives';
@@ -569,17 +570,17 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
     }
   };
 
-  // SVG constants for 13M Combined Chart
-  const svgW = 920;
-  const svgH = 260;
-  const padL = 52;
-  const padR = 24;
-  const padT = 26;
-  const padB = 42;
+  // SVG constants for 13M Combined Chart (aligned scale for crisp CRM typography)
+  const svgW = 1060;
+  const svgH = 236;
+  const padL = 48;
+  const padR = 20;
+  const padT = 22;
+  const padB = 38;
   const chartW = svgW - padL - padR;
   const chartH = svgH - padT - padB;
   const stepX = chartW / cashflow13M.months.length;
-  const barW = 28;
+  const barW = 24;
   const baseY = padT + chartH;
 
   const linePoints = cashflow13M.months
@@ -597,57 +598,72 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
   return (
     <div className="space-y-4 sm:space-y-5 pb-8">
       {/* HEADER BAR */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-[var(--ink-primary)]">
-              Finanzas &amp; Tesorería
-            </h2>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--bg-well)] text-[var(--ink-primary)] border border-[var(--border-subtle)]">
-              <FileSpreadsheet className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-              Base: Hoja &quot;Tesorería&quot;
+      <ModuleHeaderCard
+        accent="emerald"
+        title={`Finanzas & Tesorería (${tableRecords.length})`}
+        subtitle="Control exclusivo de documentos, bancos, abonos, proyecciones y respaldos · Outside Co."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={onSync}
+              disabled={isSyncing}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--ink-primary)] transition cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openMovementModal(null, 'new')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-sm transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nuevo Movimiento</span>
+            </button>
+          </>
+        }
+        subToolbar={
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                htmlFor="finanzas-banco-filter"
+                className="text-[11px] font-semibold text-[var(--ink-secondary)]"
+              >
+                Banco de abono:
+              </label>
+              <select
+                id="finanzas-banco-filter"
+                value={localBanco}
+                onChange={(e) => setLocalBanco(e.target.value)}
+                aria-label="Filtrar por Banco de Abono"
+                className="px-3 py-1.5 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--ink-primary)] cursor-pointer"
+              >
+                <option value="ALL">Todos los Bancos</option>
+                {bancos.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+              {localBanco !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setLocalBanco('ALL')}
+                  className="text-[11px] font-semibold text-indigo-600 dark:text-[#BFB2EA] hover:underline cursor-pointer"
+                >
+                  Limpiar filtro
+                </button>
+              )}
+            </div>
+
+            <span className="text-[11px] text-[var(--ink-secondary)] tabular-nums">
+              {baseRecords.length} registro{baseRecords.length === 1 ? '' : 's'} en vista actual
             </span>
           </div>
-          <p className="text-xs text-[var(--ink-secondary)] mt-1">
-            Control exclusivo de documentos, bancos, abonos, proyecciones y respaldos · Outside Co.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <select
-            value={localBanco}
-            onChange={(e) => setLocalBanco(e.target.value)}
-            aria-label="Filtrar por Banco de Abono"
-            className="px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--ink-primary)] cursor-pointer"
-          >
-            <option value="ALL">Todos los Bancos</option>
-            {bancos.map((b) => (
-              <option key={b} value={b}>
-                {b}
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="button"
-            onClick={() => openMovementModal(null, 'new')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Nuevo Movimiento</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onSync}
-            disabled={isSyncing}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--ink-primary)] transition cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar'}</span>
-          </button>
-        </div>
-      </div>
+        }
+      />
 
       {/* 4 KPI CARDS */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -733,29 +749,29 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
       </section>
 
       {/* COMBINED 13-MONTH CASHFLOW SVG CHART */}
-      <SemanticCard accent="indigo" className="p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <SemanticCard accent="indigo" className="p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-2.5">
           <div>
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              Evolución &amp; Proyección Financiera · Horizonte 13 Meses (-6M / Actual / +6M)
-            </span>
-            <h3 className="text-base sm:text-lg font-bold text-[var(--ink-primary)] mt-0.5">
-              Facturación Real, Por Facturar y Línea de Caja Real (Pagado)
+            <h3 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
+              Evolución &amp; Proyección Financiera · 13 Meses (-6M / Actual / +6M)
             </h3>
+            <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
+              Facturación real, por facturar y línea de caja real (pagado)
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-[11px] text-[var(--ink-secondary)] bg-[var(--bg-well)] px-3.5 py-2 rounded-xl border border-[var(--border-subtle)]">
+          <div className="flex flex-wrap items-center gap-3 text-[10px] sm:text-[11px] text-[var(--ink-secondary)] shrink-0">
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-xs bg-indigo-500/85 inline-block" />
-              Facturado Real (Neto)
+              <span className="w-2 h-2 rounded-xs bg-indigo-500/85 inline-block" />
+              Facturado Real
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-xs bg-stone-400/60 dark:bg-slate-600/80 inline-block" />
-              x Facturar / Presupuesto
+              <span className="w-2 h-2 rounded-xs bg-stone-400/60 dark:bg-slate-600/80 inline-block" />
+              x Facturar / PPTO
             </span>
             <span className="inline-flex items-center gap-1.5 font-medium text-[var(--ink-primary)]">
-              <span className="w-4 h-0.5 bg-emerald-500 dark:bg-emerald-300 inline-block relative">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-300 absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" />
+              <span className="w-3.5 h-0.5 bg-emerald-500 dark:bg-emerald-300 inline-block relative">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-300 absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" />
               </span>
               Caja Real (hasta mes actual)
             </span>
@@ -764,7 +780,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
 
         <div className="w-full overflow-x-auto custom-scrollbar pt-1">
           <div className="min-w-[820px] w-full">
-            <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full h-auto block select-none">
+            <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full h-auto max-h-[255px] block select-none">
               {/* Grid lines */}
               {[0, 1, 2, 3, 4].map((i) => {
                 const ratio = i / 4;
@@ -783,11 +799,12 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                     />
                     <text
                       x={padL - 8}
-                      y={y + 3.5}
+                      y={y + 3}
                       textAnchor="end"
                       fill="currentColor"
-                      className="text-[var(--ink-muted)]"
-                      fontSize="10"
+                      className="text-[var(--ink-muted)] tabular-nums"
+                      fontSize="9"
+                      fontWeight="500"
                     >
                       {formatShortCLP(cashflow13M.maxVal * ratio)}
                     </text>
@@ -807,15 +824,15 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                   <g key={m.key}>
                     {m.isCurrent && (
                       <rect
-                        x={cx - stepX * 0.44}
-                        y={padT - 8}
-                        width={stepX * 0.88}
-                        height={chartH + 14}
-                        rx={10}
+                        x={cx - stepX * 0.42}
+                        y={padT - 6}
+                        width={stepX * 0.84}
+                        height={chartH + 12}
+                        rx={8}
                         fill="currentColor"
                         className="text-indigo-500/10 dark:text-slate-400/10"
                         stroke="currentColor"
-                        strokeOpacity={0.35}
+                        strokeOpacity={0.3}
                         strokeDasharray="3 3"
                       />
                     )}
@@ -848,23 +865,23 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                     {totalBarVal > 0 && (
                       <text
                         x={cx}
-                        y={Math.max(12, baseY - hReal - hPend - 6)}
+                        y={Math.max(11, baseY - hReal - hPend - 5)}
                         textAnchor="middle"
                         fill="currentColor"
-                        className="text-[var(--ink-primary)]"
-                        fontSize="9.5"
-                        fontWeight="700"
+                        className="text-[var(--ink-secondary)] tabular-nums"
+                        fontSize="8.5"
+                        fontWeight="600"
                       >
                         {formatShortCLP(totalBarVal)}
                       </text>
                     )}
                     <text
                       x={cx}
-                      y={baseY + 18}
+                      y={baseY + 16}
                       textAnchor="middle"
                       fill="currentColor"
                       className={m.isCurrent ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-muted)]'}
-                      fontSize="10.5"
+                      fontSize="9"
                       fontWeight={m.isCurrent ? '700' : '500'}
                     >
                       {m.label}
@@ -872,12 +889,13 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                     {m.isCurrent && (
                       <text
                         x={cx}
-                        y={baseY + 31}
+                        y={baseY + 28}
                         textAnchor="middle"
                         fill="currentColor"
                         className="text-indigo-600 dark:text-[#BFB2EA]"
-                        fontSize="8.5"
-                        fontWeight="800"
+                        fontSize="7.5"
+                        fontWeight="700"
+                        letterSpacing="0.05em"
                       >
                         ACTUAL
                       </text>
@@ -894,7 +912,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                     fill="none"
                     stroke="#10b981"
                     strokeOpacity={0.9}
-                    strokeWidth={2.2}
+                    strokeWidth={2}
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
@@ -903,10 +921,10 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                       key={p.label}
                       cx={p.x}
                       cy={p.y}
-                      r={p.val > 0 ? 4 : 2.5}
+                      r={p.val > 0 ? 3.5 : 2.25}
                       fill="var(--bg-surface)"
                       stroke="#10b981"
-                      strokeWidth={2}
+                      strokeWidth={1.75}
                     >
                       <title>{`${p.label} · Caja Real Pagada: ${formatCLP(p.val)}`}</title>
                     </circle>
@@ -927,8 +945,8 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
           <SemanticCard key={chart.title} accent="sky" className="p-4 sm:p-5 flex flex-col justify-between space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
               <div>
-                <h3 className="text-base font-bold text-[var(--ink-primary)]">{chart.title}</h3>
-                <p className="text-xs text-[var(--ink-secondary)] mt-0.5">
+                <h3 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">{chart.title}</h3>
+                <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
                   Mayor a menor · 3 tonos: PPTO, Facturado y Por Facturar
                 </p>
               </div>
@@ -1015,27 +1033,27 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
       <SemanticCard accent="emerald" className="p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h3 className="text-base sm:text-lg font-bold text-[var(--ink-primary)]">
+            <h3 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight">
               Detalle de Movimientos · Tesorería
             </h3>
-            <p className="text-xs text-[var(--ink-secondary)]">
+            <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
               Registro documental, banco de abono, pagos recibidos, proyecciones y respaldos
             </p>
           </div>
-          <span className="text-xs font-medium text-[var(--ink-primary)] bg-[var(--bg-well)] border border-[var(--border-subtle)] px-3 py-1 rounded-full self-start sm:self-auto tabular-nums">
+          <span className="text-[11px] font-medium text-[var(--ink-secondary)] self-start sm:self-auto tabular-nums">
             {docsAttachedCount} respaldo{docsAttachedCount === 1 ? '' : 's'} adjunto
             {docsAttachedCount === 1 ? '' : 's'}
           </span>
         </div>
 
-        {/* Status Filter Pills */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Status Filter Tabs */}
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setLocalEstado('ALL')}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold transition border cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition border cursor-pointer whitespace-nowrap tabular-nums ${
               localEstado === 'ALL'
-                ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
                 : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
             }`}
           >
@@ -1050,9 +1068,9 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                 key={st}
                 type="button"
                 onClick={() => setLocalEstado(active ? 'ALL' : st)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition border cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold transition border cursor-pointer whitespace-nowrap tabular-nums ${
                   active
-                    ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                    ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
                     : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
                 }`}
               >

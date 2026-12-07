@@ -12,6 +12,7 @@ import {
   getOrInitializeAuthorizedUsers,
   getOrInitializeDriveRootFolders,
   getOrInitializeRoleProfiles,
+  isEmailAuthorized,
   removeAuthorizedUser,
   saveDriveRootFolder,
   saveRoleProfile,
@@ -55,6 +56,7 @@ import {
   listDriveFolderItems,
   resolveAllowedDriveAncestors,
   sendGmailMessage,
+  sendUserWelcomeEmail,
   syncCalendarBidirectional,
   syncDriveFilesToDb,
   syncGmailMessagesToDb,
@@ -1405,6 +1407,69 @@ async function startServer() {
       }
       res.status(500).json({
         error: error instanceof Error ? error.message : 'Error autorizando usuario.',
+      });
+    }
+  });
+
+  app.post('/api/crm/authorized-users/welcome-email', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      if (!req.isAuthorizedAdmin) {
+        res.status(403).json({ error: 'Solo un administrador puede enviar correos de bienvenida.' });
+        return;
+      }
+      const wsToken = extractWorkspaceToken(req);
+      if (!wsToken) {
+        res.status(400).json({ error: 'Falta permiso de Gmail en esta sesión. Conecta Google Workspace primero.' });
+        return;
+      }
+      const actorEmail = req.dbUser?.email || req.user?.email || '';
+      const targetEmail = String(req.body?.email || '').trim().toLowerCase();
+      if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+        res.status(400).json({ error: 'Ingresa un correo electrónico válido.' });
+        return;
+      }
+
+      const [users, profiles] = await Promise.all([
+        getOrInitializeAuthorizedUsers(actorEmail, req.dbUser?.nombre),
+        getOrInitializeRoleProfiles(),
+      ]);
+      const authorizedEntry = isEmailAuthorized(targetEmail, users);
+      if (!authorizedEntry) {
+        res.status(404).json({ error: `El correo ${targetEmail} no está en la lista de usuarios autorizados.` });
+        return;
+      }
+
+      const profile =
+        profiles.find((p) => p.id === authorizedEntry.rol) ||
+        profiles.find((p) => p.name.toLowerCase() === authorizedEntry.rol.toLowerCase()) ||
+        profiles[0];
+
+      const rawOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+      const fallbackHost = req.get('host') ? `${req.protocol}://${req.get('host')}` : '';
+      const appUrl = String(req.body?.appUrl || rawOrigin || fallbackHost || '').trim();
+
+      await sendUserWelcomeEmail(wsToken, {
+        to: authorizedEntry.email,
+        recipientName: String(req.body?.nombre || authorizedEntry.nombre || '').trim(),
+        roleName: profile?.name || authorizedEntry.rol,
+        roleDescription: profile?.description || '',
+        scope: profile?.scope === 'all' ? 'all' : 'assigned',
+        modules: profile?.modules || ['dashboard', 'proyectos', 'clientes', 'comunicaciones', 'entregables', 'calendario'],
+        canUseAgent: Boolean(profile?.canUseAgent || profile?.isAdmin),
+        appUrl,
+        inviterName: req.dbUser?.nombre || req.user?.name || 'Equipo Outside Co.',
+        inviterEmail: actorEmail,
+        subject: typeof req.body?.subject === 'string' ? req.body.subject : undefined,
+        customNote: typeof req.body?.customNote === 'string' ? req.body.customNote : undefined,
+      });
+
+      res.json({
+        message: `Correo de bienvenida enviado vía Gmail a ${authorizedEntry.email}.`,
+      });
+    } catch (error: unknown) {
+      const status = (error as { status?: number })?.status;
+      res.status(status === 401 || status === 403 ? 401 : 500).json({
+        error: error instanceof Error ? error.message : 'Error enviando correo de bienvenida vía Gmail.',
       });
     }
   });

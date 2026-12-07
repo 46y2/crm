@@ -34,6 +34,7 @@ import {
   getStatusAccentTone,
   IconActionBtn,
   ModalShell,
+  ModuleHeaderCard,
   SemanticCard,
   StatusDotBadge,
 } from '../ui/CardPrimitives';
@@ -321,68 +322,64 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   return (
     <div className="space-y-4 sm:space-y-5 pb-8">
       {/* Top Toolbar */}
-      <SemanticCard accent="indigo" className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-bold text-[var(--ink-primary)]">
-            Portafolio de Proyectos &amp; Solicitudes ({filteredList.length})
-          </h2>
-          <p className="text-[11px] text-[var(--ink-secondary)]">
-            Gestión de iniciativas bajo Framework Outside · Conocer, Diseñar, Activar y Medir
-          </p>
-        </div>
+      <ModuleHeaderCard
+        accent="indigo"
+        title={`Portafolio de Proyectos & Solicitudes (${filteredList.length})`}
+        subtitle="Gestión de iniciativas bajo Framework Outside · Conocer, Diseñar, Activar y Medir"
+        actions={
+          <>
+            <div className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                title="Vista Tabla"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  viewMode === 'table'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5" />
+                <span>Tabla</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('kanban')}
+                title="Vista Kanban"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  viewMode === 'kanban'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Kanban</span>
+              </button>
+            </div>
 
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-1">
+            {onOpenVariables && (
+              <button
+                type="button"
+                onClick={onOpenVariables}
+                title="Configurar Variables & Catálogo"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--ink-primary)] transition cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Gear className="w-3.5 h-3.5 text-indigo-500 dark:text-[#BFB2EA]" />
+                <span>Variables</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setViewMode('table')}
-              title="Vista Tabla"
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                viewMode === 'table'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-              }`}
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Table2 className="w-3.5 h-3.5" />
-              <span>Tabla</span>
+              <Plus className="w-4 h-4" />
+              <span>Nuevo Proyecto</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('kanban')}
-              title="Vista Kanban"
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                viewMode === 'kanban'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span>Kanban</span>
-            </button>
-          </div>
-
-          {onOpenVariables && (
-            <button
-              type="button"
-              onClick={onOpenVariables}
-              title="Configurar Variables & Catálogo"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--ink-primary)] transition cursor-pointer"
-            >
-              <Gear className="w-3.5 h-3.5 text-indigo-500 dark:text-[#BFB2EA]" />
-              <span>Variables</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Nuevo Proyecto</span>
-          </button>
-        </div>
-      </SemanticCard>
+          </>
+        }
+      />
 
       {/* Kanban or Table */}
       {viewMode === 'kanban' ? (

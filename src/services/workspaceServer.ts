@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { clientes, comunicaciones, contactos, entregables, hitos, proyectos } from '../db/schema.ts';
@@ -286,6 +288,382 @@ export async function sendGmailMessage(
     String(payload.body || ''),
   ];
   const raw = Buffer.from(lines.join('\r\n'), 'utf8')
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+
+  return await googleFetchJson('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', accessToken, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ raw }),
+  });
+}
+
+const WELCOME_MODULE_LABELS: Record<string, string> = {
+  dashboard: 'Dashboard Ejecutivo',
+  proyectos: 'Portafolio de Proyectos',
+  clientes: 'Clientes & Contactos',
+  comunicaciones: 'Comunicaciones & Bitácora',
+  entregables: 'Entregables & Google Drive',
+  calendario: 'Calendario, Hitos & Roadmap',
+  finanzas: 'Finanzas & Tesorería',
+};
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeAppHttpUrl(rawUrl: unknown): string {
+  const candidate = String(rawUrl || '').trim();
+  if (!candidate) return '';
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return '';
+    }
+    return parsed.toString().replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+function chunkBase64(b64: string, width = 76): string {
+  const lines: string[] = [];
+  for (let i = 0; i < b64.length; i += width) {
+    lines.push(b64.slice(i, i + width));
+  }
+  return lines.join('\r\n');
+}
+
+function loadOutsideWhiteLogoBase64(): string | null {
+  try {
+    const publicDir = path.resolve(process.cwd(), 'public', 'assets', 'aistudio');
+    const logoPath = path.resolve(publicDir, 'outside-logo-white_c11b21a9.png');
+    if (!logoPath.startsWith(publicDir + path.sep)) return null;
+    if (!fs.existsSync(logoPath)) return null;
+    return fs.readFileSync(logoPath).toString('base64');
+  } catch {
+    return null;
+  }
+}
+
+export interface WelcomeEmailPayload {
+  to: string;
+  recipientName?: string;
+  roleName: string;
+  roleDescription?: string;
+  scope: 'all' | 'assigned';
+  modules: string[];
+  canUseAgent?: boolean;
+  appUrl?: string;
+  inviterName?: string;
+  inviterEmail?: string;
+  subject?: string;
+  customNote?: string;
+}
+
+export async function sendUserWelcomeEmail(
+  accessToken: string,
+  payload: WelcomeEmailPayload
+) {
+  const to = sanitizeMailHeader(payload.to).toLowerCase();
+  if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+    throw new Error('Correo electrónico de destinatario inválido.');
+  }
+
+  const recipientName = sanitizeMailHeader(payload.recipientName || '') || to.split('@')[0];
+  const roleName = sanitizeMailHeader(payload.roleName || 'Consultor') || 'Consultor';
+  const roleDescription = String(payload.roleDescription || '').trim();
+  const inviterName = sanitizeMailHeader(payload.inviterName || 'Equipo Outside Co.');
+  const inviterEmail = sanitizeMailHeader(payload.inviterEmail || '');
+  const appUrl = sanitizeAppHttpUrl(payload.appUrl);
+  const customNote = String(payload.customNote || '').trim().slice(0, 1200);
+  const subject =
+    sanitizeMailHeader(payload.subject || '') ||
+    'Bienvenido/a al CRM Outside Co. — Instrucciones de acceso y primeros pasos';
+
+  const moduleLabels = (payload.modules || [])
+    .map((m) => WELCOME_MODULE_LABELS[String(m)] || String(m))
+    .filter(Boolean);
+  if (payload.canUseAgent) {
+    moduleLabels.push('Siwa · Asistente IA');
+  }
+
+  const scopeLabel =
+    payload.scope === 'all'
+      ? 'Cartera completa (todos los clientes y proyectos)'
+      : 'Cartera asignada (clientes y proyectos en los que participas)';
+
+  const logoBase64 = loadOutsideWhiteLogoBase64();
+
+  const plainLines = [
+    `Hola ${recipientName},`,
+    '',
+    `${inviterName}${inviterEmail ? ` (${inviterEmail})` : ''} te ha invitado y autorizado el acceso al CRM de Outside Co.`,
+    ...(customNote ? ['', `Mensaje de bienvenida: ${customNote}`] : []),
+    '',
+    'DETALLE DE TU CUENTA',
+    `- Correo autorizado: ${to}`,
+    `- Perfil asignado: ${roleName}${roleDescription ? ` (${roleDescription})` : ''}`,
+    `- Alcance: ${scopeLabel}`,
+    `- Módulos habilitados: ${moduleLabels.join(', ') || 'Estándar'}`,
+    '',
+    'INSTRUCCIONES DE ACCESO',
+    ...(appUrl ? [`1. Ingresa al CRM desde este enlace: ${appUrl}`] : ['1. Ingresa al enlace oficial del CRM Outside Co.']),
+    `2. Haz clic en "Continuar con Google" e inicia sesión exactamente con tu correo autorizado (${to}).`,
+    '3. En la pantalla de permisos de Google Workspace, acepta el acceso a Gmail, Google Drive y Google Calendar para sincronizar tus correos, entregables y agenda.',
+    '',
+    'PASO A PASO PARA COMENZAR A USAR EL CRM',
+    '1. Configura tu perfil: Haz clic en tu avatar (arriba a la derecha) -> "Editar nombre de usuario" para validar tu nombre como responsable.',
+    '2. Explora el Dashboard y Proyectos: Revisa tus indicadores iniciales y navega entre la vista Tabla o Kanban por etapa del Framework Outside.',
+    '3. Gestiona Clientes y Contactos: Consulta empresas, ejecutivos y envía correos o WhatsApp registrando automáticamente la interacción.',
+    '4. Bitácora, Drive y Calendario: Aprueba correos desde "A revisar" hacia la Bitácora, abre carpetas compartidas en Entregables & Drive y coordina hitos en el Roadmap.',
+    payload.canUseAgent
+      ? '5. Apóyate en Siwa (Asistente IA): Haz clic en el avatar circular de Siwa arriba a la derecha para consultar resúmenes, buscar registros o proponer cambios con confirmación previa.'
+      : '5. Mantén todo sincronizado: Usa los botones de sincronización en Comunicaciones, Entregables y Calendario cuando necesites refrescar datos de Google Workspace.',
+    '',
+    'Equipo Outside Co. · Non-linear thinkers',
+  ];
+
+  const moduleBadgesHtml = moduleLabels
+    .map(
+      (label) =>
+        `<span style="display:inline-block;margin:3px 6px 3px 0;padding:5px 10px;border-radius:8px;background-color:#EEF2FF;border:1px solid #C7D2FE;color:#3730A3;font-size:12px;font-weight:600;">${escapeHtml(label)}</span>`
+    )
+    .join('');
+
+  const step5Title = payload.canUseAgent
+    ? 'Apóyate en Siwa, tu asistente IA del CRM'
+    : 'Sincroniza tus herramientas de Google Workspace';
+  const step5Desc = payload.canUseAgent
+    ? 'Haz clic en el avatar circular de Siwa en la barra superior para pedir resúmenes ejecutivos, buscar clientes/hitos o crear y editar registros siempre con resumen y confirmación previa.'
+    : 'Dentro de Comunicaciones, Entregables & Drive y Calendario puedes sincronizar directamente tus correos, archivos y reuniones cuando lo necesites.';
+
+  const htmlBody = `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F4F4F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181B;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F4F4F5;padding:28px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="620" cellspacing="0" cellpadding="0" border="0" style="max-width:620px;width:100%;background-color:#FFFFFF;border-radius:18px;overflow:hidden;border:1px solid #E4E4E7;box-shadow:0 8px 28px rgba(9,9,11,0.06);">
+          <!-- Header Outside Co. -->
+          <tr>
+            <td style="background-color:#000000;padding:28px 32px;text-align:center;">
+              ${
+                logoBase64
+                  ? `<img src="cid:outside-logo" alt="Outside Co. — Non-linear thinkers" width="180" style="display:inline-block;max-width:180px;height:auto;border:0;outline:none;" />`
+                  : `<div style="color:#FFFFFF;font-size:22px;font-weight:800;letter-spacing:0.06em;">OUTSIDE CO.</div><div style="color:#A1A1AA;font-size:12px;margin-top:4px;">Non-linear thinkers</div>`
+              }
+              <div style="margin-top:14px;display:inline-block;padding:4px 12px;border-radius:999px;background-color:#18181B;border:1px solid #27272A;color:#C7D2FE;font-size:11px;font-weight:600;letter-spacing:0.04em;">
+                INVITACIÓN AL CRM OUTSIDE CO.
+              </div>
+            </td>
+          </tr>
+
+          <!-- Greeting & Intro -->
+          <tr>
+            <td style="padding:30px 32px 16px 32px;">
+              <h1 style="margin:0 0 10px 0;font-size:22px;line-height:1.3;font-weight:700;color:#09090B;">
+                ¡Bienvenido/a al equipo, ${escapeHtml(recipientName)}!
+              </h1>
+              <p style="margin:0;font-size:14px;line-height:1.6;color:#3F3F46;">
+                <strong>${escapeHtml(inviterName)}</strong>${inviterEmail ? ` (<span style="color:#4F46E5;">${escapeHtml(inviterEmail)}</span>)` : ''} te ha invitado y habilitado el acceso al espacio de trabajo del <strong>CRM Outside Co.</strong>
+              </p>
+              ${
+                customNote
+                  ? `<div style="margin-top:16px;padding:14px 16px;border-radius:12px;background-color:#F8FAFC;border-left:4px solid #4F46E5;color:#1E293B;font-size:13px;line-height:1.55;">
+                      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#4F46E5;margin-bottom:4px;">Nota de bienvenida</div>
+                      ${escapeHtml(customNote).replace(/\n/g, '<br />')}
+                    </div>`
+                  : ''
+              }
+            </td>
+          </tr>
+
+          <!-- Account & Profile Details -->
+          <tr>
+            <td style="padding:8px 32px 20px 32px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#FAFAFA;border:1px solid #E4E4E7;border-radius:14px;">
+                <tr>
+                  <td style="padding:18px 20px;">
+                    <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#71717A;margin-bottom:10px;">
+                      Detalle de tu cuenta y permisos
+                    </div>
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="font-size:13px;line-height:1.5;">
+                      <tr>
+                        <td style="padding:4px 0;color:#71717A;width:135px;vertical-align:top;">Correo autorizado:</td>
+                        <td style="padding:4px 0;color:#09090B;font-weight:600;">${escapeHtml(to)}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:4px 0;color:#71717A;vertical-align:top;">Perfil asignado:</td>
+                        <td style="padding:4px 0;color:#09090B;font-weight:700;">
+                          ${escapeHtml(roleName)}${roleDescription ? ` <span style="font-weight:400;color:#52525B;">— ${escapeHtml(roleDescription)}</span>` : ''}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style="padding:4px 0;color:#71717A;vertical-align:top;">Alcance:</td>
+                        <td style="padding:4px 0;color:#27272A;">${escapeHtml(scopeLabel)}</td>
+                      </tr>
+                    </table>
+                    <div style="margin-top:12px;padding-top:12px;border-top:1px solid #E4E4E7;">
+                      <div style="font-size:11px;font-weight:600;color:#71717A;margin-bottom:6px;">Módulos habilitados para tu perfil:</div>
+                      <div>${moduleBadgesHtml}</div>
+                    </div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- CTA Button -->
+          ${
+            appUrl
+              ? `<tr>
+                  <td style="padding:4px 32px 24px 32px;text-align:center;">
+                    <a href="${escapeHtml(appUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 28px;border-radius:12px;background-color:#4F46E5;color:#FFFFFF;font-size:14px;font-weight:700;text-decoration:none;">
+                      Ingresar al CRM Outside Co. &rarr;
+                    </a>
+                    <div style="margin-top:10px;font-size:11px;color:#71717A;word-break:break-all;">
+                      Enlace directo: <a href="${escapeHtml(appUrl)}" target="_blank" rel="noopener noreferrer" style="color:#4F46E5;text-decoration:underline;">${escapeHtml(appUrl)}</a>
+                    </div>
+                  </td>
+                </tr>`
+              : ''
+          }
+
+          <!-- Access Instructions -->
+          <tr>
+            <td style="padding:0 32px 22px 32px;">
+              <div style="font-size:15px;font-weight:700;color:#09090B;margin-bottom:10px;padding-bottom:6px;border-bottom:2px solid #EEF2FF;">
+                Instrucciones de acceso
+              </div>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="font-size:13px;line-height:1.55;color:#3F3F46;">
+                <tr>
+                  <td style="padding:5px 0;width:26px;vertical-align:top;font-weight:700;color:#4F46E5;">1.</td>
+                  <td style="padding:5px 0;">Abre el enlace del CRM${appUrl ? ` (<a href="${escapeHtml(appUrl)}" style="color:#4F46E5;text-decoration:underline;">ingresar aquí</a>)` : ''} desde tu navegador habitual.</td>
+                </tr>
+                <tr>
+                  <td style="padding:5px 0;width:26px;vertical-align:top;font-weight:700;color:#4F46E5;">2.</td>
+                  <td style="padding:5px 0;">Haz clic en <strong>&ldquo;Continuar con Google&rdquo;</strong> y selecciona exactamente tu cuenta autorizada: <strong>${escapeHtml(to)}</strong>.</td>
+                </tr>
+                <tr>
+                  <td style="padding:5px 0;width:26px;vertical-align:top;font-weight:700;color:#4F46E5;">3.</td>
+                  <td style="padding:5px 0;">Acepta los permisos de <strong>Google Workspace (Gmail, Google Drive y Google Calendar)</strong> para habilitar el envío de correos, visualización de carpetas y sincronización de hitos.</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Step by step guide -->
+          <tr>
+            <td style="padding:0 32px 28px 32px;">
+              <div style="font-size:15px;font-weight:700;color:#09090B;margin-bottom:12px;padding-bottom:6px;border-bottom:2px solid #ECFDF5;">
+                Paso a paso para comenzar a usar el CRM
+              </div>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="font-size:13px;line-height:1.55;color:#3F3F46;">
+                <tr>
+                  <td style="padding:7px 0;vertical-align:top;">
+                    <strong style="color:#09090B;">Paso 1 &middot; Valida tu perfil de responsable</strong><br />
+                    Haz clic en tu avatar en la esquina superior derecha &rarr; <em>Editar nombre de usuario</em> para confirmar el nombre con el que aparecerás asignado en proyectos, hitos y bitácoras.
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:7px 0;vertical-align:top;">
+                    <strong style="color:#09090B;">Paso 2 &middot; Revisa el Dashboard y el Portafolio de Proyectos</strong><br />
+                    Consulta los indicadores clave en el <strong>Dashboard</strong> y organiza tus iniciativas en <strong>Proyectos</strong> alternando entre la vista <em>Tabla</em> y el tablero <em>Kanban</em> (Conocer, Diseñar, Activar y Medir).
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:7px 0;vertical-align:top;">
+                    <strong style="color:#09090B;">Paso 3 &middot; Trabaja con Clientes y Contactos</strong><br />
+                    En <strong>Clientes &amp; Contactos</strong> encontrarás las empresas y ejecutivos disponibles según tu alcance, con accesos directos para escribir por Gmail o WhatsApp dejando respaldo en el historial.
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:7px 0;vertical-align:top;">
+                    <strong style="color:#09090B;">Paso 4 &middot; Gestiona Comunicaciones, Drive y Calendario</strong><br />
+                    Aprueba correos entrantes en tu bandeja privada <em>&ldquo;A revisar&rdquo;</em> dentro de <strong>Comunicaciones</strong>, explora carpetas autorizadas en <strong>Entregables &amp; Drive</strong> y revisa próximas reuniones en <strong>Calendario &amp; Hitos</strong>.
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:7px 0;vertical-align:top;">
+                    <strong style="color:#09090B;">Paso 5 &middot; ${escapeHtml(step5Title)}</strong><br />
+                    ${escapeHtml(step5Desc)}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background-color:#FAFAFA;border-top:1px solid #E4E4E7;padding:18px 32px;text-align:center;font-size:11px;line-height:1.5;color:#71717A;">
+              Enviado por <strong>${escapeHtml(inviterName)}</strong> desde <strong>CRM Outside Co.</strong><br />
+              Si tienes dudas con tu acceso o permisos, responde directamente a este correo.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  const encodedSubject = `=?UTF-8?B?${Buffer.from(subject, 'utf8').toString('base64')}?=`;
+  const relatedBoundary = `outside_rel_${crypto.randomBytes(10).toString('hex')}`;
+  const altBoundary = `outside_alt_${crypto.randomBytes(10).toString('hex')}`;
+
+  const mimeParts: string[] = [
+    `To: ${to}`,
+    `Subject: ${encodedSubject}`,
+    'MIME-Version: 1.0',
+    `Content-Type: multipart/related; boundary="${relatedBoundary}"`,
+    '',
+    `--${relatedBoundary}`,
+    `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+    '',
+    `--${altBoundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    chunkBase64(Buffer.from(plainLines.join('\r\n'), 'utf8').toString('base64')),
+    '',
+    `--${altBoundary}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    chunkBase64(Buffer.from(htmlBody, 'utf8').toString('base64')),
+    '',
+    `--${altBoundary}--`,
+  ];
+
+  if (logoBase64) {
+    mimeParts.push(
+      '',
+      `--${relatedBoundary}`,
+      'Content-Type: image/png; name="outside-logo.png"',
+      'Content-Transfer-Encoding: base64',
+      'Content-Disposition: inline; filename="outside-logo.png"',
+      'Content-ID: <outside-logo>',
+      '',
+      chunkBase64(logoBase64)
+    );
+  }
+
+  mimeParts.push('', `--${relatedBoundary}--`, '');
+
+  const raw = Buffer.from(mimeParts.join('\r\n'), 'utf8')
     .toString('base64')
     .replace(/\+/g, '-')
     .replace(/\//g, '_')

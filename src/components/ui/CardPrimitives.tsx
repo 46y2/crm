@@ -88,6 +88,49 @@ export const SemanticCard: React.FC<SemanticCardProps> = ({
   );
 };
 
+interface ModuleHeaderCardProps {
+  accent?: AccentTone;
+  title: React.ReactNode;
+  subtitle: React.ReactNode;
+  actions?: React.ReactNode;
+  subToolbar?: React.ReactNode;
+  className?: string;
+}
+
+export const ModuleHeaderCard: React.FC<ModuleHeaderCardProps> = ({
+  accent = 'indigo',
+  title,
+  subtitle,
+  actions,
+  subToolbar,
+  className = '',
+}) => {
+  return (
+    <SemanticCard accent={accent} className={`p-4 sm:p-5 space-y-3.5 ${className}`}>
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight leading-snug">
+            {title}
+          </h2>
+          <p className="text-[11px] sm:text-xs text-[var(--ink-secondary)] mt-0.5 leading-snug">
+            {subtitle}
+          </p>
+        </div>
+        {actions && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {actions}
+          </div>
+        )}
+      </div>
+      {subToolbar && (
+        <div className="pt-3 border-t border-[var(--border-subtle)]">
+          {subToolbar}
+        </div>
+      )}
+    </SemanticCard>
+  );
+};
+
 interface StatusPillProps {
   label: string;
   tone?: AccentTone;

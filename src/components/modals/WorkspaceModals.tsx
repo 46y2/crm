@@ -22,6 +22,8 @@ import {
   GeoAlt,
   Crosshair,
   Database,
+  Send,
+  CheckLg as Check,
 } from 'react-bootstrap-icons';
 import {
   AppData,
@@ -67,6 +69,7 @@ import {
   fetchAuthorizedUsers,
   fetchDriveRootFolders,
   geocodeLocationInput,
+  sendCloudUserWelcomeEmail,
   updateCloudAuthorizedUserRole,
   updateCloudDriveRootFolder,
   updateCloudRoleProfile,
@@ -603,7 +606,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
             <img
               src={fotoUrl}
               alt={nombre}
-              className="w-16 h-16 rounded-2xl object-cover border border-[var(--border-strong)] shrink-0"
+              className="w-15 h-15 rounded-2xl object-cover border border-[var(--border-strong)] shrink-0"
             />
           ) : (
             <div className="w-16 h-16 rounded-2xl bg-indigo-500/15 text-indigo-600 dark:text-[#BFB2EA] flex items-center justify-center text-lg font-extrabold shrink-0">
@@ -1499,6 +1502,8 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
   const [newUserRol, setNewUserRol] = useState<AuthorizedUserRole>('Consultor');
   const [savingAuthUser, setSavingAuthUser] = useState(false);
   const [confirmRemoveEmail, setConfirmRemoveEmail] = useState<string | null>(null);
+  const [sendWelcomeOnAdd, setSendWelcomeOnAdd] = useState(true);
+  const [welcomeTargetUser, setWelcomeTargetUser] = useState<AuthorizedUserEntry | null>(null);
 
   const itemSeqRef = useRef(1);
   const colSeqRef = useRef(1);
@@ -1597,6 +1602,8 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
     setNewUserNombre('');
     setNewUserRol('Consultor');
     setConfirmRemoveEmail(null);
+    setSendWelcomeOnAdd(true);
+    setWelcomeTargetUser(null);
     setNewProfileOpen(false);
     setNewProfileName('');
     setNewProfileDesc('');
@@ -1876,19 +1883,30 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
     e.preventDefault();
     const email = newUserEmail.trim().toLowerCase();
     if (!email) return;
+    const pendingNombre = newUserNombre.trim();
+    const pendingRol = newUserRol;
     setAuthUsersError('');
     setSavingAuthUser(true);
     try {
       const res = await addCloudAuthorizedUser({
         email,
-        nombre: newUserNombre.trim() || undefined,
-        rol: newUserRol,
+        nombre: pendingNombre || undefined,
+        rol: pendingRol,
       });
       setAuthUsersList(res.users);
       setNewUserEmail('');
       setNewUserNombre('');
       setNewUserRol('Consultor');
       onNotify?.(res.message, 'success');
+      if (sendWelcomeOnAdd) {
+        const addedEntry = res.users.find((u) => u.email === email) || {
+          email,
+          ...(pendingNombre ? { nombre: pendingNombre } : {}),
+          rol: pendingRol,
+          addedAt: new Date().toISOString().slice(0, 10),
+        };
+        setWelcomeTargetUser(addedEntry);
+      }
     } catch (err) {
       setAuthUsersError(err instanceof Error ? err.message : 'No se pudo autorizar el correo.');
     } finally {
@@ -2156,6 +2174,7 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
   ];
 
   return (
+    <>
     <ModalShell
       open={open}
       onClose={onClose}
@@ -2895,6 +2914,15 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
                         <span>Autorizar</span>
                       </button>
                     </div>
+                    <label className="inline-flex items-center gap-2 text-[11px] text-[var(--ink-secondary)] cursor-pointer select-none pt-0.5">
+                      <input
+                        type="checkbox"
+                        checked={sendWelcomeOnAdd}
+                        onChange={(e) => setSendWelcomeOnAdd(e.target.checked)}
+                        className="rounded border-[var(--border-strong)] accent-indigo-600"
+                      />
+                      <span>Preparar y enviar correo de bienvenida con instrucciones al autorizar</span>
+                    </label>
                   </form>
                 ) : (
                   <div className="p-3 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[11px] text-[var(--ink-muted)]">
@@ -2937,6 +2965,19 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0">
+                              {isUserAdmin && (
+                                <button
+                                  type="button"
+                                  disabled={savingAuthUser}
+                                  onClick={() => setWelcomeTargetUser(entry)}
+                                  title={`Enviar mail de bienvenida e instrucciones a ${entry.email}`}
+                                  aria-label={`Enviar mail de bienvenida a ${entry.email}`}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-well)] hover:bg-indigo-500/15 border border-[var(--border-subtle)] hover:border-indigo-500/40 text-[var(--ink-secondary)] hover:text-indigo-500 dark:hover:text-[#BFB2EA] text-[11px] font-semibold cursor-pointer transition-colors"
+                                >
+                                  <Mail className="w-3 h-3 shrink-0" />
+                                  <span className="hidden sm:inline">Bienvenida</span>
+                                </button>
+                              )}
                               {isUserAdmin ? (
                                 <select
                                   value={entry.rol}
@@ -3545,6 +3586,458 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
         ) : null}
         </div>
       </div>
+    </ModalShell>
+
+    <WelcomeInviteEmailModal
+      open={Boolean(welcomeTargetUser)}
+      targetUser={welcomeTargetUser}
+      roleProfiles={roleProfiles}
+      hasWorkspaceToken={hasWorkspaceToken}
+      inviterName={authUser?.nombre || 'Equipo Outside Co.'}
+      inviterEmail={authUser?.email || currentAuthEmail}
+      onReconnectWorkspace={onReconnectWorkspace}
+      onClose={() => setWelcomeTargetUser(null)}
+      onSent={(msg) => {
+        onNotify?.(msg, 'success');
+        setWelcomeTargetUser(null);
+      }}
+    />
+    </>
+  );
+};
+
+interface WelcomeInviteEmailModalProps {
+  open: boolean;
+  targetUser: AuthorizedUserEntry | null;
+  roleProfiles: RoleProfile[];
+  hasWorkspaceToken: boolean;
+  inviterName: string;
+  inviterEmail: string;
+  onReconnectWorkspace?: () => Promise<void>;
+  onClose: () => void;
+  onSent: (message: string) => void;
+}
+
+const WelcomeInviteEmailModal: React.FC<WelcomeInviteEmailModalProps> = ({
+  open,
+  targetUser,
+  roleProfiles,
+  hasWorkspaceToken,
+  inviterName,
+  inviterEmail,
+  onReconnectWorkspace,
+  onClose,
+  onSent,
+}) => {
+  const [recipientName, setRecipientName] = useState('');
+  const [subject, setSubject] = useState(
+    'Bienvenido/a al CRM Outside Co. — Instrucciones de acceso y primeros pasos'
+  );
+  const [appUrl, setAppUrl] = useState('');
+  const [customNote, setCustomNote] = useState('');
+  const [sending, setSending] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (!open || !targetUser) return;
+    setRecipientName(targetUser.nombre || '');
+    setSubject('Bienvenido/a al CRM Outside Co. — Instrucciones de acceso y primeros pasos');
+    setAppUrl(typeof window !== 'undefined' ? window.location.origin : '');
+    setCustomNote('');
+    setSending(false);
+    setReconnecting(false);
+    setCopied(false);
+    setErrorMsg('');
+  }, [open, targetUser]);
+
+  if (!targetUser) return null;
+
+  const profile =
+    roleProfiles.find((p) => p.id === targetUser.rol) ||
+    roleProfiles.find((p) => p.name.toLowerCase() === targetUser.rol.toLowerCase()) ||
+    roleProfiles[0];
+
+  const displayName = recipientName.trim() || targetUser.email.split('@')[0];
+  const enabledModules = (profile?.modules || []).map((modId) => {
+    const meta = MODULE_META.find((m) => m.id === modId);
+    return meta ? meta.label : modId;
+  });
+  const canUseSiwa = Boolean(profile?.canUseAgent || profile?.isAdmin);
+  if (canUseSiwa) {
+    enabledModules.push('Siwa · Asistente IA');
+  }
+  const scopeText =
+    profile?.scope === 'all'
+      ? 'Cartera completa (todos los clientes y proyectos)'
+      : 'Cartera asignada (clientes y proyectos en los que participas)';
+
+  const logoSrc = `${import.meta.env.BASE_URL}assets/aistudio/outside-logo-white_c11b21a9.png`;
+
+  const handleCopyFallback = async () => {
+    const cleanUrl = appUrl.trim();
+    const lines = [
+      `Hola ${displayName},`,
+      '',
+      `${inviterName} te ha invitado al CRM de Outside Co.`,
+      ...(customNote.trim() ? [`Mensaje: ${customNote.trim()}`] : []),
+      '',
+      `Correo autorizado: ${targetUser.email}`,
+      `Perfil asignado: ${profile?.name || targetUser.rol}`,
+      `Módulos habilitados: ${enabledModules.join(', ')}`,
+      '',
+      'Instrucciones de acceso:',
+      ...(cleanUrl ? [`1. Ingresa en: ${cleanUrl}`] : ['1. Abre el enlace del CRM Outside Co.']),
+      `2. Haz clic en "Continuar con Google" usando tu cuenta ${targetUser.email}.`,
+      '3. Acepta los permisos de Google Workspace (Gmail, Drive y Calendar).',
+      '',
+      'Paso a paso inicial:',
+      '1. Valida tu nombre en tu perfil (arriba a la derecha).',
+      '2. Revisa Dashboard y Proyectos (Tabla / Kanban).',
+      '3. Explora Clientes & Contactos.',
+      '4. Gestiona Comunicaciones ("A revisar" -> Bitácora), Drive y Calendario.',
+      canUseSiwa
+        ? '5. Consulta a Siwa (avatar circular arriba a la derecha) para resúmenes y acciones guiadas.'
+        : '5. Usa los botones de sincronización de Gmail, Drive y Calendar cuando lo necesites.',
+    ].join('\n');
+
+    try {
+      await navigator.clipboard.writeText(lines);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setErrorMsg('No se pudo copiar al portapapeles.');
+    }
+  };
+
+  const handleReconnect = async () => {
+    if (!onReconnectWorkspace) return;
+    setErrorMsg('');
+    setReconnecting(true);
+    try {
+      await onReconnectWorkspace();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'No se pudo conectar Gmail / Workspace.');
+    } finally {
+      setReconnecting(false);
+    }
+  };
+
+  const handleConfirmSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!hasWorkspaceToken) {
+      setErrorMsg('Conecta Gmail / Google Workspace antes de enviar el correo.');
+      return;
+    }
+    setErrorMsg('');
+    setSending(true);
+    try {
+      const res = await sendCloudUserWelcomeEmail({
+        email: targetUser.email,
+        nombre: recipientName.trim() || undefined,
+        subject: subject.trim() || undefined,
+        customNote: customNote.trim() || undefined,
+        appUrl: appUrl.trim() || undefined,
+      });
+      onSent(res.message);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'No se pudo enviar el correo de bienvenida por Gmail.'
+      );
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <ModalShell
+      open={open}
+      onClose={() => {
+        if (!sending) onClose();
+      }}
+      title="Confirmar y Enviar Mail de Bienvenida"
+      subtitle={`Invitación vía Gmail · ${targetUser.email}`}
+      maxWidthClass="max-w-3xl"
+      zIndexClass="z-[60]"
+    >
+      <form onSubmit={handleConfirmSend} className="space-y-4 text-xs">
+        {!hasWorkspaceToken && (
+          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-start gap-2 text-amber-800 dark:text-amber-200">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+              <div className="text-[11px] leading-relaxed">
+                <span className="font-bold">Permiso de Gmail requerido:</span> conecta Google Workspace en esta sesión para enviar la invitación directamente desde tu correo ({inviterEmail}).
+              </div>
+            </div>
+            {onReconnectWorkspace && (
+              <button
+                type="button"
+                disabled={reconnecting}
+                onClick={() => void handleReconnect()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-bold text-[11px] cursor-pointer shrink-0 disabled:opacity-60"
+              >
+                {reconnecting && <Loader2 className="w-3 h-3 animate-spin shrink-0" />}
+                <span>{reconnecting ? 'Conectando...' : 'Conectar Gmail'}</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300">
+            {errorMsg}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)] mb-1">
+              Destinatario autorizado
+            </label>
+            <input
+              type="text"
+              readOnly
+              value={targetUser.email}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] font-semibold"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)] mb-1">
+              Nombre en saludo
+            </label>
+            <input
+              type="text"
+              value={recipientName}
+              onChange={(e) => setRecipientName(e.target.value)}
+              placeholder="Ej. Camila"
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)] mb-1">
+              Asunto del correo
+            </label>
+            <input
+              type="text"
+              required
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)] mb-1">
+              Enlace de acceso al CRM
+            </label>
+            <input
+              type="url"
+              value={appUrl}
+              onChange={(e) => setAppUrl(e.target.value)}
+              placeholder="https://..."
+              className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)] mb-1">
+            Nota personal de bienvenida (opcional)
+          </label>
+          <textarea
+            rows={2}
+            value={customNote}
+            onChange={(e) => setCustomNote(e.target.value)}
+            placeholder="Ej. Ya dejamos cargados tus clientes asignados para la reunión del lunes..."
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-indigo-500"
+          />
+        </div>
+
+        {/* Visual Email Preview */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between px-0.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+              Vista previa del correo que recibirá {targetUser.email}
+            </span>
+            <span className="text-[10px] text-[var(--ink-muted)]">
+              Incluye logo Outside Co. adjunto en línea
+            </span>
+          </div>
+
+          <div className="max-h-72 overflow-y-auto custom-scrollbar rounded-2xl border border-[var(--border-strong)] bg-zinc-100 p-3 text-zinc-900">
+            <div className="mx-auto max-w-[540px] rounded-2xl overflow-hidden bg-white border border-zinc-200 shadow-sm">
+              {/* Brand Header */}
+              <div className="bg-black px-6 py-5 text-center">
+                <img
+                  src={logoSrc}
+                  alt="Outside Co. — Non-linear thinkers"
+                  className="h-12 w-auto mx-auto object-contain"
+                />
+                <span className="inline-block mt-3 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-indigo-200 text-[10px] font-semibold tracking-wider">
+                  INVITACIÓN AL CRM OUTSIDE CO.
+                </span>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div>
+                  <h4 className="text-base font-bold text-zinc-950">
+                    ¡Bienvenido/a al equipo, {displayName}!
+                  </h4>
+                  <p className="text-xs text-zinc-700 mt-1 leading-relaxed">
+                    <strong>{inviterName}</strong> te ha invitado y habilitado el acceso al espacio de trabajo del{' '}
+                    <strong>CRM Outside Co.</strong>
+                  </p>
+                  {customNote.trim() && (
+                    <div className="mt-2.5 p-2.5 rounded-lg bg-slate-50 border-l-4 border-indigo-600 text-[11px] text-slate-800 whitespace-pre-line">
+                      <div className="text-[9px] font-bold uppercase tracking-wider text-indigo-600 mb-0.5">
+                        Nota de bienvenida
+                      </div>
+                      {customNote.trim()}
+                    </div>
+                  )}
+                </div>
+
+                {/* Account Card */}
+                <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-3.5 space-y-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                    Detalle de tu cuenta y permisos
+                  </div>
+                  <div className="text-[11px] space-y-1 text-zinc-700">
+                    <div>
+                      <span className="text-zinc-500">Correo autorizado: </span>
+                      <strong className="text-zinc-950">{targetUser.email}</strong>
+                    </div>
+                    <div>
+                      <span className="text-zinc-500">Perfil asignado: </span>
+                      <strong className="text-zinc-950">{profile?.name || targetUser.rol}</strong>
+                      {profile?.description ? ` — ${profile.description}` : ''}
+                    </div>
+                    <div>
+                      <span className="text-zinc-500">Alcance: </span>
+                      <span>{scopeText}</span>
+                    </div>
+                  </div>
+                  <div className="pt-2 border-t border-zinc-200">
+                    <div className="text-[10px] font-semibold text-zinc-500 mb-1.5">
+                      Módulos habilitados:
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {enabledModules.map((label) => (
+                        <span
+                          key={label}
+                          className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-semibold"
+                        >
+                          {label}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {appUrl.trim() && (
+                  <div className="text-center py-1">
+                    <span className="inline-block px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold">
+                      Ingresar al CRM Outside Co. →
+                    </span>
+                    <div className="text-[10px] text-zinc-500 mt-1.5 break-all">
+                      {appUrl.trim()}
+                    </div>
+                  </div>
+                )}
+
+                {/* Access Instructions */}
+                <div className="space-y-1.5">
+                  <div className="text-xs font-bold text-zinc-950 border-b border-indigo-100 pb-1">
+                    Instrucciones de acceso
+                  </div>
+                  <ol className="text-[11px] text-zinc-700 space-y-1 pl-4 list-decimal">
+                    <li>Abre el enlace del CRM desde tu navegador habitual.</li>
+                    <li>
+                      Haz clic en <strong>&ldquo;Continuar con Google&rdquo;</strong> e inicia sesión con{' '}
+                      <strong>{targetUser.email}</strong>.
+                    </li>
+                    <li>
+                      Acepta los permisos de <strong>Google Workspace (Gmail, Drive y Calendar)</strong> para habilitar la sincronización en tiempo real.
+                    </li>
+                  </ol>
+                </div>
+
+                {/* Step-by-step */}
+                <div className="space-y-1.5">
+                  <div className="text-xs font-bold text-zinc-950 border-b border-emerald-100 pb-1">
+                    Paso a paso para comenzar a usar el CRM
+                  </div>
+                  <div className="text-[11px] text-zinc-700 space-y-1.5">
+                    <div>
+                      <strong className="text-zinc-950">Paso 1 · Valida tu perfil:</strong> Haz clic en tu avatar (arriba a la derecha) → <em>Editar nombre de usuario</em>.
+                    </div>
+                    <div>
+                      <strong className="text-zinc-950">Paso 2 · Dashboard y Proyectos:</strong> Revisa tus KPIs y gestiona iniciativas en vista <em>Tabla</em> o <em>Kanban</em>.
+                    </div>
+                    <div>
+                      <strong className="text-zinc-950">Paso 3 · Clientes y Contactos:</strong> Accede a empresas y ejecutivos con envío directo por Gmail o WhatsApp.
+                    </div>
+                    <div>
+                      <strong className="text-zinc-950">Paso 4 · Comunicaciones, Drive y Calendario:</strong> Aprueba correos en <em>&ldquo;A revisar&rdquo;</em>, explora carpetas y coordina hitos.
+                    </div>
+                    <div>
+                      <strong className="text-zinc-950">
+                        {canUseSiwa ? 'Paso 5 · Apóyate en Siwa (Asistente IA):' : 'Paso 5 · Sincroniza Google Workspace:'}
+                      </strong>{' '}
+                      {canUseSiwa
+                        ? 'Usa el avatar circular de Siwa arriba a la derecha para consultar resúmenes o ejecutar acciones con confirmación previa.'
+                        : 'Sincroniza correos, archivos y reuniones directamente desde cada módulo.'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+          <button
+            type="button"
+            onClick={() => void handleCopyFallback()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] font-semibold cursor-pointer"
+          >
+            {copied ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <span>Texto copiado</span>
+              </>
+            ) : (
+              <span>Copiar texto de respaldo</span>
+            )}
+          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={sending}
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl bg-[var(--bg-elevated)] text-[var(--ink-secondary)] font-semibold cursor-pointer disabled:opacity-50"
+            >
+              Omitir
+            </button>
+            <button
+              type="submit"
+              disabled={sending || !hasWorkspaceToken}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold cursor-pointer"
+            >
+              {sending ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Send className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>{sending ? 'Enviando...' : 'Confirmar y Enviar por Gmail'}</span>
+            </button>
+          </div>
+        </div>
+      </form>
     </ModalShell>
   );
 };

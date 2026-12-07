@@ -31,6 +31,7 @@ import {
   getStatusAccentTone,
   IconActionBtn,
   ModalShell,
+  ModuleHeaderCard,
   SemanticCard,
   StatusDotBadge,
 } from '../ui/CardPrimitives';
@@ -394,69 +395,65 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
   return (
     <div className="space-y-4 sm:space-y-5 pb-8">
       {/* Top Toolbar: Switcher + Separate Create Buttons */}
-      <SemanticCard accent="emerald" className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-bold text-[var(--ink-primary)]">
-            {viewMode === 'clientes'
-              ? `Clientes / Empresas (${filteredClientes.length})`
-              : `Contactos Registrados (${filteredContactos.length})`}
-          </h2>
-          <p className="text-[11px] text-[var(--ink-secondary)]">
-            1 cliente puede tener múltiples contactos · Creación y gestión independiente de cuentas y personas
-          </p>
-        </div>
+      <ModuleHeaderCard
+        accent="emerald"
+        title={
+          viewMode === 'clientes'
+            ? `Clientes / Empresas (${filteredClientes.length})`
+            : `Contactos Registrados (${filteredContactos.length})`
+        }
+        subtitle="1 cliente puede tener múltiples contactos · Creación y gestión independiente de cuentas y personas"
+        actions={
+          <>
+            <div className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+              <button
+                type="button"
+                onClick={() => setViewMode('clientes')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                  viewMode === 'clientes'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>Clientes ({filteredClientes.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('contactos')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                  viewMode === 'contactos'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Contactos ({filteredContactos.length})</span>
+              </button>
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* View Mode Switcher */}
-          <div className="inline-flex rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-1">
-            <button
-              type="button"
-              onClick={() => setViewMode('clientes')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                viewMode === 'clientes'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              <span>Clientes ({filteredClientes.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('contactos')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                viewMode === 'contactos'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>Contactos ({filteredContactos.length})</span>
-            </button>
-          </div>
-
-          {/* Contextual Creation Action */}
-          {viewMode === 'clientes' ? (
-            <button
-              type="button"
-              onClick={openCreateCliente}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nuevo Cliente</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => openCreateContacto()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nuevo Contacto</span>
-            </button>
-          )}
-        </div>
-      </SemanticCard>
+            {viewMode === 'clientes' ? (
+              <button
+                type="button"
+                onClick={openCreateCliente}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Nuevo Cliente</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openCreateContacto()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Nuevo Contacto</span>
+              </button>
+            )}
+          </>
+        }
+      />
 
       {/* VIEW 1: POR CLIENTE */}
       {viewMode === 'clientes' ? (

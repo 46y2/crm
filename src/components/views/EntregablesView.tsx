@@ -66,6 +66,7 @@ import {
   getStatusAccentTone,
   IconActionBtn,
   ModalShell,
+  ModuleHeaderCard,
   SemanticCard,
   StatusDotBadge,
 } from '../ui/CardPrimitives';
@@ -1474,42 +1475,24 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
   return (
     <div className="space-y-4 sm:space-y-5 pb-8">
       {/* Toolbar */}
-      <SemanticCard accent="amber" className="p-4 sm:p-5 space-y-3.5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Folder header at root OR status filter tabs inside a target folder */}
-          {isInsideTargetFolder ? (
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {filterEstadoTabs.map((st) => {
-                const active = estadoFilter === st;
-                return (
-                  <button
-                    key={st || 'all'}
-                    type="button"
-                    onClick={() => setEstadoFilter(st)}
-                    className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition border cursor-pointer ${
-                      active
-                        ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
-                        : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    {st || 'Todos los estados'}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 text-xs text-[var(--ink-secondary)]">
-              <FolderOpen className="w-4 h-4 text-indigo-600 dark:text-[#BFB2EA] shrink-0" />
-              <span className="font-semibold text-[var(--ink-primary)]">
-                {!activeRootFolder
-                  ? 'Selecciona una carpeta raíz para explorar documentos'
-                  : `Selecciona un cliente dentro de ${activeRootFolder.name}`}
-              </span>
-            </div>
-          )}
-
-          {/* View mode toggle + Sync Drive + Create */}
-          <div className="flex items-center gap-2 flex-wrap">
+      <ModuleHeaderCard
+        accent="amber"
+        title={
+          !activeRootFolder
+            ? `Entregables & Repositorio Drive (${visibleFolders.length})`
+            : isClientesSection && !activeClienteFolder
+            ? `${activeRootFolder.name} · Clientes (${visibleFolders.length})`
+            : `${activeClienteFolder || activeSection} · Entregables (${visibleFiles.length})`
+        }
+        subtitle={
+          !activeRootFolder
+            ? 'Selecciona una carpeta raíz para explorar y sincronizar documentos en Google Drive'
+            : isClientesSection && !activeClienteFolder
+            ? `Selecciona un cliente dentro de ${activeRootFolder.name} para explorar sus documentos`
+            : 'Explorador documental sincronizado con Google Drive y visor integrado'
+        }
+        actions={
+          <>
             <div
               className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]"
               role="group"
@@ -1518,7 +1501,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewMode('grid')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                   viewMode === 'grid'
                     ? 'bg-indigo-600 text-white shadow-xs'
                     : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
@@ -1531,7 +1514,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewMode('list')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                   viewMode === 'list'
                     ? 'bg-indigo-600 text-white shadow-xs'
                     : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
@@ -1551,7 +1534,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
                   isClientesSection && activeClienteFolder ? activeClienteFolder : undefined
                 )
               }
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-well)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60 transition"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60 transition whitespace-nowrap"
               title="Rescatar y sincronizar archivos desde Drive/Clientes"
             >
               <ArrowClockwise
@@ -1569,127 +1552,151 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
             <button
               type="button"
               onClick={() => openCreateModal()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>Vincular Entregable</span>
             </button>
-          </div>
-        </div>
+          </>
+        }
+        subToolbar={
+          <div className="space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <nav className="flex items-center gap-1 flex-wrap" aria-label="Ruta de Google Drive">
+                {(activeSection || activeClienteFolder || driveTrail.length > 0) && (
+                  <button
+                    type="button"
+                    onClick={handleNavigateBack}
+                    className="inline-flex items-center gap-1 px-2 py-1 mr-1 rounded-lg bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] text-[11px] font-semibold cursor-pointer"
+                    title="Subir un nivel"
+                  >
+                    <ArrowLeft className="w-3 h-3" />
+                    <span>Volver</span>
+                  </button>
+                )}
 
-        {/* Breadcrumb & Google Drive permissions bar */}
-        <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-          <nav className="flex items-center gap-1 flex-wrap" aria-label="Ruta de Google Drive">
-            {(activeSection || activeClienteFolder || driveTrail.length > 0) && (
-              <button
-                type="button"
-                onClick={handleNavigateBack}
-                className="inline-flex items-center gap-1 px-2 py-1 mr-1 rounded-lg bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] text-[11px] font-semibold cursor-pointer"
-                title="Subir un nivel"
-              >
-                <ArrowLeft className="w-3 h-3" />
-                <span>Volver</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveRootFolderId(null);
-                setActiveSectionFolderId(null);
-                setActiveClienteFolder(null);
-                setActiveClienteFolderId(null);
-                setDriveTrail([]);
-              }}
-              className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                !activeSection
-                  ? 'bg-indigo-600/12 text-indigo-700 dark:text-[#BFB2EA]'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-well)]'
-              }`}
-            >
-              Drive Outside Co.
-            </button>
-
-            {activeSection && (
-              <>
-                <ChevronRight className="w-3 h-3 text-[var(--ink-muted)] shrink-0" />
                 <button
                   type="button"
                   onClick={() => {
+                    setActiveRootFolderId(null);
+                    setActiveSectionFolderId(null);
                     setActiveClienteFolder(null);
                     setActiveClienteFolderId(null);
                     setDriveTrail([]);
                   }}
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                    activeSection && !activeClienteFolder && driveTrail.length === 0
+                    !activeSection
                       ? 'bg-indigo-600/12 text-indigo-700 dark:text-[#BFB2EA]'
                       : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-well)]'
                   }`}
                 >
-                  {activeSection}
+                  Drive Outside Co.
                 </button>
-              </>
-            )}
 
-            {activeClienteFolder && (
-              <>
-                <ChevronRight className="w-3 h-3 text-[var(--ink-muted)] shrink-0" />
-                <button
-                  type="button"
-                  onClick={() => setDriveTrail([])}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                    driveTrail.length === 0
-                      ? 'bg-indigo-600/12 text-indigo-700 dark:text-[#BFB2EA]'
-                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-well)]'
-                  }`}
+                {activeSection && (
+                  <>
+                    <ChevronRight className="w-3 h-3 text-[var(--ink-muted)] shrink-0" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveClienteFolder(null);
+                        setActiveClienteFolderId(null);
+                        setDriveTrail([]);
+                      }}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                        activeSection && !activeClienteFolder && driveTrail.length === 0
+                          ? 'bg-indigo-600/12 text-indigo-700 dark:text-[#BFB2EA]'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-well)]'
+                      }`}
+                    >
+                      {activeSection}
+                    </button>
+                  </>
+                )}
+
+                {activeClienteFolder && (
+                  <>
+                    <ChevronRight className="w-3 h-3 text-[var(--ink-muted)] shrink-0" />
+                    <button
+                      type="button"
+                      onClick={() => setDriveTrail([])}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                        driveTrail.length === 0
+                          ? 'bg-indigo-600/12 text-indigo-700 dark:text-[#BFB2EA]'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-well)]'
+                      }`}
+                    >
+                      {activeClienteFolder}
+                    </button>
+                  </>
+                )}
+
+                {driveTrail.map((item, idx) => {
+                  const isLast = idx === driveTrail.length - 1;
+                  return (
+                    <React.Fragment key={item.id}>
+                      <ChevronRight className="w-3 h-3 text-[var(--ink-muted)] shrink-0" />
+                      <button
+                        type="button"
+                        onClick={() => setDriveTrail((prev) => prev.slice(0, idx + 1))}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                          isLast
+                            ? 'bg-indigo-600/12 text-indigo-700 dark:text-[#BFB2EA]'
+                            : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-well)]'
+                        }`}
+                      >
+                        {item.name}
+                      </button>
+                    </React.Fragment>
+                  );
+                })}
+              </nav>
+
+              <div className="flex items-center gap-3 flex-wrap">
+                <span
+                  className="inline-flex items-center gap-1.5 text-[11px] text-[var(--ink-secondary)]"
+                  title="La visibilidad y acceso de carpetas y documentos respetan los permisos configurados en Google Drive"
                 >
-                  {activeClienteFolder}
-                </button>
-              </>
+                  <ShieldLock className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
+                  <span>Permisos según Google Drive</span>
+                </span>
+
+                <a
+                  href={liveFolderUrl || DRIVE_ROOT_FOLDER_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-[#BFB2EA] hover:underline whitespace-nowrap"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>Abrir carpeta en Drive</span>
+                </a>
+              </div>
+            </div>
+
+            {isInsideTargetFolder && (
+              <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-[var(--border-subtle)]/70">
+                {filterEstadoTabs.map((st) => {
+                  const active = estadoFilter === st;
+                  return (
+                    <button
+                      key={st || 'all'}
+                      type="button"
+                      onClick={() => setEstadoFilter(st)}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition border cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
+                          : 'bg-[var(--bg-well)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      {st || 'Todos los estados'}
+                    </button>
+                  );
+                })}
+              </div>
             )}
-
-            {driveTrail.map((item, idx) => {
-              const isLast = idx === driveTrail.length - 1;
-              return (
-                <React.Fragment key={item.id}>
-                  <ChevronRight className="w-3 h-3 text-[var(--ink-muted)] shrink-0" />
-                  <button
-                    type="button"
-                    onClick={() => setDriveTrail((prev) => prev.slice(0, idx + 1))}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                      isLast
-                        ? 'bg-indigo-600/12 text-indigo-700 dark:text-[#BFB2EA]'
-                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-well)]'
-                    }`}
-                  >
-                    {item.name}
-                  </button>
-                </React.Fragment>
-              );
-            })}
-          </nav>
-
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <span
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[11px] text-[var(--ink-secondary)]"
-              title="La visibilidad y acceso de carpetas y documentos respetan los permisos configurados en Google Drive"
-            >
-              <ShieldLock className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
-              <span>Permisos según Google Drive</span>
-            </span>
-
-            <a
-              href={liveFolderUrl || DRIVE_ROOT_FOLDER_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-[#BFB2EA] hover:underline"
-            >
-              <ExternalLink className="w-3 h-3" />
-              <span>Abrir carpeta en Drive</span>
-            </a>
           </div>
-        </div>
-      </SemanticCard>
+        }
+      />
 
       {/* Drive permission / folder warnings */}
       {driveWarnings.length > 0 && (
