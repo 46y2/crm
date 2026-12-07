@@ -375,3 +375,65 @@ export interface SiwaChatMessage {
   error?: string;
 }
 
+export type AuditEntityType =
+  | 'proyecto'
+  | 'cliente'
+  | 'contacto'
+  | 'comunicacion'
+  | 'entregable'
+  | 'hito'
+  | 'tesoreria';
+
+export type AuditAction = 'create' | 'update' | 'delete';
+
+export type AuditDateRangePreset = '1w' | '1m' | '12m';
+
+export interface AuditFieldChangeItem {
+  field: string;
+  label?: string;
+  before?: string;
+  after?: string;
+}
+
+export interface AuditLogEntry {
+  id: number;
+  entityType: AuditEntityType;
+  entityId: string;
+  entityLabel: string;
+  action: AuditAction;
+  actorEmail: string;
+  actorName: string;
+  summary: string;
+  changes?: AuditFieldChangeItem[] | null;
+  source: string;
+  createdAt: string;
+}
+
+export interface EntityAuditDetailResponse {
+  entityType: AuditEntityType;
+  entityId: string;
+  entityLabel: string;
+  created: {
+    actorName: string;
+    actorEmail: string;
+    createdAt: string | null;
+    source: string;
+    inferred: boolean;
+  };
+  modifications: AuditLogEntry[];
+  events: AuditLogEntry[];
+}
+
+export interface GlobalAuditResponse {
+  range: AuditDateRangePreset;
+  since: string;
+  total: number;
+  counts: {
+    create: number;
+    update: number;
+    delete: number;
+  };
+  logs: AuditLogEntry[];
+}
+
+

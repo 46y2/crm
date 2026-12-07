@@ -4,7 +4,17 @@ import express, { Request, Response } from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { AuthRequest, requireAuth } from './src/middleware/auth.ts';
-import type { NavViewId } from './src/types.ts';
+import type {
+  AuditAction,
+  AuditDateRangePreset,
+  AuditEntityType,
+  NavViewId,
+} from './src/types.ts';
+import {
+  getEntityAuditHistory,
+  getGlobalAuditLogs,
+  type AuditActorContext,
+} from './src/db/audit.ts';
 import {
   addAuthorizedUser,
   deleteDriveRootFolder,
@@ -99,6 +109,32 @@ function actorHasModule(req: AuthRequest, mod: NavViewId): boolean {
 function actorCanViewFinanzas(req: AuthRequest): boolean {
   return actorHasModule(req, 'finanzas');
 }
+
+function buildAuditContext(
+  req: AuthRequest,
+  source: AuditActorContext['source'] = 'crm'
+): AuditActorContext {
+  return {
+    actorEmail: req.crmActor?.email || req.dbUser?.email || req.user?.email || '',
+    actorName:
+      req.crmActor?.nombre ||
+      req.dbUser?.nombre ||
+      req.user?.name ||
+      req.crmActor?.email ||
+      '',
+    source,
+  };
+}
+
+const ALLOWED_AUDIT_ENTITY_TYPES: AuditEntityType[] = [
+  'proyecto',
+  'cliente',
+  'contacto',
+  'comunicacion',
+  'entregable',
+  'hito',
+  'tesoreria',
+];
 
 function buildAuthUserPayload(
   req: AuthRequest,
@@ -442,25 +478,32 @@ async function startServer() {
           .digest('hex')
           .slice(0, 24)}`;
 
-      const created = await createComunicacionRecord({
-        fecha: new Date().toISOString().slice(0, 10),
-        cliente: empresa,
-        proyecto: '',
-        canal,
-        sentido: 'recibido',
-        participantes: [nombre, email].filter(Boolean).join(' · '),
-        resumen: mensaje || 'Lead entrante vía formulario Web.',
-        acuerdos: '',
-        proximaAccion: 'Revisar contacto en bandeja "A revisar"',
-        responsable: '',
-        fechaLimite: new Date().toISOString().slice(0, 10),
-        estadoRevision: 'por_revisar',
-        origenIngesta: 'web',
-        externalId,
-        remitente: [nombre, email ? `<${email}>` : ''].filter(Boolean).join(' '),
-        asunto,
-        urlOrigen: sanitizeHttpsUrl(body.urlOrigen || ''),
-      });
+      const created = await createComunicacionRecord(
+        {
+          fecha: new Date().toISOString().slice(0, 10),
+          cliente: empresa,
+          proyecto: '',
+          canal,
+          sentido: 'recibido',
+          participantes: [nombre, email].filter(Boolean).join(' · '),
+          resumen: mensaje || 'Lead entrante vía formulario Web.',
+          acuerdos: '',
+          proximaAccion: 'Revisar contacto en bandeja "A revisar"',
+          responsable: '',
+          fechaLimite: new Date().toISOString().slice(0, 10),
+          estadoRevision: 'por_revisar',
+          origenIngesta: 'web',
+          externalId,
+          remitente: [nombre, email ? `<${email}>` : ''].filter(Boolean).join(' '),
+          asunto,
+          urlOrigen: sanitizeHttpsUrl(body.urlOrigen || ''),
+        },
+        {
+          actorEmail: email || '',
+          actorName: nombre || 'Formulario Web',
+          source: 'webhook',
+        }
+      );
 
       res.json({ ok: true, id: created.id, externalId: created.externalId });
     } catch (error: unknown) {
@@ -490,7 +533,7 @@ async function startServer() {
       if (req.crmActor?.scope === 'assigned' && !String(payload.responsable || '').trim()) {
         payload.responsable = req.crmActor.nombre;
       }
-      const created = await createProyectoRecord(payload);
+      const created = await createProyectoRecord(payload, buildAuditContext(req));
       const data = await getScopedCrmData(req.crmActor!);
       const safeItem = data.proyectos.find((p) => p.id === created.id) || created;
       res.json({ message: `Proyecto ${created.id} creado.`, item: safeItem, data });
@@ -520,7 +563,7 @@ async function startServer() {
         delete updates.estadoCobranza;
         delete updates.hitoFacturacion;
       }
-      await updateProyectoRecord(req.params.id, updates);
+      await updateProyectoRecord(req.params.id, updates, buildAuditContext(req));
       const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Proyecto ${req.params.id} actualizado.`, data });
     } catch (error: unknown) {
@@ -539,7 +582,7 @@ async function startServer() {
         res.status(403).json({ error: 'No tienes acceso para eliminar este proyecto.' });
         return;
       }
-      await deleteProyectoRecord(req.params.id);
+      await deleteProyectoRecord(req.params.id, buildAuditContext(req));
       const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Proyecto ${req.params.id} eliminado.`, data });
     } catch (error: unknown) {
@@ -560,7 +603,7 @@ async function startServer() {
       if (req.crmActor?.scope === 'assigned' && !String(payload.responsable || '').trim()) {
         payload.responsable = req.crmActor.nombre;
       }
-      const created = await createClienteRecord(payload);
+      const created = await createClienteRecord(payload, buildAuditContext(req));
       const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Cliente ${created.empresa} agregado.`, item: created, data });
     } catch (error: unknown) {
@@ -579,7 +622,7 @@ async function startServer() {
         res.status(403).json({ error: 'No tienes acceso para modificar este cliente.' });
         return;
       }
-      await updateClienteRecord(req.params.id, req.body || {});
+      await updateClienteRecord(req.params.id, req.body || {}, buildAuditContext(req));
       const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Cliente ${req.params.id} actualizado.`, data });
     } catch (error: unknown) {
@@ -598,7 +641,7 @@ async function startServer() {
         res.status(403).json({ error: 'No tienes acceso para eliminar este cliente.' });
         return;
       }
-      await deleteClienteRecord(req.params.id);
+      await deleteClienteRecord(req.params.id, buildAuditContext(req));
       const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Cliente ${req.params.id} eliminado.`, data });
     } catch (error: unknown) {
@@ -628,7 +671,7 @@ async function startServer() {
           return;
         }
       }
-      const created = await createContactoRecord(payload);
+      const created = await createContactoRecord(payload, buildAuditContext(req));
       const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Contacto ${created.nombre} agregado.`, item: created, data });
     } catch (error: unknown) {
@@ -647,7 +690,7 @@ async function startServer() {
         res.status(403).json({ error: 'No tienes acceso para modificar este contacto.' });
         return;
       }
-      await updateContactoRecord(req.params.id, req.body || {});
+      await updateContactoRecord(req.params.id, req.body || {}, buildAuditContext(req));
       const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Contacto ${req.params.id} actualizado.`, data });
     } catch (error: unknown) {
@@ -666,7 +709,7 @@ async function startServer() {
         res.status(403).json({ error: 'No tienes acceso para eliminar este contacto.' });
         return;
       }
-      await deleteContactoRecord(req.params.id);
+      await deleteContactoRecord(req.params.id, buildAuditContext(req));
       const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Contacto ${req.params.id} eliminado.`, data });
     } catch (error: unknown) {
@@ -693,7 +736,7 @@ async function startServer() {
       if (req.crmActor?.scope === 'assigned' && !String(payload.responsable || '').trim()) {
         payload.responsable = req.crmActor.nombre;
       }
-      const created = await createComunicacionRecord(payload);
+      const created = await createComunicacionRecord(payload, buildAuditContext(req));
       const data = await getScopedCrmData(req.crmActor!);
       res.json({
         message:
@@ -721,7 +764,7 @@ async function startServer() {
       }
       const updates = { ...(req.body || {}) };
       delete updates.ownerEmail;
-      await updateComunicacionRecord(req.params.id, updates);
+      await updateComunicacionRecord(req.params.id, updates, buildAuditContext(req));
       const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Registro ${req.params.id} actualizado.`, data });
     } catch (error: unknown) {
@@ -740,7 +783,7 @@ async function startServer() {
         res.status(403).json({ error: 'No tienes acceso para eliminar esta comunicación.' });
         return;
       }
-      await deleteComunicacionRecord(req.params.id);
+      await deleteComunicacionRecord(req.params.id, buildAuditContext(req));
       const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Registro ${req.params.id} eliminado.`, data });
     } catch (error: unknown) {
@@ -855,18 +898,21 @@ async function startServer() {
         ? `Clientes / ${String(body.cliente).trim()}`
         : '';
 
-      const created = await createEntregableRecord({
-        ...body,
-        folderPath: String(body.folderPath || '').trim() || defaultFolderPath,
-        responsable:
-          String(body.responsable || '').trim() ||
-          (req.crmActor?.scope === 'assigned' ? req.crmActor.nombre : ''),
-        estado: body.estadoDoc || body.estado || 'Borrador',
-        driveUrl,
-        previewUrl,
-        driveFileId: driveFileId || undefined,
-        mimeType,
-      });
+      const created = await createEntregableRecord(
+        {
+          ...body,
+          folderPath: String(body.folderPath || '').trim() || defaultFolderPath,
+          responsable:
+            String(body.responsable || '').trim() ||
+            (req.crmActor?.scope === 'assigned' ? req.crmActor.nombre : ''),
+          estado: body.estadoDoc || body.estado || 'Borrador',
+          driveUrl,
+          previewUrl,
+          driveFileId: driveFileId || undefined,
+          mimeType,
+        },
+        buildAuditContext(req)
+      );
       const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Documento "${created.titulo}" registrado.`, item: created, data });
     } catch (error: unknown) {
@@ -904,10 +950,14 @@ async function startServer() {
           return;
         }
       }
-      await updateEntregableRecord(req.params.id, {
-        ...body,
-        estado: body.estadoDoc ?? body.estado,
-      });
+      await updateEntregableRecord(
+        req.params.id,
+        {
+          ...body,
+          estado: body.estadoDoc ?? body.estado,
+        },
+        buildAuditContext(req)
+      );
       const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Entregable ${req.params.id} actualizado.`, data });
     } catch (error: unknown) {
@@ -928,7 +978,7 @@ async function startServer() {
       }
       const deleteFromDrive = req.query.trashDrive === '1';
       const wsToken = extractWorkspaceToken(req);
-      const { driveFileId } = await deleteEntregableRecord(req.params.id);
+      const { driveFileId } = await deleteEntregableRecord(req.params.id, buildAuditContext(req));
       if (deleteFromDrive && driveFileId && wsToken) {
         try {
           await trashDriveFile(wsToken, driveFileId);
@@ -963,10 +1013,11 @@ async function startServer() {
       if (req.crmActor?.scope === 'assigned' && !String(payload.participantes || '').trim()) {
         payload.participantes = req.crmActor.nombre;
       }
-      let created = await createHitoRecord(payload);
+      const auditCtx = buildAuditContext(req);
+      let created = await createHitoRecord(payload, auditCtx);
       if (wsToken && created.syncCalendar !== 'Solo CRM') {
         try {
-          const googleEventId = await upsertCalendarEventForHito(wsToken, created);
+          const googleEventId = await upsertCalendarEventForHito(wsToken, created, auditCtx);
           if (googleEventId) {
             created = { ...created, googleEventId, syncCalendar: 'Sincronizado' };
           }
@@ -994,14 +1045,19 @@ async function startServer() {
       }
       const wsToken = extractWorkspaceToken(req);
       const body = req.body || {};
-      const updated = await updateHitoRecord(req.params.id, {
-        ...body,
-        estado: body.estadoHito ?? body.estado,
-        ubicacion: body.ubicacionSala ?? body.ubicacion,
-      });
+      const auditCtx = buildAuditContext(req);
+      const updated = await updateHitoRecord(
+        req.params.id,
+        {
+          ...body,
+          estado: body.estadoHito ?? body.estado,
+          ubicacion: body.ubicacionSala ?? body.ubicacion,
+        },
+        auditCtx
+      );
       if (updated && wsToken && updated.syncCalendar !== 'Solo CRM') {
         try {
-          await upsertCalendarEventForHito(wsToken, updated);
+          await upsertCalendarEventForHito(wsToken, updated, auditCtx);
         } catch (err) {
           console.warn('Auto Calendar patch skipped:', err);
         }
@@ -1025,7 +1081,7 @@ async function startServer() {
         return;
       }
       const wsToken = extractWorkspaceToken(req);
-      const { googleEventId } = await deleteHitoRecord(req.params.id);
+      const { googleEventId } = await deleteHitoRecord(req.params.id, buildAuditContext(req));
       if (googleEventId && wsToken) {
         try {
           await deleteCalendarEvent(wsToken, googleEventId);
@@ -1049,7 +1105,7 @@ async function startServer() {
         res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Finanzas & Pagos.' });
         return;
       }
-      const created = await createTesoreriaRecord(req.body || {});
+      const created = await createTesoreriaRecord(req.body || {}, buildAuditContext(req));
       const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Movimiento ${created.id} creado en Tesorería.`, item: created, data });
     } catch (error: unknown) {
@@ -1063,7 +1119,7 @@ async function startServer() {
         res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Finanzas & Pagos.' });
         return;
       }
-      await updateTesoreriaRecord(req.params.id, req.body || {});
+      await updateTesoreriaRecord(req.params.id, req.body || {}, buildAuditContext(req));
       const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Movimiento ${req.params.id} actualizado.`, data });
     } catch (error: unknown) {
@@ -1077,11 +1133,101 @@ async function startServer() {
         res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Finanzas & Pagos.' });
         return;
       }
-      await deleteTesoreriaRecord(req.params.id);
+      await deleteTesoreriaRecord(req.params.id, buildAuditContext(req));
       const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Movimiento ${req.params.id} eliminado.`, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error eliminando movimiento.' });
+    }
+  });
+
+  // ============================================================================
+  // AUDIT TRAIL (GLOBAL & PER-ENTITY)
+  // ============================================================================
+  app.get('/api/crm/audit', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const actor = req.crmActor;
+      if (!actor) {
+        res.status(401).json({ error: 'Sesión inválida.' });
+        return;
+      }
+      const rangeRaw = String(req.query.range || '1m');
+      const range: AuditDateRangePreset =
+        rangeRaw === '1w' || rangeRaw === '12m' ? rangeRaw : '1m';
+      const actionRaw = String(req.query.action || 'all');
+      const action: 'all' | AuditAction =
+        actionRaw === 'create' || actionRaw === 'update' || actionRaw === 'delete'
+          ? actionRaw
+          : 'all';
+      const entityRaw = String(req.query.entityType || 'all');
+      const entityType: 'all' | AuditEntityType =
+        entityRaw !== 'all' && ALLOWED_AUDIT_ENTITY_TYPES.includes(entityRaw as AuditEntityType)
+          ? (entityRaw as AuditEntityType)
+          : 'all';
+      const search = String(req.query.search || '').slice(0, 120);
+
+      const result = await getGlobalAuditLogs({
+        actor,
+        range,
+        action,
+        entityType,
+        search,
+      });
+      res.json(result);
+    } catch (error: unknown) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Error cargando registro de auditoría.',
+      });
+    }
+  });
+
+  app.get('/api/crm/audit/:entityType/:entityId', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const actor = req.crmActor;
+      if (!actor) {
+        res.status(401).json({ error: 'Sesión inválida.' });
+        return;
+      }
+      const entityType = String(req.params.entityType || '') as AuditEntityType;
+      const entityId = String(req.params.entityId || '').trim();
+      if (!ALLOWED_AUDIT_ENTITY_TYPES.includes(entityType) || !entityId) {
+        res.status(400).json({ error: 'Tipo o identificador de elemento inválido.' });
+        return;
+      }
+
+      if (entityType === 'tesoreria' && !actorCanViewFinanzas(req)) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Finanzas & Pagos.' });
+        return;
+      }
+
+      if (!actor.isAdmin) {
+        const scoped = await getScopedCrmContext(actor);
+        const visibleList =
+          entityType === 'proyecto'
+            ? scoped.data.proyectos
+            : entityType === 'cliente'
+            ? scoped.data.clientes
+            : entityType === 'contacto'
+            ? scoped.data.contactos
+            : entityType === 'comunicacion'
+            ? scoped.data.comunicaciones
+            : entityType === 'entregable'
+            ? scoped.data.entregables
+            : entityType === 'hito'
+            ? scoped.data.calendario
+            : scoped.data.tesoreria;
+        if (!visibleList.some((row) => row.id === entityId)) {
+          res.status(403).json({ error: 'No tienes acceso para consultar la auditoría de este elemento.' });
+          return;
+        }
+      }
+
+      const history = await getEntityAuditHistory(entityType, entityId);
+      res.json(history);
+    } catch (error: unknown) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Error consultando auditoría del elemento.',
+      });
     }
   });
 
@@ -1574,22 +1720,25 @@ async function startServer() {
         subject: String(req.body?.subject || ''),
         body: String(req.body?.body || ''),
       });
-      await createComunicacionRecord({
-        fecha: new Date().toISOString().slice(0, 10),
-        cliente: String(req.body?.cliente || ''),
-        proyecto: String(req.body?.proyecto || ''),
-        canal: 'Email',
-        sentido: 'generado',
-        participantes: String(req.body?.to || ''),
-        resumen: `[Enviado vía Gmail] ${String(req.body?.subject || '')} — ${String(req.body?.body || '').slice(0, 140)}`,
-        acuerdos: 'Correo enviado directamente desde CRM Outside Co.',
-        proximaAccion: String(req.body?.proximaAccion || ''),
-        responsable: req.dbUser?.nombre || '',
-        fechaLimite: new Date().toISOString().slice(0, 10),
-        estadoRevision: 'aprobado',
-        origenIngesta: 'gmail',
-        ownerEmail: req.crmActor?.email || '',
-      });
+      await createComunicacionRecord(
+        {
+          fecha: new Date().toISOString().slice(0, 10),
+          cliente: String(req.body?.cliente || ''),
+          proyecto: String(req.body?.proyecto || ''),
+          canal: 'Email',
+          sentido: 'generado',
+          participantes: String(req.body?.to || ''),
+          resumen: `[Enviado vía Gmail] ${String(req.body?.subject || '')} — ${String(req.body?.body || '').slice(0, 140)}`,
+          acuerdos: 'Correo enviado directamente desde CRM Outside Co.',
+          proximaAccion: String(req.body?.proximaAccion || ''),
+          responsable: req.dbUser?.nombre || '',
+          fechaLimite: new Date().toISOString().slice(0, 10),
+          estadoRevision: 'aprobado',
+          origenIngesta: 'gmail',
+          ownerEmail: req.crmActor?.email || '',
+        },
+        buildAuditContext(req, 'gmail')
+      );
       const data = await getScopedCrmData(req.crmActor!);
       res.json({ message: `Correo enviado vía Gmail a ${req.body?.to} y registrado en Bitácora.`, data });
     } catch (error: unknown) {

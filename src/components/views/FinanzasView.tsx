@@ -49,6 +49,7 @@ import {
   SemanticCard,
   StatusDotBadge,
 } from '../ui/CardPrimitives';
+import { ModalAuditMenuButton } from '../ui/AuditPopover';
 
 interface FinanzasViewProps {
   data: AppData;
@@ -1244,6 +1245,11 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
         }
         subtitle="Hoja de Cálculo: Tesorería"
         maxWidthClass="max-w-2xl"
+        headerActions={
+          editingRec ? (
+            <ModalAuditMenuButton entityType="tesoreria" entityId={editingRec.id} />
+          ) : undefined
+        }
       >
         <form onSubmit={handleSaveMovement} className="space-y-4 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1600,18 +1606,21 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
         maxWidthClass="max-w-xl"
         headerActions={
           viewerRec && (
-            <button
-              type="button"
-              onClick={() => {
-                const target = viewerRec;
-                setViewerRec(null);
-                openMovementModal(target, 'edit');
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-              <span>Editar</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = viewerRec;
+                  setViewerRec(null);
+                  openMovementModal(target, 'edit');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Editar</span>
+              </button>
+              <ModalAuditMenuButton entityType="tesoreria" entityId={viewerRec.id} />
+            </>
           )
         }
       >

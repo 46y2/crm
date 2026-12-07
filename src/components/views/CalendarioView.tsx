@@ -43,6 +43,7 @@ import {
   SemanticCard,
   StatusDotBadge,
 } from '../ui/CardPrimitives';
+import { ModalAuditMenuButton } from '../ui/AuditPopover';
 
 interface CalendarioViewProps {
   data: AppData;
@@ -1129,6 +1130,11 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
               }`
             : ''
         }
+        headerActions={
+          detailHito ? (
+            <ModalAuditMenuButton entityType="hito" entityId={detailHito.id} />
+          ) : undefined
+        }
       >
         {detailHito && (
           <div className="space-y-4 text-xs">
@@ -1269,6 +1275,11 @@ export const CalendarioView: React.FC<CalendarioViewProps> = ({
         onClose={() => setFormOpen(false)}
         title={editingHitoId ? `Editar Hito · ${editingHitoId}` : 'Agendar Nuevo Hito'}
         subtitle="Outside Co. · Journey & Calendario"
+        headerActions={
+          editingHitoId ? (
+            <ModalAuditMenuButton entityType="hito" entityId={editingHitoId} />
+          ) : undefined
+        }
       >
         <form onSubmit={handleSave} className="space-y-3 text-xs">
           <div>

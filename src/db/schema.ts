@@ -179,6 +179,27 @@ export const appSettings = pgTable('app_settings', {
   updatedAt: timestamp('updated_at').defaultNow(),
 });
 
+export interface AuditFieldChange {
+  field: string;
+  label?: string;
+  before?: string;
+  after?: string;
+}
+
+export const auditLogs = pgTable('audit_logs', {
+  id: serial('id').primaryKey(),
+  entityType: text('entity_type').notNull(),
+  entityId: text('entity_id').notNull(),
+  entityLabel: text('entity_label').notNull().default(''),
+  action: text('action').notNull(),
+  actorEmail: text('actor_email').notNull().default(''),
+  actorName: text('actor_name').notNull().default(''),
+  summary: text('summary').notNull().default(''),
+  changes: jsonb('changes').$type<AuditFieldChange[]>(),
+  source: text('source').notNull().default('crm'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
 export const clientesRelations = relations(clientes, ({ many }) => ({
   contactos: many(contactos),
 }));

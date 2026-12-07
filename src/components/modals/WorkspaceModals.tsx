@@ -24,6 +24,7 @@ import {
   Database,
   Send,
   CheckLg as Check,
+  ClockHistory,
 } from 'react-bootstrap-icons';
 import {
   AppData,
@@ -46,6 +47,7 @@ import {
   ThemeMode,
 } from '../../types';
 import { ConfirmDeleteModal, ModalShell } from '../ui/CardPrimitives';
+import { AuditSettingsPanel } from './AuditSettingsPanel';
 import {
   buildClienteSelectOptions,
   buildProyectoSelectOptions,
@@ -1379,7 +1381,7 @@ const FALLBACK_ROLE_PROFILES: RoleProfile[] = [
   },
 ];
 
-export type SettingsMenuTab = 'catalog' | 'folders' | 'users' | 'profiles' | 'workspace';
+export type SettingsMenuTab = 'catalog' | 'folders' | 'users' | 'profiles' | 'workspace' | 'audit';
 
 interface VariablesModalProps {
   open: boolean;
@@ -2171,6 +2173,7 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
       icon: Database,
       statusDot: authUser && hasWorkspaceToken ? 'connected' : 'pending',
     },
+    { id: 'audit', label: 'Auditoría', icon: ClockHistory },
   ];
 
   return (
@@ -3583,6 +3586,14 @@ export const VariablesModal: React.FC<VariablesModalProps> = ({
               </button>
             </div>
           </div>
+        ) : activeTab === 'audit' ? (
+          <AuditSettingsPanel
+            open={open && activeTab === 'audit'}
+            isAuthenticated={isAuthenticated}
+            isLiveConnected={isLiveConnected}
+            onClose={onClose}
+            onOpenLogin={onOpenLogin}
+          />
         ) : null}
         </div>
       </div>

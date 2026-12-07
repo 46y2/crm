@@ -43,6 +43,7 @@ import {
   parseLocalDate,
 } from '../../services/api';
 import { IconActionBtn, ModalShell, SemanticCard, StatusDotBadge } from '../ui/CardPrimitives';
+import { ModalAuditMenuButton } from '../ui/AuditPopover';
 
 interface DashboardViewProps {
   data: AppData;
@@ -3714,6 +3715,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         subtitle={detailFollowUp ? `${detailFollowUp.cliente} · ${detailFollowUp.dayLabel || detailFollowUp.date}` : ''}
         zIndexClass="z-[60]"
         dockSide={expandedPanel ? 'left-half' : 'center'}
+        headerActions={
+          detailFollowUp?.rawHito ? (
+            <ModalAuditMenuButton entityType="hito" entityId={detailFollowUp.rawHito.id} />
+          ) : detailFollowUp?.rawCom ? (
+            <ModalAuditMenuButton entityType="comunicacion" entityId={detailFollowUp.rawCom.id} />
+          ) : undefined
+        }
       >
         {detailFollowUp && (
           <div className="space-y-4 text-xs">
@@ -3785,6 +3793,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         subtitle={detailActivity ? `${detailActivity.id} · ${formatDateDisplay(detailActivity.fecha)}` : ''}
         zIndexClass="z-[60]"
         dockSide={expandedPanel ? 'left-half' : 'center'}
+        headerActions={
+          detailActivity ? (
+            <ModalAuditMenuButton entityType="comunicacion" entityId={detailActivity.id} />
+          ) : undefined
+        }
       >
         {detailActivity && (
           <div className="space-y-4 text-xs">

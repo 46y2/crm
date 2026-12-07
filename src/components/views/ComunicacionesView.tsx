@@ -51,6 +51,7 @@ import {
   rotateCloudWebhookKey,
 } from '../../services/cloudApi';
 import { AccentTone, ConfirmDeleteModal, IconActionBtn, ModalShell, ModuleHeaderCard, SemanticCard } from '../ui/CardPrimitives';
+import { ModalAuditMenuButton } from '../ui/AuditPopover';
 
 interface ComunicacionesViewProps {
   data: AppData;
@@ -1505,6 +1506,11 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
         title={detailCom ? `${detailCom.cliente || 'Sin cliente'} · ${detailCom.canal}` : ''}
         subtitle={detailCom ? `${detailCom.id} · ${formatDateDisplay(detailCom.fecha)}` : ''}
         maxWidthClass="max-w-xl"
+        headerActions={
+          detailCom ? (
+            <ModalAuditMenuButton entityType="comunicacion" entityId={detailCom.id} />
+          ) : undefined
+        }
       >
         {detailCom && (
           <div className="space-y-4 text-xs">
@@ -1626,6 +1632,11 @@ export const ComunicacionesView: React.FC<ComunicacionesViewProps> = ({
         title={editingId ? `Editar Bitácora · ${editingId}` : 'Registrar Nueva Comunicación'}
         subtitle="Bitácora Multicanal Outside Co."
         maxWidthClass="max-w-xl"
+        headerActions={
+          editingId ? (
+            <ModalAuditMenuButton entityType="comunicacion" entityId={editingId} />
+          ) : undefined
+        }
       >
         <form onSubmit={handleSubmit} className="space-y-3 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

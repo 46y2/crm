@@ -70,6 +70,7 @@ import {
   SemanticCard,
   StatusDotBadge,
 } from '../ui/CardPrimitives';
+import { ModalAuditMenuButton } from '../ui/AuditPopover';
 
 interface EntregablesViewProps {
   data: AppData;
@@ -2319,6 +2320,11 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         title={editDoc ? `Editar Entregable · ${editDoc.id}` : 'Editar Entregable'}
         subtitle={editDoc?.cliente}
         maxWidthClass="max-w-xl"
+        headerActions={
+          editDoc ? (
+            <ModalAuditMenuButton entityType="entregable" entityId={editDoc.id} />
+          ) : undefined
+        }
       >
         <form onSubmit={handleEditSubmit} className="space-y-3 text-xs">
           {formError && (
@@ -2505,21 +2511,23 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
         subtitle={viewerDoc ? `${viewerDoc.id} · ${viewerDoc.cliente} · ${viewerDoc.version}` : ''}
         maxWidthClass="max-w-3xl"
         headerActions={
-          viewerDoc &&
-          !isDriveOnlyViewer && (
-            <button
-              type="button"
-              onClick={() => {
-                const doc = viewerDoc;
-                setViewerDoc(null);
-                openEditModal(doc);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-              <span>Editar</span>
-            </button>
-          )
+          viewerDoc && !isDriveOnlyViewer ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const doc = viewerDoc;
+                  setViewerDoc(null);
+                  openEditModal(doc);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Editar</span>
+              </button>
+              <ModalAuditMenuButton entityType="entregable" entityId={viewerDoc.id} />
+            </>
+          ) : undefined
         }
       >
         {viewerDoc && (

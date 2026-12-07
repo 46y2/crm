@@ -29,6 +29,12 @@ import type {
 } from '../types.ts';
 import { getOrInitializeDriveRootFolders } from './users.ts';
 import {
+  buildAuditEntityLabel,
+  computeAuditFieldChanges,
+  recordAuditEvent,
+  type AuditActorContext,
+} from './audit.ts';
+import {
   DEFAULT_CATALOG_COLUMNS,
   DEFAULT_CATALOG_FALLBACKS,
   deriveProjectTemperature,
@@ -232,7 +238,10 @@ export async function getFullCrmData(): Promise<AppData> {
   }
 }
 
-export async function createProyectoRecord(input: Partial<Proyecto> & { cliente: string; iniciativa: string }): Promise<Proyecto> {
+export async function createProyectoRecord(
+  input: Partial<Proyecto> & { cliente: string; iniciativa: string },
+  audit?: AuditActorContext
+): Promise<Proyecto> {
   try {
     const existing = await db.select({ id: proyectos.id }).from(proyectos);
     const id = input.id?.trim() || generateSequentialId(existing.map((r) => r.id), 'PRJ');
@@ -264,6 +273,13 @@ export async function createProyectoRecord(input: Partial<Proyecto> & { cliente:
       temperatura: temp,
     };
     await db.insert(proyectos).values(row).onConflictDoUpdate({ target: proyectos.id, set: row });
+    await recordAuditEvent({
+      entityType: 'proyecto',
+      entityId: row.id,
+      entityLabel: buildAuditEntityLabel('proyecto', row),
+      action: 'create',
+      audit,
+    });
     return { ...row, temperatura: temp };
   } catch (error) {
     console.error('createProyectoRecord failed:', error);
@@ -271,7 +287,11 @@ export async function createProyectoRecord(input: Partial<Proyecto> & { cliente:
   }
 }
 
-export async function updateProyectoRecord(id: string, updates: Partial<Proyecto>): Promise<void> {
+export async function updateProyectoRecord(
+  id: string,
+  updates: Partial<Proyecto>,
+  audit?: AuditActorContext
+): Promise<void> {
   try {
     const [current] = await db.select().from(proyectos).where(eq(proyectos.id, id)).limit(1);
     if (!current) throw new Error('Proyecto no encontrado.');
@@ -302,22 +322,48 @@ export async function updateProyectoRecord(id: string, updates: Partial<Proyecto
     if (updates.driveUrl !== undefined) setObj.driveUrl = sanitizeHttpsUrl(updates.driveUrl);
 
     await db.update(proyectos).set(setObj).where(eq(proyectos.id, id));
+    const afterObj = { ...current, ...setObj };
+    const changes = computeAuditFieldChanges('proyecto', current, afterObj, Object.keys(setObj));
+    if (changes.length > 0) {
+      await recordAuditEvent({
+        entityType: 'proyecto',
+        entityId: id,
+        entityLabel: buildAuditEntityLabel('proyecto', afterObj),
+        action: 'update',
+        audit,
+        summary: `Modificó: ${changes.map((c) => c.label || c.field).slice(0, 4).join(', ')}${changes.length > 4 ? ` (+${changes.length - 4})` : ''}`,
+        changes,
+      });
+    }
   } catch (error) {
     console.error('updateProyectoRecord failed:', error);
     throw new Error('Error al actualizar proyecto.', { cause: error });
   }
 }
 
-export async function deleteProyectoRecord(id: string): Promise<void> {
+export async function deleteProyectoRecord(id: string, audit?: AuditActorContext): Promise<void> {
   try {
+    const [existing] = await db.select().from(proyectos).where(eq(proyectos.id, id)).limit(1);
     await db.delete(proyectos).where(eq(proyectos.id, id));
+    if (existing) {
+      await recordAuditEvent({
+        entityType: 'proyecto',
+        entityId: id,
+        entityLabel: buildAuditEntityLabel('proyecto', existing),
+        action: 'delete',
+        audit,
+      });
+    }
   } catch (error) {
     console.error('deleteProyectoRecord failed:', error);
     throw new Error('Error al eliminar proyecto.', { cause: error });
   }
 }
 
-export async function createClienteRecord(input: Partial<Cliente> & { empresa: string }): Promise<Cliente> {
+export async function createClienteRecord(
+  input: Partial<Cliente> & { empresa: string },
+  audit?: AuditActorContext
+): Promise<Cliente> {
   try {
     const existing = await db.select({ id: clientes.id }).from(clientes);
     const id = input.id?.trim() || generateSequentialId(existing.map((r) => r.id), 'CLI');
@@ -340,6 +386,13 @@ export async function createClienteRecord(input: Partial<Cliente> & { empresa: s
       notas: input.notas || '',
     };
     await db.insert(clientes).values(row).onConflictDoUpdate({ target: clientes.id, set: row });
+    await recordAuditEvent({
+      entityType: 'cliente',
+      entityId: row.id,
+      entityLabel: buildAuditEntityLabel('cliente', row),
+      action: 'create',
+      audit,
+    });
     return row;
   } catch (error) {
     console.error('createClienteRecord failed:', error);
@@ -347,7 +400,11 @@ export async function createClienteRecord(input: Partial<Cliente> & { empresa: s
   }
 }
 
-export async function updateClienteRecord(id: string, updates: Partial<Cliente>): Promise<void> {
+export async function updateClienteRecord(
+  id: string,
+  updates: Partial<Cliente>,
+  audit?: AuditActorContext
+): Promise<void> {
   try {
     const [prev] = await db.select().from(clientes).where(eq(clientes.id, id)).limit(1);
     if (!prev) throw new Error('Cliente no encontrado.');
@@ -379,22 +436,49 @@ export async function updateClienteRecord(id: string, updates: Partial<Cliente>)
           .where(eq(contactos.clienteId, id));
       }
     });
+
+    const afterObj = { ...prev, ...setObj };
+    const changes = computeAuditFieldChanges('cliente', prev, afterObj, Object.keys(setObj));
+    if (changes.length > 0) {
+      await recordAuditEvent({
+        entityType: 'cliente',
+        entityId: id,
+        entityLabel: buildAuditEntityLabel('cliente', afterObj),
+        action: 'update',
+        audit,
+        summary: `Modificó: ${changes.map((c) => c.label || c.field).slice(0, 4).join(', ')}${changes.length > 4 ? ` (+${changes.length - 4})` : ''}`,
+        changes,
+      });
+    }
   } catch (error) {
     console.error('updateClienteRecord failed:', error);
     throw new Error('Error al actualizar cliente.', { cause: error });
   }
 }
 
-export async function deleteClienteRecord(id: string): Promise<void> {
+export async function deleteClienteRecord(id: string, audit?: AuditActorContext): Promise<void> {
   try {
+    const [existing] = await db.select().from(clientes).where(eq(clientes.id, id)).limit(1);
     await db.delete(clientes).where(eq(clientes.id, id));
+    if (existing) {
+      await recordAuditEvent({
+        entityType: 'cliente',
+        entityId: id,
+        entityLabel: buildAuditEntityLabel('cliente', existing),
+        action: 'delete',
+        audit,
+      });
+    }
   } catch (error) {
     console.error('deleteClienteRecord failed:', error);
     throw new Error('Error al eliminar cliente.', { cause: error });
   }
 }
 
-export async function createContactoRecord(input: Partial<Contacto> & { nombre: string; empresa: string }): Promise<Contacto> {
+export async function createContactoRecord(
+  input: Partial<Contacto> & { nombre: string; empresa: string },
+  audit?: AuditActorContext
+): Promise<Contacto> {
   try {
     const existing = await db.select({ id: contactos.id }).from(contactos);
     const id = input.id?.trim() || generateSequentialId(existing.map((r) => r.id), 'CON');
@@ -437,6 +521,13 @@ export async function createContactoRecord(input: Partial<Contacto> & { nombre: 
       }
       await tx.insert(contactos).values(row).onConflictDoUpdate({ target: contactos.id, set: row });
     });
+    await recordAuditEvent({
+      entityType: 'contacto',
+      entityId: row.id,
+      entityLabel: buildAuditEntityLabel('contacto', row),
+      action: 'create',
+      audit,
+    });
     return { ...row, clienteId: resolvedClienteId || undefined };
   } catch (error) {
     console.error('createContactoRecord failed:', error);
@@ -444,7 +535,11 @@ export async function createContactoRecord(input: Partial<Contacto> & { nombre: 
   }
 }
 
-export async function updateContactoRecord(id: string, updates: Partial<Contacto>): Promise<void> {
+export async function updateContactoRecord(
+  id: string,
+  updates: Partial<Contacto>,
+  audit?: AuditActorContext
+): Promise<void> {
   try {
     const [current] = await db.select().from(contactos).where(eq(contactos.id, id)).limit(1);
     if (!current) throw new Error('Contacto no encontrado.');
@@ -481,22 +576,49 @@ export async function updateContactoRecord(id: string, updates: Partial<Contacto
         await tx.update(contactos).set(setObj).where(eq(contactos.id, id));
       }
     });
+
+    const afterObj = { ...current, ...setObj };
+    const changes = computeAuditFieldChanges('contacto', current, afterObj, Object.keys(setObj));
+    if (changes.length > 0) {
+      await recordAuditEvent({
+        entityType: 'contacto',
+        entityId: id,
+        entityLabel: buildAuditEntityLabel('contacto', afterObj),
+        action: 'update',
+        audit,
+        summary: `Modificó: ${changes.map((c) => c.label || c.field).slice(0, 4).join(', ')}${changes.length > 4 ? ` (+${changes.length - 4})` : ''}`,
+        changes,
+      });
+    }
   } catch (error) {
     console.error('updateContactoRecord failed:', error);
     throw new Error('Error al actualizar contacto.', { cause: error });
   }
 }
 
-export async function deleteContactoRecord(id: string): Promise<void> {
+export async function deleteContactoRecord(id: string, audit?: AuditActorContext): Promise<void> {
   try {
+    const [existing] = await db.select().from(contactos).where(eq(contactos.id, id)).limit(1);
     await db.delete(contactos).where(eq(contactos.id, id));
+    if (existing) {
+      await recordAuditEvent({
+        entityType: 'contacto',
+        entityId: id,
+        entityLabel: buildAuditEntityLabel('contacto', existing),
+        action: 'delete',
+        audit,
+      });
+    }
   } catch (error) {
     console.error('deleteContactoRecord failed:', error);
     throw new Error('Error al eliminar contacto.', { cause: error });
   }
 }
 
-export async function createComunicacionRecord(input: Partial<Comunicacion>): Promise<Comunicacion> {
+export async function createComunicacionRecord(
+  input: Partial<Comunicacion>,
+  audit?: AuditActorContext
+): Promise<Comunicacion> {
   try {
     const existing = await db.select({ id: comunicaciones.id }).from(comunicaciones);
     const id = input.id?.trim() || generateSequentialId(existing.map((r) => r.id), 'COM');
@@ -523,11 +645,29 @@ export async function createComunicacionRecord(input: Partial<Comunicacion>): Pr
       ownerEmail: String(input.ownerEmail || '').trim().toLowerCase(),
     };
 
+    let inserted = false;
     if (extId) {
-      await db.insert(comunicaciones).values(row).onConflictDoNothing({ target: comunicaciones.externalId });
+      const res = await db
+        .insert(comunicaciones)
+        .values(row)
+        .onConflictDoNothing({ target: comunicaciones.externalId })
+        .returning({ id: comunicaciones.id });
+      inserted = res.length > 0;
     } else {
       await db.insert(comunicaciones).values(row).onConflictDoUpdate({ target: comunicaciones.id, set: row });
+      inserted = true;
     }
+
+    if (inserted) {
+      await recordAuditEvent({
+        entityType: 'comunicacion',
+        entityId: row.id,
+        entityLabel: buildAuditEntityLabel('comunicacion', row),
+        action: 'create',
+        audit,
+      });
+    }
+
     return {
       ...row,
       sentido: row.sentido as Comunicacion['sentido'],
@@ -541,8 +681,14 @@ export async function createComunicacionRecord(input: Partial<Comunicacion>): Pr
   }
 }
 
-export async function updateComunicacionRecord(id: string, updates: Partial<Comunicacion>): Promise<void> {
+export async function updateComunicacionRecord(
+  id: string,
+  updates: Partial<Comunicacion>,
+  audit?: AuditActorContext
+): Promise<void> {
   try {
+    const [current] = await db.select().from(comunicaciones).where(eq(comunicaciones.id, id)).limit(1);
+    if (!current) throw new Error('Comunicación no encontrada.');
     const setObj: Record<string, unknown> = {};
     if (updates.fecha !== undefined) setObj.fecha = updates.fecha;
     if (updates.cliente !== undefined) setObj.cliente = updates.cliente;
@@ -565,6 +711,19 @@ export async function updateComunicacionRecord(id: string, updates: Partial<Comu
 
     if (Object.keys(setObj).length > 0) {
       await db.update(comunicaciones).set(setObj).where(eq(comunicaciones.id, id));
+      const afterObj = { ...current, ...setObj };
+      const changes = computeAuditFieldChanges('comunicacion', current, afterObj, Object.keys(setObj));
+      if (changes.length > 0) {
+        await recordAuditEvent({
+          entityType: 'comunicacion',
+          entityId: id,
+          entityLabel: buildAuditEntityLabel('comunicacion', afterObj),
+          action: 'update',
+          audit,
+          summary: `Modificó: ${changes.map((c) => c.label || c.field).slice(0, 4).join(', ')}${changes.length > 4 ? ` (+${changes.length - 4})` : ''}`,
+          changes,
+        });
+      }
     }
   } catch (error) {
     console.error('updateComunicacionRecord failed:', error);
@@ -572,16 +731,29 @@ export async function updateComunicacionRecord(id: string, updates: Partial<Comu
   }
 }
 
-export async function deleteComunicacionRecord(id: string): Promise<void> {
+export async function deleteComunicacionRecord(id: string, audit?: AuditActorContext): Promise<void> {
   try {
+    const [existing] = await db.select().from(comunicaciones).where(eq(comunicaciones.id, id)).limit(1);
     await db.delete(comunicaciones).where(eq(comunicaciones.id, id));
+    if (existing) {
+      await recordAuditEvent({
+        entityType: 'comunicacion',
+        entityId: id,
+        entityLabel: buildAuditEntityLabel('comunicacion', existing),
+        action: 'delete',
+        audit,
+      });
+    }
   } catch (error) {
     console.error('deleteComunicacionRecord failed:', error);
     throw new Error('Error al eliminar comunicación.', { cause: error });
   }
 }
 
-export async function createEntregableRecord(input: Partial<Entregable>): Promise<Entregable> {
+export async function createEntregableRecord(
+  input: Partial<Entregable>,
+  audit?: AuditActorContext
+): Promise<Entregable> {
   try {
     const existing = await db.select({ id: entregables.id }).from(entregables);
     const id = input.id?.trim() || generateSequentialId(existing.map((r) => r.id), 'DOC');
@@ -604,11 +776,29 @@ export async function createEntregableRecord(input: Partial<Entregable>): Promis
       folderPath: input.folderPath || '',
     };
 
+    let inserted = false;
     if (row.driveFileId) {
-      await db.insert(entregables).values(row).onConflictDoNothing({ target: entregables.driveFileId });
+      const res = await db
+        .insert(entregables)
+        .values(row)
+        .onConflictDoNothing({ target: entregables.driveFileId })
+        .returning({ id: entregables.id });
+      inserted = res.length > 0;
     } else {
       await db.insert(entregables).values(row).onConflictDoUpdate({ target: entregables.id, set: row });
+      inserted = true;
     }
+
+    if (inserted) {
+      await recordAuditEvent({
+        entityType: 'entregable',
+        entityId: row.id,
+        entityLabel: buildAuditEntityLabel('entregable', row),
+        action: 'create',
+        audit,
+      });
+    }
+
     return { ...row, driveFileId: row.driveFileId || undefined };
   } catch (error) {
     console.error('createEntregableRecord failed:', error);
@@ -616,8 +806,14 @@ export async function createEntregableRecord(input: Partial<Entregable>): Promis
   }
 }
 
-export async function updateEntregableRecord(id: string, updates: Partial<Entregable>): Promise<void> {
+export async function updateEntregableRecord(
+  id: string,
+  updates: Partial<Entregable>,
+  audit?: AuditActorContext
+): Promise<void> {
   try {
+    const [current] = await db.select().from(entregables).where(eq(entregables.id, id)).limit(1);
+    if (!current) throw new Error('Entregable no encontrado.');
     const setObj: Record<string, unknown> = {};
     if (updates.cliente !== undefined) setObj.cliente = updates.cliente;
     if (updates.proyecto !== undefined) setObj.proyecto = updates.proyecto;
@@ -639,6 +835,19 @@ export async function updateEntregableRecord(id: string, updates: Partial<Entreg
 
     if (Object.keys(setObj).length > 0) {
       await db.update(entregables).set(setObj).where(eq(entregables.id, id));
+      const afterObj = { ...current, ...setObj };
+      const changes = computeAuditFieldChanges('entregable', current, afterObj, Object.keys(setObj));
+      if (changes.length > 0) {
+        await recordAuditEvent({
+          entityType: 'entregable',
+          entityId: id,
+          entityLabel: buildAuditEntityLabel('entregable', afterObj),
+          action: 'update',
+          audit,
+          summary: `Modificó: ${changes.map((c) => c.label || c.field).slice(0, 4).join(', ')}${changes.length > 4 ? ` (+${changes.length - 4})` : ''}`,
+          changes,
+        });
+      }
     }
   } catch (error) {
     console.error('updateEntregableRecord failed:', error);
@@ -646,10 +855,22 @@ export async function updateEntregableRecord(id: string, updates: Partial<Entreg
   }
 }
 
-export async function deleteEntregableRecord(id: string): Promise<{ driveFileId: string | null }> {
+export async function deleteEntregableRecord(
+  id: string,
+  audit?: AuditActorContext
+): Promise<{ driveFileId: string | null }> {
   try {
     const [existing] = await db.select().from(entregables).where(eq(entregables.id, id)).limit(1);
     await db.delete(entregables).where(eq(entregables.id, id));
+    if (existing) {
+      await recordAuditEvent({
+        entityType: 'entregable',
+        entityId: id,
+        entityLabel: buildAuditEntityLabel('entregable', existing),
+        action: 'delete',
+        audit,
+      });
+    }
     return { driveFileId: existing?.driveFileId || null };
   } catch (error) {
     console.error('deleteEntregableRecord failed:', error);
@@ -657,7 +878,10 @@ export async function deleteEntregableRecord(id: string): Promise<{ driveFileId:
   }
 }
 
-export async function createHitoRecord(input: Partial<Hito>): Promise<Hito> {
+export async function createHitoRecord(
+  input: Partial<Hito>,
+  audit?: AuditActorContext
+): Promise<Hito> {
   try {
     const existing = await db.select({ id: hitos.id }).from(hitos);
     const id = input.id?.trim() || generateSequentialId(existing.map((r) => r.id), 'HIT');
@@ -680,6 +904,13 @@ export async function createHitoRecord(input: Partial<Hito>): Promise<Hito> {
       channel: input.channel || inferChannel({ titulo: input.titulo, tipoEvento: input.tipoEvento }),
     };
     await db.insert(hitos).values(row).onConflictDoUpdate({ target: hitos.id, set: row });
+    await recordAuditEvent({
+      entityType: 'hito',
+      entityId: row.id,
+      entityLabel: buildAuditEntityLabel('hito', row),
+      action: 'create',
+      audit,
+    });
     return {
       ...row,
       lane: row.lane as Hito['lane'],
@@ -692,8 +923,14 @@ export async function createHitoRecord(input: Partial<Hito>): Promise<Hito> {
   }
 }
 
-export async function updateHitoRecord(id: string, updates: Partial<Hito>): Promise<Hito | null> {
+export async function updateHitoRecord(
+  id: string,
+  updates: Partial<Hito>,
+  audit?: AuditActorContext
+): Promise<Hito | null> {
   try {
+    const [current] = await db.select().from(hitos).where(eq(hitos.id, id)).limit(1);
+    if (!current) return null;
     const setObj: Record<string, unknown> = {};
     if (updates.fecha !== undefined) setObj.fecha = updates.fecha;
     if (updates.bloque !== undefined) setObj.bloque = updates.bloque;
@@ -713,6 +950,19 @@ export async function updateHitoRecord(id: string, updates: Partial<Hito>): Prom
 
     if (Object.keys(setObj).length > 0) {
       await db.update(hitos).set(setObj).where(eq(hitos.id, id));
+      const afterObj = { ...current, ...setObj };
+      const changes = computeAuditFieldChanges('hito', current, afterObj, Object.keys(setObj));
+      if (changes.length > 0) {
+        await recordAuditEvent({
+          entityType: 'hito',
+          entityId: id,
+          entityLabel: buildAuditEntityLabel('hito', afterObj),
+          action: 'update',
+          audit,
+          summary: `Modificó: ${changes.map((c) => c.label || c.field).slice(0, 4).join(', ')}${changes.length > 4 ? ` (+${changes.length - 4})` : ''}`,
+          changes,
+        });
+      }
     }
     const [updated] = await db.select().from(hitos).where(eq(hitos.id, id)).limit(1);
     if (!updated) return null;
@@ -728,10 +978,22 @@ export async function updateHitoRecord(id: string, updates: Partial<Hito>): Prom
   }
 }
 
-export async function deleteHitoRecord(id: string): Promise<{ googleEventId: string }> {
+export async function deleteHitoRecord(
+  id: string,
+  audit?: AuditActorContext
+): Promise<{ googleEventId: string }> {
   try {
     const [existing] = await db.select().from(hitos).where(eq(hitos.id, id)).limit(1);
     await db.delete(hitos).where(eq(hitos.id, id));
+    if (existing) {
+      await recordAuditEvent({
+        entityType: 'hito',
+        entityId: id,
+        entityLabel: buildAuditEntityLabel('hito', existing),
+        action: 'delete',
+        audit,
+      });
+    }
     return { googleEventId: existing?.googleEventId || '' };
   } catch (error) {
     console.error('deleteHitoRecord failed:', error);
@@ -739,7 +1001,10 @@ export async function deleteHitoRecord(id: string): Promise<{ googleEventId: str
   }
 }
 
-export async function createTesoreriaRecord(input: Partial<MovimientoTesoreria>): Promise<MovimientoTesoreria> {
+export async function createTesoreriaRecord(
+  input: Partial<MovimientoTesoreria>,
+  audit?: AuditActorContext
+): Promise<MovimientoTesoreria> {
   try {
     const existing = await db.select({ id: tesoreria.id }).from(tesoreria);
     const id = input.id?.trim() || generateSequentialId(existing.map((r) => r.id), 'TES');
@@ -767,6 +1032,13 @@ export async function createTesoreriaRecord(input: Partial<MovimientoTesoreria>)
       attachment: safeAttachment,
     };
     await db.insert(tesoreria).values(row).onConflictDoUpdate({ target: tesoreria.id, set: row });
+    await recordAuditEvent({
+      entityType: 'tesoreria',
+      entityId: row.id,
+      entityLabel: buildAuditEntityLabel('tesoreria', row),
+      action: 'create',
+      audit,
+    });
     return row;
   } catch (error) {
     console.error('createTesoreriaRecord failed:', error);
@@ -774,8 +1046,14 @@ export async function createTesoreriaRecord(input: Partial<MovimientoTesoreria>)
   }
 }
 
-export async function updateTesoreriaRecord(id: string, updates: Partial<MovimientoTesoreria>): Promise<void> {
+export async function updateTesoreriaRecord(
+  id: string,
+  updates: Partial<MovimientoTesoreria>,
+  audit?: AuditActorContext
+): Promise<void> {
   try {
+    const [current] = await db.select().from(tesoreria).where(eq(tesoreria.id, id)).limit(1);
+    if (!current) throw new Error('Movimiento de Tesorería no encontrado.');
     const setObj: Record<string, unknown> = {};
     if (updates.fecha !== undefined) setObj.fecha = updates.fecha;
     if (updates.tipoDocumento !== undefined) setObj.tipoDocumento = updates.tipoDocumento;
@@ -798,6 +1076,19 @@ export async function updateTesoreriaRecord(id: string, updates: Partial<Movimie
 
     if (Object.keys(setObj).length > 0) {
       await db.update(tesoreria).set(setObj).where(eq(tesoreria.id, id));
+      const afterObj = { ...current, ...setObj };
+      const changes = computeAuditFieldChanges('tesoreria', current, afterObj, Object.keys(setObj));
+      if (changes.length > 0) {
+        await recordAuditEvent({
+          entityType: 'tesoreria',
+          entityId: id,
+          entityLabel: buildAuditEntityLabel('tesoreria', afterObj),
+          action: 'update',
+          audit,
+          summary: `Modificó: ${changes.map((c) => c.label || c.field).slice(0, 4).join(', ')}${changes.length > 4 ? ` (+${changes.length - 4})` : ''}`,
+          changes,
+        });
+      }
     }
   } catch (error) {
     console.error('updateTesoreriaRecord failed:', error);
@@ -805,9 +1096,19 @@ export async function updateTesoreriaRecord(id: string, updates: Partial<Movimie
   }
 }
 
-export async function deleteTesoreriaRecord(id: string): Promise<void> {
+export async function deleteTesoreriaRecord(id: string, audit?: AuditActorContext): Promise<void> {
   try {
+    const [existing] = await db.select().from(tesoreria).where(eq(tesoreria.id, id)).limit(1);
     await db.delete(tesoreria).where(eq(tesoreria.id, id));
+    if (existing) {
+      await recordAuditEvent({
+        entityType: 'tesoreria',
+        entityId: id,
+        entityLabel: buildAuditEntityLabel('tesoreria', existing),
+        action: 'delete',
+        audit,
+      });
+    }
   } catch (error) {
     console.error('deleteTesoreriaRecord failed:', error);
     throw new Error('Error al eliminar movimiento en Tesorería.', { cause: error });

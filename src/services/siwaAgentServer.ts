@@ -1553,6 +1553,11 @@ export async function executeConfirmedSiwaProposal(params: {
 
   if (proposal.action === 'create') {
     const cleanPayload = sanitizeEntityFields(proposal.entityType, proposal.payload, params.actor);
+    const siwaAudit = {
+      actorEmail: params.actor.email,
+      actorName: `${params.actor.nombre || params.actor.email} (via Siwa)`,
+      source: 'siwa' as const,
+    };
 
     switch (proposal.entityType) {
       case 'proyecto': {
@@ -1569,7 +1574,8 @@ export async function executeConfirmedSiwaProposal(params: {
           cleanPayload.responsable = params.actor.nombre;
         }
         const created = await createProyectoRecord(
-          cleanPayload as Partial<Proyecto> & { cliente: string; iniciativa: string }
+          cleanPayload as Partial<Proyecto> & { cliente: string; iniciativa: string },
+          siwaAudit
         );
         resultMessage = `Siwa creó el proyecto ${created.id} (${created.iniciativa}).`;
         break;
@@ -1580,7 +1586,8 @@ export async function executeConfirmedSiwaProposal(params: {
           cleanPayload.responsable = params.actor.nombre;
         }
         const created = await createClienteRecord(
-          cleanPayload as Partial<Cliente> & { empresa: string }
+          cleanPayload as Partial<Cliente> & { empresa: string },
+          siwaAudit
         );
         resultMessage = `Siwa creó el cliente ${created.id} (${created.empresa}).`;
         break;
@@ -1595,7 +1602,8 @@ export async function executeConfirmedSiwaProposal(params: {
           }
         }
         const created = await createContactoRecord(
-          cleanPayload as Partial<Contacto> & { nombre: string; empresa: string }
+          cleanPayload as Partial<Contacto> & { nombre: string; empresa: string },
+          siwaAudit
         );
         resultMessage = `Siwa creó el contacto ${created.id} (${created.nombre}).`;
         break;
@@ -1606,7 +1614,7 @@ export async function executeConfirmedSiwaProposal(params: {
         if (params.actor.scope === 'assigned' && !String(cleanPayload.responsable || '').trim()) {
           cleanPayload.responsable = params.actor.nombre;
         }
-        const created = await createComunicacionRecord(cleanPayload as Partial<Comunicacion>);
+        const created = await createComunicacionRecord(cleanPayload as Partial<Comunicacion>, siwaAudit);
         resultMessage = `Siwa registró la comunicación ${created.id}.`;
         break;
       }
@@ -1615,10 +1623,10 @@ export async function executeConfirmedSiwaProposal(params: {
         if (params.actor.scope === 'assigned' && !String(cleanPayload.participantes || '').trim()) {
           cleanPayload.participantes = params.actor.nombre;
         }
-        let created = await createHitoRecord(cleanPayload as Partial<Hito>);
+        let created = await createHitoRecord(cleanPayload as Partial<Hito>, siwaAudit);
         if (params.workspaceToken && created.syncCalendar !== 'Solo CRM') {
           try {
-            const googleEventId = await upsertCalendarEventForHito(params.workspaceToken, created);
+            const googleEventId = await upsertCalendarEventForHito(params.workspaceToken, created, siwaAudit);
             if (googleEventId) {
               created = { ...created, googleEventId, syncCalendar: 'Sincronizado' };
             }
@@ -1631,7 +1639,7 @@ export async function executeConfirmedSiwaProposal(params: {
       }
 
       case 'tesoreria': {
-        const created = await createTesoreriaRecord(cleanPayload as Partial<MovimientoTesoreria>);
+        const created = await createTesoreriaRecord(cleanPayload as Partial<MovimientoTesoreria>, siwaAudit);
         resultMessage = `Siwa creó el movimiento ${created.id} en Tesorería.`;
         break;
       }
@@ -1639,29 +1647,34 @@ export async function executeConfirmedSiwaProposal(params: {
   } else if (proposal.action === 'update') {
     const targetId = proposal.targetId!;
     const cleanUpdates = sanitizeEntityFields(proposal.entityType, proposal.payload, params.actor);
+    const siwaAudit = {
+      actorEmail: params.actor.email,
+      actorName: `${params.actor.nombre || params.actor.email} (via Siwa)`,
+      source: 'siwa' as const,
+    };
 
     switch (proposal.entityType) {
       case 'proyecto':
-        await updateProyectoRecord(targetId, cleanUpdates as Partial<Proyecto>);
+        await updateProyectoRecord(targetId, cleanUpdates as Partial<Proyecto>, siwaAudit);
         resultMessage = `Siwa actualizó el proyecto ${targetId}.`;
         break;
       case 'cliente':
-        await updateClienteRecord(targetId, cleanUpdates as Partial<Cliente>);
+        await updateClienteRecord(targetId, cleanUpdates as Partial<Cliente>, siwaAudit);
         resultMessage = `Siwa actualizó el cliente ${targetId}.`;
         break;
       case 'contacto':
-        await updateContactoRecord(targetId, cleanUpdates as Partial<Contacto>);
+        await updateContactoRecord(targetId, cleanUpdates as Partial<Contacto>, siwaAudit);
         resultMessage = `Siwa actualizó el contacto ${targetId}.`;
         break;
       case 'comunicacion':
-        await updateComunicacionRecord(targetId, cleanUpdates as Partial<Comunicacion>);
+        await updateComunicacionRecord(targetId, cleanUpdates as Partial<Comunicacion>, siwaAudit);
         resultMessage = `Siwa actualizó la comunicación ${targetId}.`;
         break;
       case 'hito': {
-        const updated = await updateHitoRecord(targetId, cleanUpdates as Partial<Hito>);
+        const updated = await updateHitoRecord(targetId, cleanUpdates as Partial<Hito>, siwaAudit);
         if (updated && params.workspaceToken && updated.syncCalendar !== 'Solo CRM') {
           try {
-            await upsertCalendarEventForHito(params.workspaceToken, updated);
+            await upsertCalendarEventForHito(params.workspaceToken, updated, siwaAudit);
           } catch (err) {
             console.warn('Siwa Calendar patch skipped:', err);
           }
@@ -1670,32 +1683,37 @@ export async function executeConfirmedSiwaProposal(params: {
         break;
       }
       case 'tesoreria':
-        await updateTesoreriaRecord(targetId, cleanUpdates as Partial<MovimientoTesoreria>);
+        await updateTesoreriaRecord(targetId, cleanUpdates as Partial<MovimientoTesoreria>, siwaAudit);
         resultMessage = `Siwa actualizó el movimiento ${targetId}.`;
         break;
     }
   } else if (proposal.action === 'delete') {
     const targetId = proposal.targetId!;
+    const siwaAudit = {
+      actorEmail: params.actor.email,
+      actorName: `${params.actor.nombre || params.actor.email} (via Siwa)`,
+      source: 'siwa' as const,
+    };
 
     switch (proposal.entityType) {
       case 'proyecto':
-        await deleteProyectoRecord(targetId);
+        await deleteProyectoRecord(targetId, siwaAudit);
         resultMessage = `Siwa eliminó el proyecto ${targetId}.`;
         break;
       case 'cliente':
-        await deleteClienteRecord(targetId);
+        await deleteClienteRecord(targetId, siwaAudit);
         resultMessage = `Siwa eliminó el cliente ${targetId}.`;
         break;
       case 'contacto':
-        await deleteContactoRecord(targetId);
+        await deleteContactoRecord(targetId, siwaAudit);
         resultMessage = `Siwa eliminó el contacto ${targetId}.`;
         break;
       case 'comunicacion':
-        await deleteComunicacionRecord(targetId);
+        await deleteComunicacionRecord(targetId, siwaAudit);
         resultMessage = `Siwa eliminó la comunicación ${targetId}.`;
         break;
       case 'hito': {
-        const { googleEventId } = await deleteHitoRecord(targetId);
+        const { googleEventId } = await deleteHitoRecord(targetId, siwaAudit);
         if (googleEventId && params.workspaceToken) {
           try {
             await deleteCalendarEvent(params.workspaceToken, googleEventId);
@@ -1707,7 +1725,7 @@ export async function executeConfirmedSiwaProposal(params: {
         break;
       }
       case 'tesoreria':
-        await deleteTesoreriaRecord(targetId);
+        await deleteTesoreriaRecord(targetId, siwaAudit);
         resultMessage = `Siwa eliminó el movimiento ${targetId}.`;
         break;
     }

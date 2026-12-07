@@ -38,6 +38,7 @@ import {
   SemanticCard,
   StatusDotBadge,
 } from '../ui/CardPrimitives';
+import { ModalAuditMenuButton } from '../ui/AuditPopover';
 
 interface ProyectosViewProps {
   data: AppData;
@@ -841,14 +842,17 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                   {canViewFinanzas ? ` · Honorarios: ${formatCLP(activeProyecto.honorarios)}` : ''}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={closeDrawer}
-                className="w-8 h-8 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center cursor-pointer shrink-0"
-                aria-label="Cerrar panel"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <ModalAuditMenuButton entityType="proyecto" entityId={activeProyecto.id} />
+                <button
+                  type="button"
+                  onClick={closeDrawer}
+                  className="w-8 h-8 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center cursor-pointer shrink-0"
+                  aria-label="Cerrar panel"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <form onSubmit={handleUpdateSubmit} className="space-y-3 text-xs">

@@ -35,6 +35,7 @@ import {
   SemanticCard,
   StatusDotBadge,
 } from '../ui/CardPrimitives';
+import { ModalAuditMenuButton } from '../ui/AuditPopover';
 
 interface ClientesViewProps {
   data: AppData;
@@ -740,6 +741,11 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
         title={detailCliente?.empresa || ''}
         subtitle={detailCliente ? `${detailCliente.id} · ${detailCliente.industria || 'Cliente Outside Co.'}` : ''}
         maxWidthClass="max-w-2xl"
+        headerActions={
+          detailCliente ? (
+            <ModalAuditMenuButton entityType="cliente" entityId={detailCliente.id} />
+          ) : undefined
+        }
       >
         {detailCliente && (
           <div className="space-y-4 text-xs">
@@ -961,6 +967,11 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
             ? `${detailContacto.id} · ${detailContactoParent?.empresa || detailContacto.empresa}`
             : ''
         }
+        headerActions={
+          detailContacto ? (
+            <ModalAuditMenuButton entityType="contacto" entityId={detailContacto.id} />
+          ) : undefined
+        }
       >
         {detailContacto && (
           <div className="space-y-4 text-xs">
@@ -1098,6 +1109,11 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
         title={editingClienteId ? `Editar Cliente · ${editingClienteId}` : 'Nuevo Cliente'}
         subtitle="Cuenta / Empresa · Directorio CRM Outside Co."
         maxWidthClass="max-w-xl"
+        headerActions={
+          editingClienteId ? (
+            <ModalAuditMenuButton entityType="cliente" entityId={editingClienteId} />
+          ) : undefined
+        }
       >
         <form onSubmit={handleClienteSubmit} className="space-y-3 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1334,6 +1350,11 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
         title={editingContactoId ? `Editar Contacto · ${editingContactoId}` : 'Nuevo Contacto'}
         subtitle="Persona vinculada a un Cliente Outside Co."
         maxWidthClass="max-w-lg"
+        headerActions={
+          editingContactoId ? (
+            <ModalAuditMenuButton entityType="contacto" entityId={editingContactoId} />
+          ) : undefined
+        }
       >
         <form onSubmit={handleContactoSubmit} className="space-y-3 text-xs">
           <div>

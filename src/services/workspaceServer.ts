@@ -13,6 +13,7 @@ import {
   updateHitoRecord,
   type CrmAccessContext,
 } from '../db/crm.ts';
+import type { AuditActorContext } from '../db/audit.ts';
 import { getOrInitializeDriveRootFolders } from '../db/users.ts';
 import {
   DRIVE_ROOT_FOLDER_ID,
@@ -230,26 +231,33 @@ export async function syncGmailMessagesToDb(
     const snippet = String(msgJson.snippet || '').trim();
     const gmailUrl = `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(threadId)}`;
 
-    await createComunicacionRecord({
-      fecha: fechaIso,
-      cliente: matchedCliente,
-      proyecto: matchedProy ? `${matchedProy.id} · ${matchedProy.iniciativa}` : '',
-      canal: 'Email',
-      sentido: isSentByUser ? 'generado' : 'recibido',
-      participantes: sanitizeMailHeader(isSentByUser ? toRaw : fromRaw),
-      resumen: snippet ? `${subject} — ${snippet}` : subject,
-      acuerdos: '',
-      proximaAccion: 'Revisar correo sincronizado desde Gmail',
-      responsable: matchedProy?.responsable || '',
-      fechaLimite: fechaIso,
-      estadoRevision: 'por_revisar',
-      origenIngesta: 'gmail',
-      externalId: extId,
-      remitente: fromRaw || fromEmail,
-      asunto: subject,
-      urlOrigen: gmailUrl,
-      ownerEmail: userLow,
-    });
+    await createComunicacionRecord(
+      {
+        fecha: fechaIso,
+        cliente: matchedCliente,
+        proyecto: matchedProy ? `${matchedProy.id} · ${matchedProy.iniciativa}` : '',
+        canal: 'Email',
+        sentido: isSentByUser ? 'generado' : 'recibido',
+        participantes: sanitizeMailHeader(isSentByUser ? toRaw : fromRaw),
+        resumen: snippet ? `${subject} — ${snippet}` : subject,
+        acuerdos: '',
+        proximaAccion: 'Revisar correo sincronizado desde Gmail',
+        responsable: matchedProy?.responsable || '',
+        fechaLimite: fechaIso,
+        estadoRevision: 'por_revisar',
+        origenIngesta: 'gmail',
+        externalId: extId,
+        remitente: fromRaw || fromEmail,
+        asunto: subject,
+        urlOrigen: gmailUrl,
+        ownerEmail: userLow,
+      },
+      {
+        actorEmail: actor?.email || userLow,
+        actorName: actor?.nombre || userLow || 'Gmail Sync',
+        source: 'gmail',
+      }
+    );
     existingExtIds.add(extId);
     addedCount++;
   }
@@ -1360,22 +1368,29 @@ export async function syncDriveFilesToDb(
             })();
 
       const url = sanitizeHttpsUrl(item.webViewLink) || `https://drive.google.com/file/d/${id}/view`;
-      await createEntregableRecord({
-        cliente: inferredCliente,
-        proyecto: inferredProyecto,
-        categoria: inferDocCategory(name, curr.folderPath),
-        titulo: name,
-        version: 'v1.0',
-        estado: 'Vigente',
-        fecha: String(item.modifiedTime || '').slice(0, 10) || new Date().toISOString().slice(0, 10),
-        driveUrl: url,
-        previewUrl: toDrivePreviewUrl(url),
-        responsable: userNombre,
-        notas: `Sincronizado automáticamente desde Google Drive (${curr.folderPath}).`,
-        mimeType,
-        driveFileId: id,
-        folderPath: curr.folderPath,
-      });
+      await createEntregableRecord(
+        {
+          cliente: inferredCliente,
+          proyecto: inferredProyecto,
+          categoria: inferDocCategory(name, curr.folderPath),
+          titulo: name,
+          version: 'v1.0',
+          estado: 'Vigente',
+          fecha: String(item.modifiedTime || '').slice(0, 10) || new Date().toISOString().slice(0, 10),
+          driveUrl: url,
+          previewUrl: toDrivePreviewUrl(url),
+          responsable: userNombre,
+          notas: `Sincronizado automáticamente desde Google Drive (${curr.folderPath}).`,
+          mimeType,
+          driveFileId: id,
+          folderPath: curr.folderPath,
+        },
+        {
+          actorEmail: actor?.email || '',
+          actorName: actor?.nombre || userNombre || 'Google Drive',
+          source: 'drive',
+        }
+      );
       seenFileIds.add(id);
       addedCount++;
     }
@@ -1420,7 +1435,11 @@ function buildCalendarDateTimes(fecha: string, bloque: string) {
   };
 }
 
-export async function upsertCalendarEventForHito(accessToken: string, hito: Hito): Promise<string> {
+export async function upsertCalendarEventForHito(
+  accessToken: string,
+  hito: Hito,
+  audit?: AuditActorContext
+): Promise<string> {
   const times = buildCalendarDateTimes(hito.fecha, hito.bloque);
   const attendees = String(hito.participantes || '')
     .split(/[,;\n]+/)
@@ -1479,10 +1498,14 @@ export async function upsertCalendarEventForHito(accessToken: string, hito: Hito
   }
 
   if (eventId) {
-    await updateHitoRecord(hito.id, {
-      googleEventId: eventId,
-      syncCalendar: 'Sincronizado',
-    });
+    await updateHitoRecord(
+      hito.id,
+      {
+        googleEventId: eventId,
+        syncCalendar: 'Sincronizado',
+      },
+      audit || { source: 'calendar', actorName: 'Google Calendar' }
+    );
   }
   return eventId;
 }
@@ -1514,17 +1537,27 @@ export async function syncCalendarBidirectional(
   let pushedCount = 0;
   let pulledCount = 0;
 
+  const calAudit: AuditActorContext = {
+    actorEmail: actor?.email || '',
+    actorName: actor?.nombre || 'Google Calendar',
+    source: 'calendar',
+  };
+
   // 1. Push local CRM hitos that haven't synced yet (recent/upcoming window)
   const cutoffPast = new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10);
   for (const h of hitoRows) {
     if (!h.googleEventId && h.fecha >= cutoffPast && h.estado !== 'Rechazado') {
       try {
-        await upsertCalendarEventForHito(accessToken, {
-          ...h,
-          lane: h.lane as Hito['lane'],
-          channel: h.channel as Hito['channel'],
-          googleEventId: h.googleEventId || undefined,
-        });
+        await upsertCalendarEventForHito(
+          accessToken,
+          {
+            ...h,
+            lane: h.lane as Hito['lane'],
+            channel: h.channel as Hito['channel'],
+            googleEventId: h.googleEventId || undefined,
+          },
+          calAudit
+        );
         pushedCount++;
       } catch {
         // continue other items
@@ -1573,12 +1606,16 @@ export async function syncCalendarBidirectional(
     const existing = byEventId.get(evId);
     if (existing) {
       if (existing.fecha !== fecha || existing.bloque !== bloque || existing.ubicacion !== location) {
-        await updateHitoRecord(existing.id, {
-          fecha,
-          bloque,
-          ubicacion: location || existing.ubicacion,
-          syncCalendar: 'Sincronizado',
-        });
+        await updateHitoRecord(
+          existing.id,
+          {
+            fecha,
+            bloque,
+            ubicacion: location || existing.ubicacion,
+            syncCalendar: 'Sincronizado',
+          },
+          calAudit
+        );
         pulledCount++;
       }
       continue;
@@ -1593,23 +1630,26 @@ export async function syncCalendarBidirectional(
     if (!matchedClient) continue;
 
     const matchedProy = proyRows.find((p) => p.cliente.toLowerCase() === matchedClient.empresa.toLowerCase());
-    await createHitoRecord({
-      fecha,
-      bloque,
-      cliente: matchedClient.empresa,
-      proyecto: matchedProy ? `${matchedProy.id} · ${matchedProy.iniciativa}` : '',
-      tipoEvento: 'Reunión Comercial',
-      titulo: summary,
-      participantes: attendeesList,
-      estado: 'Confirmado',
-      notas: description.slice(0, 1200),
-      ubicacion: location || 'Google Meet',
-      mapsUrl: sanitizeHttpsUrl(String(ev.htmlLink || ev.hangoutLink || '')),
-      syncCalendar: 'Sincronizado',
-      googleEventId: evId,
-      lane: inferLane({ titulo: summary, tipoEvento: 'Reunión' }),
-      channel: inferChannel({ titulo: summary, tipoEvento: 'Reunión' }),
-    });
+    await createHitoRecord(
+      {
+        fecha,
+        bloque,
+        cliente: matchedClient.empresa,
+        proyecto: matchedProy ? `${matchedProy.id} · ${matchedProy.iniciativa}` : '',
+        tipoEvento: 'Reunión Comercial',
+        titulo: summary,
+        participantes: attendeesList,
+        estado: 'Confirmado',
+        notas: description.slice(0, 1200),
+        ubicacion: location || 'Google Meet',
+        mapsUrl: sanitizeHttpsUrl(String(ev.htmlLink || ev.hangoutLink || '')),
+        syncCalendar: 'Sincronizado',
+        googleEventId: evId,
+        lane: inferLane({ titulo: summary, tipoEvento: 'Reunión' }),
+        channel: inferChannel({ titulo: summary, tipoEvento: 'Reunión' }),
+      },
+      calAudit
+    );
     pulledCount++;
   }
 

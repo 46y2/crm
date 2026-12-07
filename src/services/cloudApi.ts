@@ -5,6 +5,9 @@ import {
 } from '../lib/firebase';
 import type {
   AppData,
+  AuditAction,
+  AuditDateRangePreset,
+  AuditEntityType,
   AuthorizedUserEntry,
   AuthorizedUserRole,
   AuthUser,
@@ -17,7 +20,9 @@ import type {
   DriveRootFolderConfig,
   DriveRootFolderKind,
   DriveSyncResult,
+  EntityAuditDetailResponse,
   Entregable,
+  GlobalAuditResponse,
   Hito,
   MovimientoTesoreria,
   NavViewId,
@@ -707,4 +712,31 @@ export async function confirmSiwaProposal(payload: {
     method: 'POST',
     body: payload,
   });
+}
+
+/* ============================================================================
+   AUDIT LOGS (PER-ENTITY & GLOBAL CONFIGURATION LOG)
+============================================================================ */
+export async function fetchEntityAuditHistory(
+  entityType: AuditEntityType,
+  entityId: string
+): Promise<EntityAuditDetailResponse> {
+  return apiFetch<EntityAuditDetailResponse>(
+    `/api/crm/audit/${encodeURIComponent(entityType)}/${encodeURIComponent(entityId)}`
+  );
+}
+
+export async function fetchGlobalAuditLogs(params: {
+  range?: AuditDateRangePreset;
+  action?: 'all' | AuditAction;
+  entityType?: 'all' | AuditEntityType;
+  search?: string;
+} = {}): Promise<GlobalAuditResponse> {
+  const qs = new URLSearchParams();
+  if (params.range) qs.set('range', params.range);
+  if (params.action && params.action !== 'all') qs.set('action', params.action);
+  if (params.entityType && params.entityType !== 'all') qs.set('entityType', params.entityType);
+  if (params.search && params.search.trim()) qs.set('search', params.search.trim());
+  const qStr = qs.toString();
+  return apiFetch<GlobalAuditResponse>(`/api/crm/audit${qStr ? `?${qStr}` : ''}`);
 }
