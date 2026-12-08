@@ -143,6 +143,19 @@ export function JsonEditorView({
 
           <button
             type="button"
+            onClick={async () => {
+              const { IPLACEX_MASTER_PROJECT } = await import('../../data/deliverables/iplacexMaster');
+              onImportMasterJson(IPLACEX_MASTER_PROJECT);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 cursor-pointer transition"
+            title="Cargar directamente los 16 entregables (Etapas 1 a 5) de IPLACEX"
+          >
+            <FolderSymlink className="w-3.5 h-3.5" />
+            <span>Cargar Maestro IPLACEX</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onExportMasterJson}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] cursor-pointer transition"
             title="Descargar paquete JSON Maestro con las 5 etapas"

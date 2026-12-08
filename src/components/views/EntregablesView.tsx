@@ -1492,7 +1492,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
   const isDriveOnlyViewer = viewerDoc?.id === 'DRIVE';
 
   return (
-    <div className="space-y-4 sm:space-y-5 pb-8">
+    <div className="space-y-4 sm:space-y-5 pb-8 print:pb-0">
       {subModule === 'generador' ? (
         <DeliverableGeneratorWorkspace
           data={data}

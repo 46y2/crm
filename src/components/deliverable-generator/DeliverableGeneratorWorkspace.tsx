@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   ArrowCounterclockwise,
   ArrowRepeat,
@@ -18,7 +19,10 @@ import {
 } from '../../data/deliverables/catalog';
 import { CLIENT_CONTEXT_PRESETS } from '../../data/deliverables/presets';
 import { OUTSIDE_STAGES } from '../../data/deliverables/stages';
-import { generateCloudDeliverable } from '../../services/cloudApi';
+import {
+  generateCloudDeliverable,
+  WorkspaceAuthRequiredError,
+} from '../../services/cloudApi';
 import type { AppData, Entregable, GlobalFilters, Hito, Proyecto, ToastItem } from '../../types';
 import type {
   ClientContext,
@@ -32,8 +36,15 @@ import {
   extractFromMasterJson,
   isSameClientName,
 } from '../../utils/masterJson';
+import {
+  buildCrmHistoryContext,
+  buildPriorDeliverablesContext,
+} from '../../utils/sequentialContext';
 import { ModuleHeaderCard } from '../ui/CardPrimitives';
-import { ContextBuilderView } from './ContextBuilderView';
+import {
+  ContextBuilderView,
+  type SelectedDriveContextFile,
+} from './ContextBuilderView';
 import { buildOutsideDeliverableHtml } from './exportDocumentHtml';
 import { JsonEditorView } from './JsonEditorView';
 import { MethodologySpecView } from './MethodologySpecView';
@@ -143,11 +154,19 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationError, setGenerationError] = useState<string | null>(null);
 
+  const [selectedPriorIds, setSelectedPriorIds] = useState<string[]>([]);
+  const [includeCrmHistory, setIncludeCrmHistory] = useState<boolean>(true);
+  const [selectedDriveFiles, setSelectedDriveFiles] = useState<SelectedDriveContextFile[]>([]);
+
   const scopeKey = useMemo(() => getClientScopeKey(clientContext), [clientContext]);
   const draftsByDeliverable = useMemo(
     () => draftsByClient[scopeKey] || {},
     [draftsByClient, scopeKey]
   );
+
+  const lastScopeRef = useRef<string>(scopeKey);
+  const lastSpecScopeRef = useRef<string>('');
+  const knownPriorIdsRef = useRef<Set<string>>(new Set());
 
   const setDraftForScope = (
     targetScope: string,
@@ -304,6 +323,63 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
       : data.proyectos;
     return [...list].sort((a, b) => a.iniciativa.localeCompare(b.iniciativa, 'es'));
   }, [data.proyectos, clientContext.crmCliente]);
+
+  const activeProjectDriveUrl = useMemo(() => {
+    if (clientContext.crmProyectoId) {
+      const exact = data.proyectos.find((p) => p.id === clientContext.crmProyectoId);
+      if (exact?.driveUrl) return exact.driveUrl;
+    }
+    return filteredProjects.find((p) => p.driveUrl)?.driveUrl || undefined;
+  }, [data.proyectos, clientContext.crmProyectoId, filteredProjects]);
+
+  const availableSequentialStages = useMemo(
+    () => buildPriorDeliverablesContext(activeSpec.id, draftsByDeliverable),
+    [activeSpec.id, draftsByDeliverable]
+  );
+
+  const crmHistoryResult = useMemo(
+    () => buildCrmHistoryContext(clientContext, data),
+    [clientContext, data]
+  );
+
+  // Clear Drive attachments when switching CRM client scope
+  useEffect(() => {
+    if (lastScopeRef.current !== scopeKey) {
+      lastScopeRef.current = scopeKey;
+      setSelectedDriveFiles([]);
+      knownPriorIdsRef.current = new Set();
+    }
+  }, [scopeKey]);
+
+  // Auto-select prior stages whenever active deliverable/client changes or new prior stages appear
+  useEffect(() => {
+    const specScope = `${scopeKey}::${activeSpec.id}`;
+    const validIds = new Set(availableSequentialStages.map((s) => s.id));
+    const defaultPriorIds = availableSequentialStages
+      .filter((s) => s.isPrior)
+      .map((s) => s.id);
+
+    if (lastSpecScopeRef.current !== specScope) {
+      lastSpecScopeRef.current = specScope;
+      knownPriorIdsRef.current = new Set(availableSequentialStages.map((s) => s.id));
+      setSelectedPriorIds(defaultPriorIds);
+      return;
+    }
+
+    const newlyAddedPriorIds = availableSequentialStages
+      .filter((s) => s.isPrior && !knownPriorIdsRef.current.has(s.id))
+      .map((s) => s.id);
+    knownPriorIdsRef.current = validIds;
+
+    setSelectedPriorIds((prev) => {
+      const retained = prev.filter((id) => validIds.has(id));
+      const merged = Array.from(new Set([...retained, ...newlyAddedPriorIds]));
+      if (merged.length === prev.length && merged.every((id, i) => id === prev[i])) {
+        return prev;
+      }
+      return merged;
+    });
+  }, [scopeKey, activeSpec.id, availableSequentialStages]);
 
   const activeData = useMemo<DeliverablePayload>(() => {
     const draft = draftsByDeliverable[activeSpec.id];
@@ -490,6 +566,24 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
     notify('Metadata del cliente sincronizada en el documento.', 'success');
   };
 
+    const handleTogglePriorId = (id: string) => {
+    setSelectedPriorIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleToggleDriveFile = (file: SelectedDriveContextFile) => {
+    setSelectedDriveFiles((prev) => {
+      const exists = prev.some((item) => item.id === file.id);
+      if (exists) return prev.filter((item) => item.id !== file.id);
+      if (prev.length >= 5) {
+        notify('Puedes adjuntar hasta 5 archivos de Drive por generación.', 'warning');
+        return prev;
+      }
+      return [...prev, file];
+    });
+  };
+
   const handleGenerateWithAi = async () => {
     if (!isAuthenticated) {
       const msg =
@@ -505,6 +599,16 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
       notify(msg, 'warning');
       return;
     }
+
+    const activePriors = availableSequentialStages
+      .filter((item) => selectedPriorIds.includes(item.id))
+      .map(({ id, code, stageCode, title, summary }) => ({
+        id,
+        code,
+        stageCode,
+        title,
+        summary,
+      }));
 
     setIsGenerating(true);
     setGenerationError(null);
@@ -532,13 +636,41 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
           challenge: clientContext.challenge,
           environment: clientContext.environment,
         },
+        priorDeliverables: activePriors,
+        crmHistory: includeCrmHistory ? crmHistoryResult.history : undefined,
+        driveFileIds: selectedDriveFiles.map((f) => f.id),
       });
       const generated = res.payload as DeliverablePayload;
       setDraftForScope(scopeKey, activeSpec.id, generated);
       setAiGeneratedMap((prev) => ({ ...prev, [`${scopeKey}:${activeSpec.id}`]: true }));
       setSubView('document');
-      notify(`"${activeSpec.title}" generado con Gemini IA.`, 'success');
+
+      const used = res.contextUsed;
+      const usedNotes: string[] = [];
+      if (used?.priorDeliverablesCount) {
+        usedNotes.push(`${used.priorDeliverablesCount} etapas previas`);
+      }
+      if (used?.driveFilesRead?.length) {
+        usedNotes.push(`${used.driveFilesRead.length} archivos Drive`);
+      }
+      const suffix = usedNotes.length > 0 ? ` (${usedNotes.join(' · ')})` : '';
+      notify(`"${activeSpec.title}" generado con Gemini IA${suffix}.`, 'success');
+
+      if (used?.driveFilesSkipped?.length) {
+        const skippedMsg = used.driveFilesSkipped
+          .map((s) => `${s.name}: ${s.reason}`)
+          .join(' | ');
+        notify(`Algunos archivos de Drive fueron omitidos: ${skippedMsg}`, 'warning');
+      }
     } catch (err) {
+      if (err instanceof WorkspaceAuthRequiredError) {
+        onWorkspaceAuthExpired?.();
+        const msg =
+          'Tu sesión de Google Drive expiró. Vuelve a conectar Google Drive en la pestaña Contexto o desmarca los archivos adjuntos.';
+        setGenerationError(msg);
+        notify(msg, 'warning');
+        return;
+      }
       const message =
         err instanceof Error ? err.message : 'No se pudo generar el entregable con IA.';
       setGenerationError(message);
@@ -571,7 +703,7 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
     notify(`KPI "${name}" agregado al árbol de medición.`, 'success');
   };
 
-  const handleDownloadHtml = () => {
+  const handleDownloadHtml = (silent = false) => {
     const html = buildOutsideDeliverableHtml({
       spec: activeSpec,
       stage: activeStage,
@@ -593,7 +725,44 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    notify('Documento HTML descargado.', 'success');
+    if (!silent) {
+      notify('Documento HTML descargado.', 'success');
+    }
+  };
+
+  const handlePrintDocument = () => {
+    if (subView !== 'document') {
+      flushSync(() => {
+        setSubView('document');
+      });
+    }
+
+    let beforePrintFired = false;
+    const onBeforePrint = () => {
+      beforePrintFired = true;
+    };
+    window.addEventListener('beforeprint', onBeforePrint);
+    const startedAt = Date.now();
+
+    try {
+      window.print();
+    } catch {
+      beforePrintFired = false;
+    } finally {
+      window.removeEventListener('beforeprint', onBeforePrint);
+    }
+
+    const elapsedMs = Date.now() - startedAt;
+    const isEmbeddedIframe = window.self !== window.top;
+
+    // In sandboxed preview iframes without allow-modals, window.print() returns immediately and silently does nothing.
+    if (!beforePrintFired && isEmbeddedIframe && elapsedMs < 120) {
+      handleDownloadHtml(true);
+      notify(
+        'La vista previa integrada bloquea el diálogo de impresión. Usa Ctrl/Cmd+P o abre el archivo HTML descargado para imprimir o guardar PDF.',
+        'warning'
+      );
+    }
   };
 
   const navButtons: Array<{
@@ -667,7 +836,7 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
 
             <button
               type="button"
-              onClick={handleDownloadHtml}
+              onClick={() => handleDownloadHtml()}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] text-xs font-semibold cursor-pointer transition whitespace-nowrap"
               title="Descargar archivo HTML"
             >
@@ -677,7 +846,7 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
 
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={handlePrintDocument}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] text-xs font-semibold cursor-pointer transition whitespace-nowrap"
               title="Imprimir o exportar a PDF"
             >
@@ -835,6 +1004,19 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
             spec={activeSpec}
             stage={activeStage}
             clientContext={clientContext}
+            projectDriveUrl={activeProjectDriveUrl}
+            hasWorkspaceToken={hasWorkspaceToken}
+            onReconnectWorkspace={onReconnectWorkspace}
+            onWorkspaceAuthExpired={onWorkspaceAuthExpired}
+            priorStages={availableSequentialStages}
+            selectedPriorIds={selectedPriorIds}
+            onTogglePriorId={handleTogglePriorId}
+            includeCrmHistory={includeCrmHistory}
+            onToggleIncludeCrmHistory={() => setIncludeCrmHistory((prev) => !prev)}
+            crmHistoryStats={crmHistoryResult.stats}
+            selectedDriveFiles={selectedDriveFiles}
+            onToggleDriveFile={handleToggleDriveFile}
+            onClearDriveFiles={() => setSelectedDriveFiles([])}
             onChangeContext={setClientContext}
             onSyncContextToDocument={handleSyncContextToDocument}
             onImportMasterJson={handleImportMasterJson}

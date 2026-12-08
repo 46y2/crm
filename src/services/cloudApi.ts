@@ -100,7 +100,10 @@ async function apiFetch<T = Record<string, unknown>>(
     ) {
       window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
     }
-    if (path.startsWith('/api/workspace') && (resp.status === 400 || resp.status === 401)) {
+    if (
+      (path.startsWith('/api/workspace') && (resp.status === 400 || resp.status === 401)) ||
+      (resp.status === 401 && json.code === 'WORKSPACE_AUTH_REQUIRED')
+    ) {
       clearWorkspaceAccessToken();
       throw new WorkspaceAuthRequiredError(errMsg);
     }
@@ -744,31 +747,57 @@ export async function fetchGlobalAuditLogs(params: {
 /* ============================================================================
    OUTSIDE DELIVERABLE AI GENERATOR
 ============================================================================ */
-export async function generateCloudDeliverable(body: {
-  spec: {
+export interface GenerateDeliverableContextPayload {
+  priorDeliverables?: Array<{
     id: string;
-    title: string;
-    version: string;
-    purpose: string;
-    questionAnswered: string;
-    guidingPrinciple: string;
-    redFlags: string[];
-    defaultPayload: Record<string, unknown>;
-  };
-  stage: {
     code: string;
-    name: string;
+    stageCode: string;
+    title: string;
+    summary: string;
+  }>;
+  crmHistory?: {
+    projectSummary?: string;
+    milestonesSummary?: string;
+    communicationsSummary?: string;
+    savedEntregablesSummary?: string;
   };
-  clientContext: {
-    client: string;
-    industry: string;
-    horizon: string;
-    sponsor: string;
-    challenge: string;
-    environment: string;
+  driveFileIds?: string[];
+}
+
+export async function generateCloudDeliverable(
+  body: {
+    spec: {
+      id: string;
+      title: string;
+      version: string;
+      purpose: string;
+      questionAnswered: string;
+      guidingPrinciple: string;
+      redFlags: string[];
+      defaultPayload: Record<string, unknown>;
+    };
+    stage: {
+      code: string;
+      name: string;
+    };
+    clientContext: {
+      client: string;
+      industry: string;
+      horizon: string;
+      sponsor: string;
+      challenge: string;
+      environment: string;
+    };
+  } & GenerateDeliverableContextPayload
+): Promise<{
+  payload: Record<string, unknown>;
+  contextUsed?: {
+    priorDeliverablesCount: number;
+    driveFilesRead: string[];
+    driveFilesSkipped: Array<{ name: string; reason: string }>;
   };
-}): Promise<{ payload: Record<string, unknown> }> {
-  return apiFetch<{ payload: Record<string, unknown> }>('/api/crm/deliverables/generate', {
+}> {
+  return apiFetch('/api/crm/deliverables/generate', {
     method: 'POST',
     body,
   });

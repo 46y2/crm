@@ -64,6 +64,7 @@ import {
 import {
   deleteCalendarEvent,
   listDriveFolderItems,
+  readDriveFilesForContext,
   resolveAllowedDriveAncestors,
   sendGmailMessage,
   sendUserWelcomeEmail,
@@ -74,6 +75,7 @@ import {
   uploadFileToDrive,
   upsertCalendarEventForHito,
   verifyDriveFolderDescendant,
+  type DriveContextDocument,
 } from './src/services/workspaceServer.ts';
 import { extractDriveFileId, normalizeProfilePhotoUrl, sanitizeHttpsUrl } from './src/services/api.ts';
 import {
@@ -938,13 +940,47 @@ async function startServer() {
         });
         return;
       }
-      const payload = await generateOutsideDeliverableWithGemini(
-        (req.body || {}) as GenerateDeliverableRequestBody
-      );
-      res.json({ payload });
+      const body = (req.body || {}) as GenerateDeliverableRequestBody;
+      const driveFileIds = Array.isArray(body.driveFileIds)
+        ? body.driveFileIds.map((id) => String(id || '').trim()).filter(Boolean)
+        : [];
+      let driveDocs: DriveContextDocument[] = [];
+      if (driveFileIds.length > 0) {
+        const wsToken = extractWorkspaceToken(req);
+        if (!wsToken) {
+          res.status(401).json({
+            error:
+              'Conecta permisos de Google Workspace para leer los archivos de Drive seleccionados.',
+            code: 'WORKSPACE_AUTH_REQUIRED',
+          });
+          return;
+        }
+        const scoped = await getScopedCrmContext(req.crmActor!);
+        driveDocs = await readDriveFilesForContext(wsToken, driveFileIds, {
+          actor: req.crmActor,
+          allRootFolders: scoped.full.driveRootFolders || [],
+          visibleClientNames: scoped.visibleClientNames,
+          visibleProjectDriveUrls: scoped.data.proyectos
+            .map((p) => p.driveUrl)
+            .filter(Boolean),
+        });
+      }
+      const result = await generateOutsideDeliverableWithGemini(body, driveDocs);
+      res.json(result);
     } catch (error: unknown) {
       if (error instanceof DeliverableGeneratorError) {
         res.status(error.status).json({ error: error.message, code: error.code });
+        return;
+      }
+      const errStatus = (error as { status?: number })?.status;
+      if (errStatus === 401 || errStatus === 403) {
+        res.status(401).json({
+          error:
+            error instanceof Error
+              ? error.message
+              : 'Tu sesión de Google Workspace expiró. Vuelve a conectar Drive.',
+          code: 'WORKSPACE_AUTH_REQUIRED',
+        });
         return;
       }
       res.status(500).json({
@@ -1972,6 +2008,8 @@ async function startServer() {
   // VITE / STATIC SERVING
   // ============================================================================
   const port = Number(process.env.PORT || 3000);
+
+  app.use('/downloads', express.static(path.resolve(process.cwd(), 'public/downloads')));
 
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({

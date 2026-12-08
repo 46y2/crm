@@ -268,6 +268,14 @@
     margin: 14mm 14mm 16mm 14mm;
   }
 
+  html,
+  body {
+    background: var(--bg-canvas) !important;
+    color: var(--ink-primary) !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
   .no-print {
     display: none !important;
   }
@@ -281,13 +289,7 @@
     page-break-inside: avoid;
   }
 
-  .hero-card {
-    background: #201C2D !important;
-    color: #FAF9F5 !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-
+  .hero-card,
   .badge-print {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;

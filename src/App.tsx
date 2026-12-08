@@ -1889,7 +1889,7 @@ export default function App() {
 
       {/* Toast Notifications (Bottom-left so it doesn't overlap Dashboard's bottom-right navigator) */}
       {toasts.length > 0 && (
-        <div className="fixed bottom-4 left-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] sm:w-auto pointer-events-none">
+        <div className="no-print fixed bottom-4 left-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] sm:w-auto pointer-events-none">
           {toasts.map((t) => {
             const Icon =
               t.type === 'success'

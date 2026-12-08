@@ -1163,6 +1163,230 @@ export async function trashDriveFile(accessToken: string, fileId: string) {
   );
 }
 
+export interface DriveContextDocument {
+  id: string;
+  name: string;
+  mimeType: string;
+  textContent?: string;
+  inlineBase64?: string;
+  inlineMimeType?: string;
+  note?: string;
+}
+
+function stripHtmlForContext(rawHtml: string): string {
+  return String(rawHtml || '')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<\/(p|div|li|tr|h1|h2|h3|h4|h5|section|article|header|footer|br)>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export async function readDriveFilesForContext(
+  accessToken: string,
+  fileIds: string[],
+  opts?: {
+    actor?: CrmAccessContext;
+    allRootFolders?: DriveRootFolderConfig[];
+    visibleClientNames?: Set<string>;
+    visibleProjectDriveUrls?: string[];
+  }
+): Promise<DriveContextDocument[]> {
+  const cleanIds = Array.from(
+    new Set((fileIds || []).map((id) => String(id || '').trim()).filter(Boolean))
+  ).slice(0, 5);
+  if (cleanIds.length === 0) return [];
+
+  const allRootFolders =
+    opts?.allRootFolders && opts.allRootFolders.length
+      ? opts.allRootFolders
+      : await getOrInitializeDriveRootFolders();
+  const actorAllowedSet = opts?.actor?.allowedFolders?.length
+    ? new Set(opts.actor.allowedFolders.map((f) => normalizeDriveName(f)))
+    : null;
+  const allowedRootFolders =
+    actorAllowedSet && opts?.actor && !opts.actor.isAdmin
+      ? allRootFolders.filter(
+          (rf) =>
+            actorAllowedSet.has(normalizeDriveName(rf.id)) ||
+            actorAllowedSet.has(normalizeDriveName(rf.name))
+        )
+      : allRootFolders;
+
+  const scopeAll = !opts?.actor || opts.actor.isAdmin || opts.actor.scope !== 'assigned';
+  const { allowedAncestorIds } = await resolveAllowedDriveAncestors(
+    accessToken,
+    allowedRootFolders,
+    {
+      scopeAll,
+      visibleClientNames: opts?.visibleClientNames,
+      visibleProjectDriveUrls: opts?.visibleProjectDriveUrls,
+    }
+  );
+
+  const results: DriveContextDocument[] = [];
+  let pdfCount = 0;
+
+  for (const fileId of cleanIds) {
+    try {
+      const meta = await googleFetchJson(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+          fileId
+        )}?fields=id,name,mimeType,size,parents,trashed&supportsAllDrives=true`,
+        accessToken
+      );
+      if (meta.trashed) continue;
+
+      const allowed = await verifyDriveFolderDescendant(accessToken, fileId, allowedAncestorIds);
+      if (!allowed) {
+        results.push({
+          id: fileId,
+          name: String(meta.name || fileId),
+          mimeType: String(meta.mimeType || 'application/octet-stream'),
+          note: 'Omitido: no tienes permisos sobre la carpeta de este archivo.',
+        });
+        continue;
+      }
+
+      const name = String(meta.name || 'Archivo Drive');
+      const mimeType = String(meta.mimeType || 'application/octet-stream');
+      const lowerName = name.toLowerCase();
+      const sizeBytes = Number(meta.size || 0);
+
+      if (mimeType === 'application/vnd.google-apps.folder') continue;
+
+      // Google Workspace native files (Docs / Slides / Sheets)
+      if (
+        mimeType === 'application/vnd.google-apps.document' ||
+        mimeType === 'application/vnd.google-apps.presentation' ||
+        mimeType === 'application/vnd.google-apps.spreadsheet'
+      ) {
+        const exportMime =
+          mimeType === 'application/vnd.google-apps.spreadsheet' ? 'text/csv' : 'text/plain';
+        const resp = await fetch(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+            fileId
+          )}/export?mimeType=${encodeURIComponent(exportMime)}`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        if (!resp.ok) {
+          results.push({ id: fileId, name, mimeType, note: 'No se pudo exportar este documento de Google.' });
+          continue;
+        }
+        const text = (await resp.text()).trim().slice(0, 14000);
+        results.push({ id: fileId, name, mimeType, textContent: text });
+        continue;
+      }
+
+      // PDF documents (sent natively to Gemini inlineData, max 2 PDFs & <= 6 MB each)
+      if (mimeType === 'application/pdf' || lowerName.endsWith('.pdf')) {
+        if (pdfCount >= 2) {
+          results.push({
+            id: fileId,
+            name,
+            mimeType,
+            note: 'Omitido: máximo 2 PDFs binarios por generación.',
+          });
+          continue;
+        }
+        if (sizeBytes > 6 * 1024 * 1024) {
+          results.push({
+            id: fileId,
+            name,
+            mimeType,
+            note: 'Omitido: el PDF supera los 6 MB permitidos para lectura directa.',
+          });
+          continue;
+        }
+        const resp = await fetch(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+            fileId
+          )}?alt=media&supportsAllDrives=true`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        if (!resp.ok) {
+          results.push({ id: fileId, name, mimeType, note: 'No se pudo descargar el PDF.' });
+          continue;
+        }
+        const buf = Buffer.from(await resp.arrayBuffer());
+        if (buf.length > 6 * 1024 * 1024) {
+          results.push({ id: fileId, name, mimeType, note: 'PDF supera 6 MB.' });
+          continue;
+        }
+        pdfCount += 1;
+        results.push({
+          id: fileId,
+          name,
+          mimeType: 'application/pdf',
+          inlineBase64: buf.toString('base64'),
+          inlineMimeType: 'application/pdf',
+        });
+        continue;
+      }
+
+      // HTML / Text / JSON / CSV / Markdown
+      const isTextLike =
+        mimeType.startsWith('text/') ||
+        mimeType === 'application/json' ||
+        /\.(txt|md|json|csv|html|htm)$/i.test(lowerName);
+
+      if (isTextLike) {
+        if (sizeBytes > 2 * 1024 * 1024) {
+          results.push({ id: fileId, name, mimeType, note: 'Archivo de texto supera 2 MB.' });
+          continue;
+        }
+        const resp = await fetch(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+            fileId
+          )}?alt=media&supportsAllDrives=true`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        if (!resp.ok) {
+          results.push({ id: fileId, name, mimeType, note: 'No se pudo leer el contenido del archivo.' });
+          continue;
+        }
+        const rawText = await resp.text();
+        const cleaned =
+          mimeType === 'text/html' || /\.html?$/i.test(lowerName)
+            ? stripHtmlForContext(rawText)
+            : rawText.trim();
+        results.push({
+          id: fileId,
+          name,
+          mimeType,
+          textContent: cleaned.slice(0, 14000),
+        });
+        continue;
+      }
+
+      results.push({
+        id: fileId,
+        name,
+        mimeType,
+        note: 'Formato no soportado para lectura textual automática (usa Google Docs, Sheets, Slides, PDF, HTML, JSON, TXT o CSV).',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error leyendo archivo de Drive.';
+      results.push({
+        id: fileId,
+        name: fileId,
+        mimeType: 'application/octet-stream',
+        note: msg,
+      });
+    }
+  }
+
+  return results;
+}
+
 function inferDocCategory(name: string, folderPath: string): string {
   const s = `${name} ${folderPath}`.toLowerCase();
   if (s.includes('contrat') || s.includes('convenio') || s.includes('nda') || s.includes('legal')) {

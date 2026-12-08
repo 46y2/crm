@@ -23,6 +23,18 @@ export const CLIENT_CONTEXT_PRESETS: Record<string, ClientContext> = {
     environment:
       'Activos: fuerte identidad UC, ramas deportivas, infraestructura y familias socias. Competencia: tiempo libre familiar, clubes de colonia (CUBA, Regatas Lima, Pinheiros) y clubes de bienestar (David Lloyd, Life Time).',
   },
+  iplacex: {
+    id: 'iplacex',
+    crmCliente: 'IPLACEX',
+    client: 'IPLACEX',
+    industry: 'Educación Superior Técnico-Profesional 100% Online',
+    horizon: 'Convenio 120 días (Dic 2026 – Mar 2027) · Piloto S1 2027 (16 semanas) · PDEI 2027–2030',
+    sponsor: 'Agustín de la Cuesta (Prorrector IPLACEX) · Rectoría: Roberto Barriga Tapia',
+    challenge:
+      'Diseñar, priorizar y pilotar un Sistema de Beneficios Estudiantiles (Iniciativa I09 PDEI 2027-2030) para una comunidad >58.000 estudiantes adultos trabajadores (>95% 100% online asincrónicos), elevando sentido de pertenencia, retención 1er año (74,3% a 76,0%) y NPS (58 a >=60) sin subsidios insostenibles.',
+    environment:
+      '52.137 matriculados SIES 2025 (64 programas, 8 escuelas, acreditación CNA y DEAC hasta 2030). >75% mayores de 25 años, >60% en regiones fuera de RM. Deserción acumulada >40% al 5° bimestre y ~3.000 retiros tempranos pre-clases. Validación financiera estricta por Vicerrectoría Económica y ejecución MVP S1 2027 vía landing SSO desacoplado hacia App Mi Iplacex.',
+  },
 };
 
 export function createBlankClientContext(): ClientContext {

@@ -26,7 +26,7 @@ export function DocumentHero({ spec, stage, metadata }: DocumentHeroProps) {
             <span aria-hidden="true" className="text-[var(--ink-muted)]">
               ·
             </span>
-            <span className="text-emerald-600 dark:text-emerald-400">{metadata.horizon}</span>
+            <span className="text-emerald-700 dark:text-emerald-400">{metadata.horizon}</span>
           </>
         )}
       </div>

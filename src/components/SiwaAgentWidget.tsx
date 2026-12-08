@@ -285,7 +285,7 @@ export const SiwaAgentWidget: React.FC<SiwaAgentWidgetProps> = ({
 
   if (!open) {
     return (
-      <div className="fixed bottom-24 right-3 md:bottom-4 md:right-6 z-40 group">
+      <div className="no-print fixed bottom-24 right-3 md:bottom-4 md:right-6 z-40 group">
         <button
           type="button"
           onClick={() => setOpen(true)}
@@ -312,7 +312,7 @@ export const SiwaAgentWidget: React.FC<SiwaAgentWidgetProps> = ({
   return (
     <section
       aria-label="Asistente IA Siwa"
-      className="fixed bottom-24 right-3 md:bottom-6 md:right-6 z-40 w-[calc(100vw-1.5rem)] sm:w-[430px] h-[min(640px,80vh)] rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl flex flex-col overflow-hidden"
+      className="no-print fixed bottom-24 right-3 md:bottom-6 md:right-6 z-40 w-[calc(100vw-1.5rem)] sm:w-[430px] h-[min(640px,80vh)] rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl flex flex-col overflow-hidden"
     >
       {/* Header */}
       <header className="px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-well)] flex items-center justify-between gap-2 shrink-0">

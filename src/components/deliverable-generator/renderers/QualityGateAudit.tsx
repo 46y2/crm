@@ -20,7 +20,7 @@ export const QualityGateAudit: React.FC<QualityGateAuditProps> = ({ spec }) => {
   };
 
   return (
-    <SemanticCard accent="emerald" className="print-break-inside-avoid p-5 sm:p-6 space-y-5">
+    <SemanticCard accent="emerald" className="p-5 sm:p-6 space-y-5">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
@@ -34,7 +34,7 @@ export const QualityGateAudit: React.FC<QualityGateAuditProps> = ({ spec }) => {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs sm:text-sm">
-        <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-4 space-y-3">
+        <div className="print-break-inside-avoid rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-4 space-y-3">
           <div className="font-bold text-[var(--ink-primary)]">Criterios de Calidad del Entregable</div>
           <ul className="space-y-2">
             {spec.qualityCriteria.map((criterion) => {
@@ -61,7 +61,7 @@ export const QualityGateAudit: React.FC<QualityGateAuditProps> = ({ spec }) => {
           </ul>
         </div>
 
-        <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-4 space-y-3">
+        <div className="print-break-inside-avoid rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] p-4 space-y-3">
           <div className="font-bold text-[var(--ink-primary)]">Red Flags a Auditar Antes de Cerrar</div>
           <ul className="space-y-2">
             {spec.redFlags.map((flag) => {

@@ -721,10 +721,10 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   };
 
   return (
-    <div className="min-h-screen flex bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+    <div className="min-h-screen flex bg-[var(--bg-canvas)] text-[var(--ink-primary)] print:block print:min-h-0">
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden md:block shrink-0 sticky top-0 h-screen transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] z-40 ${
+        className={`no-print hidden md:block shrink-0 sticky top-0 h-screen transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] z-40 ${
           sidebarCollapsed ? 'w-20' : 'w-64'
         }`}
       >
@@ -733,7 +733,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
 
       {/* Mobile Drawer Sidebar */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex">
+        <div className="no-print fixed inset-0 z-50 md:hidden flex">
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
@@ -743,9 +743,9 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
       )}
 
       {/* Main Column */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col print:block">
         {/* Sticky Header + Collapsible Cascading Filters */}
-        <header className="sticky top-0 z-30 bg-[var(--bg-canvas)]/92 backdrop-blur-md border-b border-[var(--border-subtle)]">
+        <header className="no-print sticky top-0 z-30 bg-[var(--bg-canvas)]/92 backdrop-blur-md border-b border-[var(--border-subtle)]">
           <div className="max-w-[1520px] mx-auto px-3 sm:px-6 lg:px-8 py-3">
             <div className="flex items-center justify-between gap-3">
               {/* Left: Mobile Menu + View Title */}
@@ -1019,7 +1019,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
         </header>
 
         {/* Main Content */}
-        <main className="flex-1 max-w-[1520px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
+        <main className="flex-1 max-w-[1520px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 print:p-0 print:max-w-none print:mx-0">
           {children}
         </main>
       </div>
