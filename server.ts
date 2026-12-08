@@ -87,6 +87,11 @@ import {
   runSiwaChatTurn,
   SiwaAgentError,
 } from './src/services/siwaAgentServer.ts';
+import {
+  DeliverableGeneratorError,
+  generateOutsideDeliverableWithGemini,
+  type GenerateDeliverableRequestBody,
+} from './src/services/deliverableGeneratorServer.ts';
 
 function extractWorkspaceToken(req: Request): string {
   const token = String(req.headers['x-workspace-token'] || '').trim();
@@ -917,6 +922,34 @@ async function startServer() {
       res.json({ message: `Documento "${created.titulo}" registrado.`, item: created, data });
     } catch (error: unknown) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Error creando entregable.' });
+    }
+  });
+
+  app.post('/api/crm/deliverables/generate', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      if (!actorHasModule(req, 'entregables') && !actorHasModule(req, 'proyectos')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al Generador de Documentos.' });
+        return;
+      }
+      const uid = req.user?.uid || req.crmActor?.email || 'anon';
+      if (!checkAgentRateLimit(uid)) {
+        res.status(429).json({
+          error: 'Has realizado muchas generaciones en poco tiempo. Espera unos minutos.',
+        });
+        return;
+      }
+      const payload = await generateOutsideDeliverableWithGemini(
+        (req.body || {}) as GenerateDeliverableRequestBody
+      );
+      res.json({ payload });
+    } catch (error: unknown) {
+      if (error instanceof DeliverableGeneratorError) {
+        res.status(error.status).json({ error: error.message, code: error.code });
+        return;
+      }
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Error inesperado al generar el entregable.',
+      });
     }
   });
 

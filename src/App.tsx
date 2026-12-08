@@ -144,6 +144,7 @@ export default function App() {
   });
 
   const [currentView, setCurrentView] = useState<NavViewId>('dashboard');
+  const [entregablesSubView, setEntregablesSubView] = useState<'documentos' | 'generador'>('documentos');
   const [filters, setFilters] = useState<GlobalFilters>(DEFAULT_FILTERS);
 
   // Firebase Auth + In-Memory Google Workspace OAuth State
@@ -1616,6 +1617,11 @@ export default function App() {
       <LayoutShell
         currentView={currentView}
         onSelectView={setCurrentView}
+        entregablesSubView={entregablesSubView}
+        onSelectEntregablesSubView={(sub) => {
+          setEntregablesSubView(sub);
+          setCurrentView('entregables');
+        }}
         theme={theme}
         onToggleTheme={handleToggleTheme}
         sidebarCollapsed={sidebarCollapsed}
@@ -1733,6 +1739,8 @@ export default function App() {
           <EntregablesView
             data={data}
             filters={filters}
+            subModule={entregablesSubView}
+            onSubModuleChange={setEntregablesSubView}
             isAuthenticated={isAuthenticated}
             hasWorkspaceToken={hasWorkspaceToken}
             allowedFolders={isAuthenticated ? authUser?.allowedFolders : undefined}
@@ -1746,6 +1754,10 @@ export default function App() {
             onDeleteEntregable={handleDeleteEntregable}
             onSyncDriveEntregables={handleSyncDriveEntregables}
             onCreateHito={handleCreateHito}
+            onUpdateHito={handleUpdateHito}
+            onUpdateProyecto={handleUpdateProyecto}
+            onNotify={pushToast}
+            currentUserNombre={authUser?.nombre || demoProfile.nombre}
             onSendToRoadmap={setRoadmapPreset}
           />
         )}
@@ -1764,6 +1776,7 @@ export default function App() {
             onSyncCalendar={handleSyncCalendar}
             onViewEntregable={(doc) => {
               setExternalViewerDoc(doc);
+              setEntregablesSubView('documentos');
               setCurrentView('entregables');
             }}
           />

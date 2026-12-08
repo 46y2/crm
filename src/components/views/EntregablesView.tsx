@@ -35,9 +35,12 @@ import {
   Entregable,
   GlobalFilters,
   Hito,
+  Proyecto,
   RoadmapLaneId,
   RoadmapPreset,
+  ToastItem,
 } from '../../types';
+import { DeliverableGeneratorWorkspace } from '../deliverable-generator/DeliverableGeneratorWorkspace';
 import {
   buildClienteSelectOptions,
   buildHitoPresetFromEntregable,
@@ -104,6 +107,12 @@ interface EntregablesViewProps {
   onDeleteEntregable: (id: string, trashDrive?: boolean) => Promise<void>;
   onSyncDriveEntregables: (clienteFilter?: string) => Promise<void>;
   onCreateHito: (payload: Omit<Hito, 'id'>) => Promise<void>;
+  onUpdateHito?: (id: string, updates: Partial<Hito>) => Promise<void>;
+  onUpdateProyecto?: (id: string, updates: Partial<Proyecto>) => Promise<void>;
+  onNotify?: (message: string, type?: ToastItem['type']) => void;
+  currentUserNombre?: string;
+  subModule?: 'documentos' | 'generador';
+  onSubModuleChange?: (sub: 'documentos' | 'generador') => void;
   onSendToRoadmap: (preset: RoadmapPreset) => void;
 }
 
@@ -425,8 +434,17 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
   onDeleteEntregable,
   onSyncDriveEntregables,
   onCreateHito,
+  onUpdateHito,
+  onUpdateProyecto,
+  onNotify,
+  currentUserNombre,
+  subModule: controlledSubModule,
+  onSubModuleChange,
   onSendToRoadmap,
 }) => {
+  const [localSubModule, setLocalSubModule] = useState<'documentos' | 'generador'>('documentos');
+  const subModule = controlledSubModule ?? localSubModule;
+  const setSubModule = onSubModuleChange ?? setLocalSubModule;
   const [estadoFilter, setEstadoFilter] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
@@ -1475,6 +1493,25 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5 pb-8">
+      {subModule === 'generador' ? (
+        <DeliverableGeneratorWorkspace
+          data={data}
+          filters={filters}
+          isAuthenticated={isAuthenticated}
+          hasWorkspaceToken={hasWorkspaceToken}
+          allowedFolders={allowedFolders}
+          currentUserNombre={currentUserNombre}
+          onReconnectWorkspace={onReconnectWorkspace}
+          onWorkspaceAuthExpired={onWorkspaceAuthExpired}
+          onCreateEntregable={onCreateEntregable}
+          onCreateHito={onCreateHito}
+          onUpdateHito={onUpdateHito}
+          onUpdateProyecto={onUpdateProyecto}
+          onNotify={onNotify}
+          onSavedToDocuments={() => setSubModule('documentos')}
+        />
+      ) : (
+        <>
       {/* Toolbar */}
       <ModuleHeaderCard
         accent="amber"
@@ -2039,6 +2076,8 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
           </div>
         )}
       </section>
+      )}
+        </>
       )}
 
       {/* CREATE ENTREGABLE MODAL */}

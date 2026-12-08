@@ -5,6 +5,8 @@ import {
   People as Users,
   ChatLeftText as MessageSquareText,
   FolderCheck,
+  Files,
+  FileEarmarkPlus,
   Diagram3 as GitBranch,
   Bank as Landmark,
   ChevronLeft,
@@ -53,6 +55,8 @@ import {
 interface LayoutShellProps {
   currentView: NavViewId;
   onSelectView: (view: NavViewId) => void;
+  entregablesSubView?: 'documentos' | 'generador';
+  onSelectEntregablesSubView?: (sub: 'documentos' | 'generador') => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
   sidebarCollapsed: boolean;
@@ -183,6 +187,8 @@ function renderWeatherIcon(conditionType?: string, isDaytime = true) {
 export const LayoutShell: React.FC<LayoutShellProps> = ({
   currentView,
   onSelectView,
+  entregablesSubView = 'documentos',
+  onSelectEntregablesSubView,
   theme,
   onToggleTheme,
   sidebarCollapsed,
@@ -209,7 +215,16 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [entregablesMenuOpen, setEntregablesMenuOpen] = useState(currentView === 'entregables');
+  const [collapsedSubmenuOpen, setCollapsedSubmenuOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
+  const collapsedSubmenuTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (currentView === 'entregables') {
+      setEntregablesMenuOpen(true);
+    }
+  }, [currentView]);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -221,6 +236,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
       if (e.key === 'Escape') {
         setProfileMenuOpen(false);
         setMobileMenuOpen(false);
+        setCollapsedSubmenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
@@ -385,34 +401,181 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
           </div>
 
           {/* Navigation */}
-          <nav className="p-2.5 space-y-1 overflow-x-hidden">
+          <nav className="p-2.5 space-y-1 relative">
             {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const active = currentView === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectView(item.id);
-                    if (isMobile) setMobileMenuOpen(false);
-                  }}
-                  title={collapsed ? item.label : undefined}
-                  className={`w-full flex items-center px-[21px] py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-strong)] shadow-xs'
-                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]/65 border border-transparent'
-                  }`}
-                >
-                  <Icon className={`w-4 h-4 shrink-0 text-[var(--ink-primary)] dark:text-[#fcf8f8] ${active ? '' : 'opacity-80'}`} />
-                  <span
-                    className={`truncate whitespace-nowrap overflow-hidden transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                      collapsed ? 'max-w-0 opacity-0 ml-0' : 'max-w-[175px] opacity-100 ml-3'
+              const isEntregablesItem = item.id === 'entregables';
+
+              if (!isEntregablesItem) {
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectView(item.id);
+                      if (isMobile) setMobileMenuOpen(false);
+                    }}
+                    title={collapsed ? item.label : undefined}
+                    className={`w-full flex items-center px-[21px] py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-strong)] shadow-xs'
+                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]/65 border border-transparent'
                     }`}
                   >
-                    {item.label}
-                  </span>
-                </button>
+                    <Icon className={`w-4 h-4 shrink-0 text-[var(--ink-primary)] dark:text-[#fcf8f8] ${active ? '' : 'opacity-80'}`} />
+                    <span
+                      className={`truncate whitespace-nowrap overflow-hidden transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        collapsed ? 'max-w-0 opacity-0 ml-0' : 'max-w-[175px] opacity-100 ml-3'
+                      }`}
+                    >
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              }
+
+              const subItems: Array<{
+                id: 'documentos' | 'generador';
+                label: string;
+                icon: React.ComponentType<{ className?: string }>;
+              }> = [
+                { id: 'documentos', label: 'Documentos', icon: Files },
+                { id: 'generador', label: 'Generación de Documentos', icon: FileEarmarkPlus },
+              ];
+
+              return (
+                <div
+                  key={item.id}
+                  className="relative"
+                  onMouseEnter={() => {
+                    if (!collapsed) return;
+                    if (collapsedSubmenuTimerRef.current) {
+                      window.clearTimeout(collapsedSubmenuTimerRef.current);
+                    }
+                    setCollapsedSubmenuOpen(true);
+                  }}
+                  onMouseLeave={() => {
+                    if (!collapsed) return;
+                    collapsedSubmenuTimerRef.current = window.setTimeout(() => {
+                      setCollapsedSubmenuOpen(false);
+                    }, 150);
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (collapsed) {
+                        setCollapsedSubmenuOpen((prev) => !prev);
+                        onSelectView('entregables');
+                      } else {
+                        if (currentView !== 'entregables') {
+                          setEntregablesMenuOpen(true);
+                          onSelectView('entregables');
+                        } else {
+                          setEntregablesMenuOpen((prev) => !prev);
+                        }
+                      }
+                    }}
+                    title={collapsed ? item.label : undefined}
+                    className={`w-full flex items-center justify-between px-[21px] py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-strong)] shadow-xs'
+                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]/65 border border-transparent'
+                    }`}
+                  >
+                    <span className="flex items-center min-w-0">
+                      <Icon className={`w-4 h-4 shrink-0 text-[var(--ink-primary)] dark:text-[#fcf8f8] ${active ? '' : 'opacity-80'}`} />
+                      <span
+                        className={`truncate whitespace-nowrap overflow-hidden transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                          collapsed ? 'max-w-0 opacity-0 ml-0' : 'max-w-[140px] opacity-100 ml-3'
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                    </span>
+                    {!collapsed && (
+                      entregablesMenuOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5 shrink-0 text-[var(--ink-muted)]" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0 text-[var(--ink-muted)]" />
+                      )
+                    )}
+                  </button>
+
+                  {/* Expanded Sidebar Nested Submenu */}
+                  {!collapsed && entregablesMenuOpen && (
+                    <div className="ml-[28px] pl-3 mt-1 border-l border-[var(--border-subtle)] space-y-0.5">
+                      {subItems.map((sub) => {
+                        const subActive = active && entregablesSubView === sub.id;
+                        const SubIcon = sub.icon;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => {
+                              onSelectEntregablesSubView?.(sub.id);
+                              if (isMobile) setMobileMenuOpen(false);
+                            }}
+                            className={`w-full flex items-center gap-2 text-left px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer ${
+                              subActive
+                                ? 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-semibold border border-[var(--border-subtle)] shadow-xs'
+                                : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]/60 font-medium border border-transparent'
+                            }`}
+                          >
+                            <SubIcon
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                subActive
+                                  ? 'text-indigo-600 dark:text-[#BFB2EA]'
+                                  : 'text-[var(--ink-muted)]'
+                              }`}
+                            />
+                            <span className="truncate">{sub.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Collapsed Sidebar Floating Submenu Popover */}
+                  {collapsed && collapsedSubmenuOpen && (
+                    <div
+                      className="absolute left-full top-0 ml-2 w-56 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl p-2 z-50 space-y-1"
+                    >
+                      <div className="px-2.5 py-1.5 text-[11px] font-bold text-[var(--ink-muted)] border-b border-[var(--border-subtle)] mb-1">
+                        {item.label}
+                      </div>
+                      {subItems.map((sub) => {
+                        const subActive = active && entregablesSubView === sub.id;
+                        const SubIcon = sub.icon;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => {
+                              onSelectEntregablesSubView?.(sub.id);
+                              setCollapsedSubmenuOpen(false);
+                            }}
+                            className={`w-full flex items-center gap-2 text-left px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer ${
+                              subActive
+                                ? 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-semibold border border-[var(--border-subtle)]'
+                                : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]/70 font-medium'
+                            }`}
+                          >
+                            <SubIcon
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                subActive
+                                  ? 'text-indigo-600 dark:text-[#BFB2EA]'
+                                  : 'text-[var(--ink-muted)]'
+                              }`}
+                            />
+                            <span className="truncate">{sub.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </nav>
@@ -599,11 +762,19 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                   <div className="flex items-center gap-2">
                     <currentNav.icon className="w-4 h-4 shrink-0 text-[var(--ink-primary)] dark:text-[#fcf8f8]" />
                     <h1 className="text-sm sm:text-lg font-extrabold tracking-tight text-[var(--ink-primary)] truncate">
-                      {currentNav.label}
+                      {currentView === 'entregables'
+                        ? `Entregables & Drive · ${
+                            entregablesSubView === 'generador'
+                              ? 'Generación de Documentos'
+                              : 'Documentos'
+                          }`
+                        : currentNav.label}
                     </h1>
                   </div>
                   <p className="text-[11px] sm:text-xs text-[var(--ink-secondary)] truncate hidden sm:block">
-                    {currentNav.shortDesc}
+                    {currentView === 'entregables' && entregablesSubView === 'generador'
+                      ? 'Generación asistida de entregables Framework Outside Co. e integración directa con Google Drive'
+                      : currentNav.shortDesc}
                   </p>
                 </div>
               </div>

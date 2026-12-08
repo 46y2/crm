@@ -1,6 +1,17 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --color-outside-ink: #201C2D;
+  --color-outside-lavender: #BFB2EA;
+  --color-outside-lime: #E4F497;
+  --color-outside-canvas: #FAF9F5;
+  --color-outside-stone: #F0EFEB;
+  --color-outside-alabaster: #EFEDF2;
+  --color-outside-border: #D8D4DE;
+  --color-outside-muted: #5A546E;
+}
+
 @layer base {
   :root {
     color-scheme: light;
@@ -229,4 +240,58 @@
   background-color: #ffffff;
   opacity: 0.08;
 }
+
+/* Outside Co. Editorial Deliverable Generator tokens & print support */
+.outside-grid-bg {
+  background-image:
+    radial-gradient(circle at 88% 18%, rgba(191, 178, 234, 0.18) 0%, transparent 45%),
+    radial-gradient(circle at 12% 85%, rgba(228, 244, 151, 0.14) 0%, transparent 42%);
+}
+
+.code-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.code-scroll::-webkit-scrollbar-track {
+  background: #171421;
+}
+
+.code-scroll::-webkit-scrollbar-thumb {
+  background: #3B3552;
+  border-radius: 6px;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm 14mm 16mm 14mm;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-header {
+    display: flex !important;
+  }
+
+  .print-break-inside-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .hero-card {
+    background: #201C2D !important;
+    color: #FAF9F5 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .badge-print {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
 

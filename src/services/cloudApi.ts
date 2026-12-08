@@ -740,3 +740,36 @@ export async function fetchGlobalAuditLogs(params: {
   const qStr = qs.toString();
   return apiFetch<GlobalAuditResponse>(`/api/crm/audit${qStr ? `?${qStr}` : ''}`);
 }
+
+/* ============================================================================
+   OUTSIDE DELIVERABLE AI GENERATOR
+============================================================================ */
+export async function generateCloudDeliverable(body: {
+  spec: {
+    id: string;
+    title: string;
+    version: string;
+    purpose: string;
+    questionAnswered: string;
+    guidingPrinciple: string;
+    redFlags: string[];
+    defaultPayload: Record<string, unknown>;
+  };
+  stage: {
+    code: string;
+    name: string;
+  };
+  clientContext: {
+    client: string;
+    industry: string;
+    horizon: string;
+    sponsor: string;
+    challenge: string;
+    environment: string;
+  };
+}): Promise<{ payload: Record<string, unknown> }> {
+  return apiFetch<{ payload: Record<string, unknown> }>('/api/crm/deliverables/generate', {
+    method: 'POST',
+    body,
+  });
+}
