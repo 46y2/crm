@@ -478,13 +478,19 @@ export interface BuildOutsideHtmlParams {
   };
 }
 
-export function buildOutsideDeliverableHtml({
+function buildDeliverableFragment({
   spec,
   stage,
   payload,
   frameworkStageLabel,
   crmMeta,
-}: BuildOutsideHtmlParams): string {
+}: BuildOutsideHtmlParams): {
+  title: string;
+  dateStr: string;
+  cliente: string;
+  owner: string;
+  fragmentHtml: string;
+} {
   const meta = payload.metadata || {};
   const title = meta.title || spec.title;
   const subtitle = meta.subtitle || spec.purpose;
@@ -560,12 +566,56 @@ export function buildOutsideDeliverableHtml({
       </div>
     </section>`;
 
+  const crmBarHtml =
+    crmMeta && (crmMeta.proyecto || crmMeta.estadoDoc || crmMeta.version || crmMeta.carpetaDrive)
+      ? `<div class="crm-bar">
+          ${crmMeta.proyecto ? `<span class="crm-chip"><strong>Proyecto:</strong> ${escapeHtml(crmMeta.proyecto)}</span>` : ''}
+          ${crmMeta.version ? `<span class="crm-chip"><strong>Versión:</strong> ${escapeHtml(crmMeta.version)}</span>` : ''}
+          ${crmMeta.estadoDoc ? `<span class="crm-chip"><strong>Estado:</strong> ${escapeHtml(crmMeta.estadoDoc)}</span>` : ''}
+          ${crmMeta.carpetaDrive ? `<span class="crm-chip"><strong>Carpeta Drive:</strong> ${escapeHtml(crmMeta.carpetaDrive)}</span>` : ''}
+        </div>`
+      : '';
+
+  const fragmentHtml = `
+    <header class="hero">
+      <div class="hero-eyebrow">
+        ${escapeHtml(stageBadge)} · ${escapeHtml(meta.deliverable || `${spec.title} ${spec.version}`)}
+        ${meta.horizon ? ` · <span class="lime">${escapeHtml(meta.horizon)}</span>` : ''}
+      </div>
+      <h1>${escapeHtml(title)}</h1>
+      ${subtitle ? `<p class="hero-sub">${escapeHtml(subtitle)}</p>` : ''}
+      <div class="hero-meta">
+        <div class="hero-meta-items">
+          ${cliente ? `<div><strong>Cliente:</strong> ${escapeHtml(cliente)}</div>` : ''}
+          <div><strong>Fecha:</strong> ${escapeHtml(dateStr)}</div>
+          <div><strong>Responsable:</strong> ${escapeHtml(owner)}</div>
+          ${frameworkStageLabel ? `<div><strong>Etapa CRM:</strong> ${escapeHtml(frameworkStageLabel)}</div>` : ''}
+        </div>
+        <div class="hero-principle">${escapeHtml(spec.guidingPrinciple)}</div>
+      </div>
+    </header>
+    ${crmBarHtml}
+    ${sectionsHtml}
+    ${qualityHtml}
+    <footer class="doc-footer">
+      <span>Generado con Outside Co. Framework V2.2 · ${escapeHtml(spec.code)} (${escapeHtml(spec.title)})</span>
+      <span>${escapeHtml(dateStr)}</span>
+    </footer>`;
+
+  return { title, dateStr, cliente, owner, fragmentHtml };
+}
+
+function wrapEditorialHtmlShell(
+  pageTitle: string,
+  toolbarLabel: string,
+  contentHtml: string
+): string {
   return `<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${escapeHtml(title)} · Outside Co.</title>
+  <title>${escapeHtml(pageTitle)} · Outside Co.</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -961,6 +1011,38 @@ export function buildOutsideDeliverableHtml({
       cursor: pointer;
       font-family: inherit;
     }
+    .print-page-break {
+      break-before: page;
+      page-break-before: always;
+    }
+    .toc-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+    @media (max-width: 680px) {
+      .toc-grid { grid-template-columns: 1fr; }
+    }
+    .toc-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #FFFFFF;
+      border: 1px solid #D8D4DE;
+      text-decoration: none;
+      color: #201C2D;
+      font-size: 12.5px;
+    }
+    .toc-item:hover { border-color: #4F46E5; }
+    .toc-code {
+      font-weight: 800;
+      color: #4F46E5;
+      font-size: 11px;
+    }
     @page {
       size: A4 portrait;
       margin: 14mm 14mm 16mm 14mm;
@@ -973,53 +1055,413 @@ export function buildOutsideDeliverableHtml({
         print-color-adjust: exact;
       }
       .print-toolbar { display: none !important; }
-      .grid-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-cards, .toc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
   </style>
 </head>
 <body>
   <main class="doc-container">
     <div class="print-toolbar">
-      <span><strong>${escapeHtml(spec.code)} · ${escapeHtml(spec.title)}</strong> — Listo para imprimir o guardar como PDF</span>
+      <span><strong>${escapeHtml(toolbarLabel)}</strong> — Listo para imprimir o guardar como PDF</span>
       <button type="button" onclick="window.print()">Imprimir / Guardar PDF</button>
     </div>
-    <header class="hero">
-      <div class="hero-eyebrow">
-        ${escapeHtml(stageBadge)} · ${escapeHtml(meta.deliverable || `${spec.title} ${spec.version}`)}
-        ${meta.horizon ? ` · <span class="lime">${escapeHtml(meta.horizon)}</span>` : ''}
-      </div>
-      <h1>${escapeHtml(title)}</h1>
-      ${subtitle ? `<p class="hero-sub">${escapeHtml(subtitle)}</p>` : ''}
-      <div class="hero-meta">
-        <div class="hero-meta-items">
-          ${cliente ? `<div><strong>Cliente:</strong> ${escapeHtml(cliente)}</div>` : ''}
-          <div><strong>Fecha:</strong> ${escapeHtml(dateStr)}</div>
-          <div><strong>Responsable:</strong> ${escapeHtml(owner)}</div>
-          ${frameworkStageLabel ? `<div><strong>Etapa CRM:</strong> ${escapeHtml(frameworkStageLabel)}</div>` : ''}
-        </div>
-        <div class="hero-principle">${escapeHtml(spec.guidingPrinciple)}</div>
-      </div>
-    </header>
-
-    ${
-      crmMeta && (crmMeta.proyecto || crmMeta.estadoDoc || crmMeta.version || crmMeta.carpetaDrive)
-        ? `<div class="crm-bar">
-            ${crmMeta.proyecto ? `<span class="crm-chip"><strong>Proyecto:</strong> ${escapeHtml(crmMeta.proyecto)}</span>` : ''}
-            ${crmMeta.version ? `<span class="crm-chip"><strong>Versión:</strong> ${escapeHtml(crmMeta.version)}</span>` : ''}
-            ${crmMeta.estadoDoc ? `<span class="crm-chip"><strong>Estado:</strong> ${escapeHtml(crmMeta.estadoDoc)}</span>` : ''}
-            ${crmMeta.carpetaDrive ? `<span class="crm-chip"><strong>Carpeta Drive:</strong> ${escapeHtml(crmMeta.carpetaDrive)}</span>` : ''}
-          </div>`
-        : ''
-    }
-
-    ${sectionsHtml}
-    ${qualityHtml}
-
-    <footer class="doc-footer">
-      <span>Generado con Outside Co. Framework V2.2 · ${escapeHtml(spec.code)} (${escapeHtml(spec.title)})</span>
-      <span>${escapeHtml(dateStr)}</span>
-    </footer>
+    ${contentHtml}
   </main>
 </body>
 </html>`;
 }
+
+export function buildOutsideDeliverableHtml(params: BuildOutsideHtmlParams): string {
+  const { title, fragmentHtml } = buildDeliverableFragment(params);
+  return wrapEditorialHtmlShell(
+    title,
+    `${params.spec.code} · ${params.spec.title}`,
+    fragmentHtml
+  );
+}
+
+export function buildAllOutsideDeliverablesHtml(params: {
+  items: BuildOutsideHtmlParams[];
+  clientName?: string;
+  horizon?: string;
+  sponsor?: string;
+  owner?: string;
+}): string {
+  const cliente = params.clientName || 'Proyecto Outside Co.';
+  const dateStr = new Date().toISOString().slice(0, 10);
+  const tocHtml = `
+    <header class="hero">
+      <div class="hero-eyebrow">
+        DOSSIER CONSOLIDADO · FRAMEWORK OUTSIDE V2.2
+        ${params.horizon ? ` · <span class="lime">${escapeHtml(params.horizon)}</span>` : ''}
+      </div>
+      <h1>Compendio de Entregables: ${escapeHtml(cliente)}</h1>
+      <p class="hero-sub">Documento maestro consolidado con los ${params.items.length} entregables estratégicos del proyecto ordenados por etapa metodológica.</p>
+      <div class="hero-meta">
+        <div class="hero-meta-items">
+          <div><strong>Cliente:</strong> ${escapeHtml(cliente)}</div>
+          ${params.sponsor ? `<div><strong>Mandante:</strong> ${escapeHtml(params.sponsor)}</div>` : ''}
+          <div><strong>Fecha:</strong> ${escapeHtml(dateStr)}</div>
+          <div><strong>Responsable:</strong> ${escapeHtml(params.owner || 'OUTSIDE CO.')}</div>
+        </div>
+        <div class="hero-principle">${params.items.length} entregables listos para impresión continua</div>
+      </div>
+    </header>
+    <section class="card" style="margin-bottom:26px;">
+      <div class="section-eyebrow">Índice del Dossier</div>
+      <h2 class="section-title" style="margin-bottom:4px;">Entregables Incluidos (${params.items.length})</h2>
+      <div class="toc-grid">
+        ${params.items
+          .map(
+            (item) => `
+          <a href="#doc-${escapeHtml(item.spec.id)}" class="toc-item">
+            <div>
+              <div class="toc-code">${escapeHtml(item.stage.code)} · ${escapeHtml(item.spec.code)}</div>
+              <div style="font-weight:700;">${escapeHtml(item.spec.title)}</div>
+            </div>
+            <span style="font-size:11px;color:#5A546E;">${escapeHtml(item.spec.version)}</span>
+          </a>`
+          )
+          .join('')}
+      </div>
+    </section>
+  `;
+
+  const docsHtml = params.items
+    .map((item) => {
+      const { fragmentHtml } = buildDeliverableFragment(item);
+      return `<article id="doc-${escapeHtml(item.spec.id)}" class="print-page-break">${fragmentHtml}</article>`;
+    })
+    .join('\n');
+
+  return wrapEditorialHtmlShell(
+    `Dossier Completo · ${cliente}`,
+    `Dossier Completo · ${cliente} (${params.items.length} entregables)`,
+    `${tocHtml}\n${docsHtml}`
+  );
+}
+
+function renderGdocValueHtml(value: unknown, depth = 0): string {
+  if (value === null || value === undefined || value === '') {
+    return '<span style="color:#5A546E;">—</span>';
+  }
+  if (typeof value !== 'object') {
+    return `<p style="margin:4px 0 8px;color:#201C2D;font-size:10.5pt;line-height:1.45;">${formatScalar(value)}</p>`;
+  }
+
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      return '<p style="margin:4px 0 8px;color:#5A546E;font-style:italic;">Sin registros todavía para esta sección.</p>';
+    }
+    if (value.every((item) => typeof item !== 'object' || item === null)) {
+      return `<ul style="margin:4px 0 10px;padding-left:20px;color:#201C2D;">${value
+        .map((item) => `<li style="margin-bottom:4px;">${formatScalar(item)}</li>`)
+        .join('')}</ul>`;
+    }
+    if (value.every(isObjectRecord)) {
+      return value
+        .map((obj, idx) => {
+          const entries = Object.entries(obj).filter(
+            ([, v]) => v !== undefined && v !== null && v !== ''
+          );
+          const idEntry = entries.find(([k]) => k === 'id');
+          const titleEntry = entries.find(([k]) => TITLE_KEYS.includes(k)) || entries[0];
+          const metaEntry = entries.find(([k]) => SECONDARY_META_KEYS.includes(k));
+          const titleStr = String(titleEntry ? titleEntry[1] : `Elemento ${idx + 1}`);
+          const headerParts = [
+            metaEntry ? String(metaEntry[1]) : '',
+            idEntry ? String(idEntry[1]) : '',
+          ]
+            .filter(Boolean)
+            .join(' · ');
+          const rest = entries.filter(
+            ([k]) => k !== titleEntry?.[0] && k !== metaEntry?.[0] && k !== idEntry?.[0]
+          );
+
+          return `
+            <table style="width:100%;border-collapse:collapse;margin:8px 0 12px;">
+              <thead>
+                <tr>
+                  <th colspan="2" style="background:#EFEDF2;border:1px solid #D8D4DE;padding:8px 10px;text-align:left;color:#201C2D;font-size:10.5pt;">
+                    ${headerParts ? `<div style="font-size:8.5pt;color:#4F46E5;font-weight:bold;margin-bottom:2px;">${escapeHtml(headerParts)}</div>` : ''}
+                    <strong>${escapeHtml(titleStr)}</strong>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rest
+                  .map(([k, v]) => {
+                    const renderedVal =
+                      Array.isArray(v) && v.every((x) => typeof x !== 'object' || x === null)
+                        ? v.length > 0
+                          ? v.map((x) => formatScalar(x)).join(' · ')
+                          : 'Pendiente'
+                        : typeof v === 'object' && v !== null
+                        ? renderGdocValueHtml(v, depth + 1)
+                        : formatScalar(v);
+                    return `
+                      <tr>
+                        <td style="width:28%;border:1px solid #D8D4DE;padding:6px 10px;background:#FAF9F5;font-weight:bold;color:#201C2D;vertical-align:top;font-size:9.5pt;">
+                          ${escapeHtml(formatKeyLabel(k))}
+                        </td>
+                        <td style="width:72%;border:1px solid #D8D4DE;padding:6px 10px;color:#3F3A52;vertical-align:top;font-size:9.5pt;">
+                          ${renderedVal}
+                        </td>
+                      </tr>`;
+                  })
+                  .join('')}
+              </tbody>
+            </table>`;
+        })
+        .join('');
+    }
+    return value.map((item) => renderGdocValueHtml(item, depth + 1)).join('');
+  }
+
+  const obj = value as Record<string, unknown>;
+  const entries = Object.entries(obj).filter(([, v]) => v !== undefined && v !== null && v !== '');
+  if (entries.length === 0) return '<p style="color:#5A546E;">—</p>';
+
+  return `
+    <table style="width:100%;border-collapse:collapse;margin:8px 0 12px;">
+      <tbody>
+        ${entries
+          .map(
+            ([k, v]) => `
+            <tr>
+              <td style="width:30%;border:1px solid #D8D4DE;padding:7px 10px;background:#FAF9F5;font-weight:bold;color:#201C2D;vertical-align:top;font-size:9.5pt;">
+                ${escapeHtml(formatKeyLabel(k))}
+              </td>
+              <td style="width:70%;border:1px solid #D8D4DE;padding:7px 10px;color:#3F3A52;vertical-align:top;font-size:9.5pt;">
+                ${renderGdocValueHtml(v, depth + 1)}
+              </td>
+            </tr>`
+          )
+          .join('')}
+      </tbody>
+    </table>`;
+}
+
+export function buildOutsideDeliverableGoogleDocHtml({
+  spec,
+  stage,
+  payload,
+  frameworkStageLabel,
+  crmMeta,
+}: BuildOutsideHtmlParams): string {
+  const meta = payload.metadata || {};
+  const title = meta.title || spec.title;
+  const subtitle = meta.subtitle || spec.purpose;
+  const stageBadge = meta.frameworkStage || `${stage.code} · ${stage.name}`;
+  const cliente = crmMeta?.cliente || meta.client || '';
+  const owner = crmMeta?.responsable || meta.owner || 'OUTSIDE CO.';
+  const dateStr = meta.date || new Date().toISOString().slice(0, 10);
+
+  const metaRows: Array<[string, string]> = [
+    ['Etapa Framework', stageBadge],
+    ['Entregable', `${spec.code} · ${spec.title} (${spec.version})`],
+    ...(cliente ? [['Cliente', cliente] as [string, string]] : []),
+    ...(crmMeta?.proyecto ? [['Proyecto', crmMeta.proyecto] as [string, string]] : []),
+    ...(meta.horizon ? [['Horizonte', meta.horizon] as [string, string]] : []),
+    ['Fecha', dateStr],
+    ['Responsable', owner],
+    ...(frameworkStageLabel ? [['Etapa CRM', frameworkStageLabel] as [string, string]] : []),
+    ...(crmMeta?.estadoDoc ? [['Estado', crmMeta.estadoDoc] as [string, string]] : []),
+    ...(crmMeta?.version ? [['Versión', crmMeta.version] as [string, string]] : []),
+    ['Principio Rector', spec.guidingPrinciple],
+  ];
+
+  const sectionsHtml = Object.entries(payload)
+    .filter(([key]) => key !== 'metadata' && key !== 'deliverableType')
+    .map(([key, value]) => {
+      const desc = SECTION_DESCRIPTIONS[key];
+      const sectionHeading = `
+        <h2 style="margin:22px 0 4px;padding-bottom:4px;border-bottom:2px solid #201C2D;color:#201C2D;font-size:14pt;">
+          ${escapeHtml(formatKeyLabel(key))}
+        </h2>
+        ${desc ? `<p style="margin:4px 0 10px;color:#5A546E;font-size:9.5pt;">${escapeHtml(desc)}</p>` : ''}
+      `;
+
+      if (key === 'positioningMap' && isObjectRecord(value)) {
+        const map = value as unknown as PositioningMapData;
+        const nodes = Array.isArray(map.nodes) ? map.nodes : [];
+        return `
+          ${sectionHeading}
+          ${map.subtitle ? `<p style="margin:4px 0 8px;color:#5A546E;">${escapeHtml(map.subtitle)}</p>` : ''}
+          <p style="margin:4px 0 8px;font-size:9.5pt;color:#5A546E;">
+            <strong>Eje X:</strong> ${escapeHtml(map.xAxis?.left || 'Izquierda')} → ${escapeHtml(map.xAxis?.right || 'Derecha')} ·
+            <strong>Eje Y:</strong> ${escapeHtml(map.yAxis?.bottom || 'Inferior')} → ${escapeHtml(map.yAxis?.top || 'Superior')}
+          </p>
+          <table style="width:100%;border-collapse:collapse;margin:8px 0 12px;">
+            <thead>
+              <tr style="background:#201C2D;color:#FFFFFF;">
+                <th style="border:1px solid #201C2D;padding:7px 10px;text-align:left;">Actor / Competidor</th>
+                <th style="border:1px solid #201C2D;padding:7px 10px;text-align:left;">Eje X</th>
+                <th style="border:1px solid #201C2D;padding:7px 10px;text-align:left;">Eje Y</th>
+                <th style="border:1px solid #201C2D;padding:7px 10px;text-align:left;">Observación</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${nodes
+                .map(
+                  (n) => `
+                  <tr style="${n.isClient ? 'background:#EFEDF2;font-weight:bold;' : ''}">
+                    <td style="border:1px solid #D8D4DE;padding:6px 10px;">${escapeHtml(n.name)}${n.clientBadge ? ` (${escapeHtml(n.clientBadge)})` : ''}</td>
+                    <td style="border:1px solid #D8D4DE;padding:6px 10px;">${escapeHtml(n.x)}</td>
+                    <td style="border:1px solid #D8D4DE;padding:6px 10px;">${escapeHtml(n.y)}</td>
+                    <td style="border:1px solid #D8D4DE;padding:6px 10px;">${escapeHtml(n.statusNote || '—')}</td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+          ${map.footerNote ? `<p style="margin:6px 0 10px;font-size:9.5pt;color:#5A546E;"><strong>Nota:</strong> ${escapeHtml(map.footerNote)}</p>` : ''}`;
+      }
+
+      if (key === 'launchTimeline' && value) {
+        if (Array.isArray(value)) {
+          return `${sectionHeading}${renderGdocValueHtml(value, 0)}`;
+        }
+        const tl = value as LaunchTimelineData;
+        const periods = tl.periods || [];
+        const tracks = tl.tracks || [];
+        return `
+          ${sectionHeading}
+          <table style="width:100%;border-collapse:collapse;margin:8px 0 12px;">
+            <thead>
+              <tr style="background:#201C2D;color:#FFFFFF;">
+                <th style="border:1px solid #201C2D;padding:7px 10px;text-align:left;">Frente / Etapa</th>
+                <th style="border:1px solid #201C2D;padding:7px 10px;text-align:left;">Responsable</th>
+                <th style="border:1px solid #201C2D;padding:7px 10px;text-align:left;">Ventana (${escapeHtml(tl.timeUnitLabel || 'Períodos')})</th>
+                <th style="border:1px solid #201C2D;padding:7px 10px;text-align:left;">Hitos</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${tracks
+                .map((tr) => {
+                  const startLabel = periods[Math.max(0, tr.startPeriod - 1)] || `P${tr.startPeriod}`;
+                  const endLabel = periods[Math.max(0, tr.endPeriod - 1)] || `P${tr.endPeriod}`;
+                  return `
+                    <tr>
+                      <td style="border:1px solid #D8D4DE;padding:6px 10px;font-weight:bold;">${escapeHtml(tr.stageName)}</td>
+                      <td style="border:1px solid #D8D4DE;padding:6px 10px;">${escapeHtml(tr.owner || 'Por definir')}</td>
+                      <td style="border:1px solid #D8D4DE;padding:6px 10px;">${escapeHtml(`${startLabel} → ${endLabel}`)}</td>
+                      <td style="border:1px solid #D8D4DE;padding:6px 10px;">${escapeHtml((tr.milestones || []).join(' · ') || '—')}</td>
+                    </tr>`;
+                })
+                .join('')}
+            </tbody>
+          </table>`;
+      }
+
+      if (key === 'preDesignedKpiLibrary' && Array.isArray(value)) {
+        const cats = value as PreDesignedKpiCategory[];
+        return `
+          ${sectionHeading}
+          <table style="width:100%;border-collapse:collapse;margin:8px 0 12px;">
+            <thead>
+              <tr style="background:#201C2D;color:#FFFFFF;">
+                <th style="border:1px solid #201C2D;padding:7px 10px;text-align:left;">Categoría</th>
+                <th style="border:1px solid #201C2D;padding:7px 10px;text-align:left;">KPI</th>
+                <th style="border:1px solid #201C2D;padding:7px 10px;text-align:left;">Fórmula / Definición</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${cats
+                .flatMap((c) =>
+                  (c.kpis || []).map(
+                    (k) => `
+                    <tr>
+                      <td style="border:1px solid #D8D4DE;padding:6px 10px;font-weight:bold;">${escapeHtml(c.category)}</td>
+                      <td style="border:1px solid #D8D4DE;padding:6px 10px;">${escapeHtml(k.name)}</td>
+                      <td style="border:1px solid #D8D4DE;padding:6px 10px;">${escapeHtml(k.formula)}</td>
+                    </tr>`
+                  )
+                )
+                .join('')}
+            </tbody>
+          </table>`;
+      }
+
+      return `${sectionHeading}${renderGdocValueHtml(value, 0)}`;
+    })
+    .join('\n');
+
+  const qualityHtml = `
+    <h2 style="margin:24px 0 8px;padding-bottom:4px;border-bottom:2px solid #047857;color:#201C2D;font-size:14pt;">
+      Control de Calidad Framework Outside V2.2
+    </h2>
+    <table style="width:100%;border-collapse:collapse;margin:8px 0 12px;">
+      <thead>
+        <tr>
+          <th style="width:50%;background:#D1FAE5;border:1px solid #D8D4DE;padding:8px 10px;text-align:left;color:#065F46;">
+            Criterios de Calidad del Entregable
+          </th>
+          <th style="width:50%;background:#FFE4E6;border:1px solid #D8D4DE;padding:8px 10px;text-align:left;color:#9F1239;">
+            Red Flags a Auditar Antes de Cerrar
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="width:50%;border:1px solid #D8D4DE;padding:8px 10px;vertical-align:top;">
+            <ul style="margin:0;padding-left:18px;">
+              ${spec.qualityCriteria.map((c) => `<li style="margin-bottom:4px;">${escapeHtml(c)}</li>`).join('')}
+            </ul>
+          </td>
+          <td style="width:50%;border:1px solid #D8D4DE;padding:8px 10px;vertical-align:top;">
+            <ul style="margin:0;padding-left:18px;">
+              ${spec.redFlags.map((rf) => `<li style="margin-bottom:4px;">${escapeHtml(rf)}</li>`).join('')}
+            </ul>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <p style="margin:8px 0;font-size:9.5pt;color:#201C2D;">
+      <strong>Siguiente Salida:</strong> ${escapeHtml(spec.outputNext)} ·
+      <strong>Pregunta de Validación (${escapeHtml(stage.code)}):</strong> ${escapeHtml(stage.validationQuestion)}
+    </p>`;
+
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(title)}</title>
+</head>
+<body style="font-family:Arial,Helvetica,sans-serif;color:#201C2D;line-height:1.5;font-size:10.5pt;margin:0;padding:0;">
+  <table style="width:100%;border-collapse:collapse;margin-bottom:16px;">
+    <tr>
+      <td style="background:#201C2D;color:#FFFFFF;padding:18px 20px;">
+        <div style="color:#BFB2EA;font-size:9pt;font-weight:bold;margin-bottom:6px;">
+          ${escapeHtml(stageBadge)} · OUTSIDE CO. FRAMEWORK V2.2
+        </div>
+        <h1 style="margin:0 0 6px;color:#FFFFFF;font-size:20pt;line-height:1.2;">${escapeHtml(title)}</h1>
+        ${subtitle ? `<p style="margin:0;color:#EFEDF2;font-size:10.5pt;">${escapeHtml(subtitle)}</p>` : ''}
+      </td>
+    </tr>
+  </table>
+
+  <table style="width:100%;border-collapse:collapse;margin-bottom:18px;">
+    <tbody>
+      ${metaRows
+        .map(
+          ([k, v]) => `
+          <tr>
+            <td style="width:26%;border:1px solid #D8D4DE;padding:6px 10px;background:#F0EFEB;font-weight:bold;font-size:9.5pt;">${escapeHtml(k)}</td>
+            <td style="width:74%;border:1px solid #D8D4DE;padding:6px 10px;font-size:9.5pt;">${escapeHtml(v)}</td>
+          </tr>`
+        )
+        .join('')}
+    </tbody>
+  </table>
+
+  ${sectionsHtml}
+  ${qualityHtml}
+
+  <p style="margin-top:24px;padding-top:8px;border-top:1px solid #D8D4DE;color:#5A546E;font-size:8.5pt;">
+    Generado con Outside Co. Framework V2.2 · ${escapeHtml(spec.code)} (${escapeHtml(spec.title)}) · ${escapeHtml(dateStr)}
+  </p>
+</body>
+</html>`;
+}
+

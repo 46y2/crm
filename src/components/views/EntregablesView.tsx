@@ -80,6 +80,7 @@ interface EntregablesViewProps {
   filters: GlobalFilters;
   isAuthenticated: boolean;
   hasWorkspaceToken: boolean;
+  isAdmin?: boolean;
   allowedFolders?: string[];
   isSyncing?: boolean;
   externalViewerDoc?: Entregable | null;
@@ -423,6 +424,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
   filters,
   isAuthenticated,
   hasWorkspaceToken,
+  isAdmin = false,
   allowedFolders,
   isSyncing = false,
   externalViewerDoc,
@@ -1499,6 +1501,7 @@ export const EntregablesView: React.FC<EntregablesViewProps> = ({
           filters={filters}
           isAuthenticated={isAuthenticated}
           hasWorkspaceToken={hasWorkspaceToken}
+          isAdmin={isAdmin}
           allowedFolders={allowedFolders}
           currentUserNombre={currentUserNombre}
           onReconnectWorkspace={onReconnectWorkspace}

@@ -1163,6 +1163,7 @@ export default function App() {
     fileBase64?: string;
     fileName?: string;
     fileMimeType?: string;
+    targetDriveMimeType?: string;
     localPreviewUrl?: string;
   }) => {
     const nextId = generateNextId(data.entregables, 'DOC');
@@ -1205,6 +1206,7 @@ export default function App() {
       fileBase64: payload.fileBase64,
       fileName: payload.fileName,
       fileMimeType: payload.fileMimeType,
+      targetDriveMimeType: payload.targetDriveMimeType,
       fecha: TODAY_ISO,
       responsable: newDoc.responsable,
     };
@@ -1743,6 +1745,7 @@ export default function App() {
             onSubModuleChange={setEntregablesSubView}
             isAuthenticated={isAuthenticated}
             hasWorkspaceToken={hasWorkspaceToken}
+            isAdmin={isAdminUser}
             allowedFolders={isAuthenticated ? authUser?.allowedFolders : undefined}
             isSyncing={isSyncing}
             externalViewerDoc={externalViewerDoc}

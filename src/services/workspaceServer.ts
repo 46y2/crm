@@ -1095,6 +1095,7 @@ export async function uploadFileToDrive(
     fileName: string;
     fileMimeType: string;
     fileBase64: string;
+    targetDriveMimeType?: string;
     folderId?: string;
     projectDriveUrl?: string;
   }
@@ -1111,10 +1112,15 @@ export async function uploadFileToDrive(
   const boundary = `outside_crm_${crypto.randomBytes(12).toString('hex')}`;
   const cleanName = String(opts.fileName || 'archivo_crm').replace(/[\r\n"]/g, '_');
   const mimeType = String(opts.fileMimeType || 'application/octet-stream').replace(/[\r\n]/g, '');
-  const metadataPart = JSON.stringify({
+  const targetDriveMime = String(opts.targetDriveMimeType || '').replace(/[\r\n]/g, '').trim();
+  const metadataPayload: Record<string, unknown> = {
     name: cleanName,
     parents: [parentId],
-  });
+  };
+  if (targetDriveMime) {
+    metadataPayload.mimeType = targetDriveMime;
+  }
+  const metadataPart = JSON.stringify(metadataPayload);
 
   const fileBuffer = Buffer.from(opts.fileBase64, 'base64');
   const headerPart = Buffer.from(
@@ -1385,6 +1391,317 @@ export async function readDriveFilesForContext(
   }
 
   return results;
+}
+
+export async function readDriveJsonFile(
+  accessToken: string,
+  fileId: string,
+  opts?: {
+    actor?: CrmAccessContext;
+    allRootFolders?: DriveRootFolderConfig[];
+    visibleClientNames?: Set<string>;
+    visibleProjectDriveUrls?: string[];
+  }
+): Promise<{
+  driveFileId: string;
+  fileName: string;
+  driveUrl: string;
+  folderId: string;
+  folderName: string;
+  modifiedTime: string;
+  json: Record<string, unknown>;
+}> {
+  const cleanFileId = String(fileId || '').trim();
+  if (!cleanFileId) {
+    const err = new Error('Falta el identificador del archivo en Google Drive.') as Error & { status?: number };
+    err.status = 400;
+    throw err;
+  }
+
+  const allRootFolders =
+    opts?.allRootFolders && opts.allRootFolders.length
+      ? opts.allRootFolders
+      : await getOrInitializeDriveRootFolders();
+  const isAdmin = !opts?.actor || opts.actor.isAdmin;
+
+  if (!isAdmin) {
+    const actorAllowedSet = new Set((opts?.actor?.allowedFolders || []).map((f) => normalizeDriveName(f)));
+    const allowedRootFolders = allRootFolders.filter(
+      (rf) => actorAllowedSet.has(normalizeDriveName(rf.id)) || actorAllowedSet.has(normalizeDriveName(rf.name))
+    );
+    const scopeAll = opts?.actor?.scope !== 'assigned';
+    const { allowedAncestorIds } = await resolveAllowedDriveAncestors(accessToken, allowedRootFolders, {
+      scopeAll,
+      visibleClientNames: opts?.visibleClientNames,
+      visibleProjectDriveUrls: opts?.visibleProjectDriveUrls,
+    });
+    const allowed = await verifyDriveFolderDescendant(accessToken, cleanFileId, allowedAncestorIds);
+    if (!allowed) {
+      throw createFolderForbiddenError('No tienes permisos para leer archivos de esta carpeta de Google Drive.');
+    }
+  }
+
+  const meta = await googleFetchJson(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      cleanFileId
+    )}?fields=id,name,mimeType,size,parents,webViewLink,modifiedTime,trashed&supportsAllDrives=true`,
+    accessToken
+  );
+
+  if (meta.trashed) {
+    const err = new Error('El archivo seleccionado fue movido a la papelera en Google Drive.') as Error & {
+      status?: number;
+    };
+    err.status = 404;
+    throw err;
+  }
+  const mimeType = String(meta.mimeType || '');
+  if (mimeType === 'application/vnd.google-apps.folder') {
+    const err = new Error('El elemento seleccionado es una carpeta, no un archivo JSON.') as Error & { status?: number };
+    err.status = 400;
+    throw err;
+  }
+  const sizeBytes = Number(meta.size || 0);
+  if (sizeBytes > 5 * 1024 * 1024) {
+    const err = new Error('El archivo JSON supera el límite de 5 MB.') as Error & { status?: number };
+    err.status = 400;
+    throw err;
+  }
+
+  const resp = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      cleanFileId
+    )}?alt=media&supportsAllDrives=true`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (!resp.ok) {
+    const err = new Error('No se pudo descargar el contenido del archivo JSON desde Google Drive.') as Error & {
+      status?: number;
+    };
+    err.status = resp.status;
+    throw err;
+  }
+
+  const rawText = await resp.text();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    const err = new Error('El archivo seleccionado no contiene JSON válido.') as Error & { status?: number };
+    err.status = 400;
+    throw err;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    const err = new Error('El archivo JSON raíz debe ser un objeto válido.') as Error & { status?: number };
+    err.status = 400;
+    throw err;
+  }
+
+  const parents = Array.isArray(meta.parents) ? meta.parents.map(String) : [];
+  const parentFolderId = parents[0] || '';
+  const parentMeta = parentFolderId ? await resolveDriveFolderMeta(accessToken, parentFolderId) : null;
+  const driveUrl =
+    sanitizeHttpsUrl(meta.webViewLink) || `https://drive.google.com/file/d/${cleanFileId}/view`;
+
+  return {
+    driveFileId: cleanFileId,
+    fileName: String(meta.name || 'master.json'),
+    driveUrl,
+    folderId: parentFolderId,
+    folderName: parentMeta?.name || '',
+    modifiedTime: String(meta.modifiedTime || ''),
+    json: parsed as Record<string, unknown>,
+  };
+}
+
+export async function saveMasterJsonToDrive(
+  accessToken: string,
+  opts: {
+    clientName: string;
+    fileName?: string;
+    folderId?: string;
+    projectDriveUrl?: string;
+    existingFileId?: string;
+    confirmOverwrite?: boolean;
+    masterJson: Record<string, unknown>;
+    actor?: CrmAccessContext;
+    allRootFolders?: DriveRootFolderConfig[];
+    visibleClientNames?: Set<string>;
+    visibleProjectDriveUrls?: string[];
+  }
+): Promise<{
+  driveFileId: string;
+  driveUrl: string;
+  fileName: string;
+  folderId: string;
+  folderName: string;
+  overwritten: boolean;
+}> {
+  if (!opts.masterJson || typeof opts.masterJson !== 'object' || Array.isArray(opts.masterJson)) {
+    const err = new Error('El JSON Maestro debe ser un objeto válido.') as Error & { status?: number };
+    err.status = 400;
+    throw err;
+  }
+
+  const rawSlug = String(opts.clientName || 'proyecto-outside')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40);
+  const rawName = String(opts.fileName || `${rawSlug || 'outside'}-master.json`)
+    .replace(/[\r\n"/\\]/g, '_')
+    .trim();
+  const cleanName = rawName.toLowerCase().endsWith('.json') ? rawName : `${rawName}.json`;
+  const formattedJson = JSON.stringify(opts.masterJson, null, 2);
+
+  const allRootFolders =
+    opts.allRootFolders && opts.allRootFolders.length
+      ? opts.allRootFolders
+      : await getOrInitializeDriveRootFolders();
+  const isAdmin = !opts.actor || opts.actor.isAdmin;
+  const actorAllowedSet = new Set((opts.actor?.allowedFolders || []).map((f) => normalizeDriveName(f)));
+  const allowedRootFolders = isAdmin
+    ? allRootFolders
+    : allRootFolders.filter(
+        (rf) => actorAllowedSet.has(normalizeDriveName(rf.id)) || actorAllowedSet.has(normalizeDriveName(rf.name))
+      );
+  const scopeAll = isAdmin || opts.actor?.scope !== 'assigned';
+  const { allowedAncestorIds, clientesDriveFolderId } = await resolveAllowedDriveAncestors(
+    accessToken,
+    allowedRootFolders,
+    {
+      scopeAll,
+      visibleClientNames: opts.visibleClientNames,
+      visibleProjectDriveUrls: opts.visibleProjectDriveUrls,
+    }
+  );
+
+  if (!isAdmin && opts.actor?.scope === 'assigned') {
+    const cleanClient = normalizeDriveName(opts.clientName || '');
+    if (cleanClient && opts.visibleClientNames && !opts.visibleClientNames.has(cleanClient)) {
+      throw createFolderForbiddenError('Solo puedes guardar archivos Drive para clientes asignados.');
+    }
+  }
+
+  const existingId = String(opts.existingFileId || '').trim();
+  if (existingId) {
+    if (opts.confirmOverwrite !== true) {
+      const err = new Error(
+        'Debes confirmar explícitamente antes de sobrescribir el archivo existente en Google Drive.'
+      ) as Error & { status?: number };
+      err.status = 400;
+      throw err;
+    }
+    if (!isAdmin) {
+      const allowed = await verifyDriveFolderDescendant(accessToken, existingId, allowedAncestorIds);
+      if (!allowed) {
+        throw createFolderForbiddenError('No tienes permisos para actualizar este archivo en Google Drive.');
+      }
+    }
+
+    const boundary = `outside_crm_${crypto.randomBytes(12).toString('hex')}`;
+    const metadataPart = JSON.stringify({ name: cleanName });
+    const fileBuffer = Buffer.from(formattedJson, 'utf8');
+    const headerPart = Buffer.from(
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadataPart}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n`,
+      'utf8'
+    );
+    const footerPart = Buffer.from(`\r\n--${boundary}--`, 'utf8');
+    const body = Buffer.concat([headerPart, fileBuffer, footerPart]);
+
+    const resp = await fetch(
+      `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(
+        existingId
+      )}?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,webViewLink,parents,modifiedTime`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': `multipart/related; boundary=${boundary}`,
+        },
+        body,
+      }
+    );
+    const json = (await resp.json()) as Record<string, unknown>;
+    if (!resp.ok) {
+      const errObj = json.error as Record<string, unknown> | undefined;
+      const err = new Error(
+        String(errObj?.message || 'Error al actualizar el JSON Maestro en Google Drive.')
+      ) as Error & { status?: number };
+      err.status = resp.status;
+      throw err;
+    }
+
+    const parents = Array.isArray(json.parents) ? json.parents.map(String) : [];
+    const parentFolderId = parents[0] || String(opts.folderId || '').trim();
+    const parentMeta = parentFolderId ? await resolveDriveFolderMeta(accessToken, parentFolderId) : null;
+    const driveUrl =
+      sanitizeHttpsUrl(json.webViewLink) || `https://drive.google.com/file/d/${existingId}/view`;
+
+    return {
+      driveFileId: existingId,
+      driveUrl,
+      fileName: String(json.name || cleanName),
+      folderId: parentFolderId,
+      folderName: parentMeta?.name || '',
+      overwritten: true,
+    };
+  }
+
+  let targetFolderId = String(opts.folderId || '').trim();
+  if (!targetFolderId && opts.projectDriveUrl) {
+    const pId = extractDriveFileId(opts.projectDriveUrl);
+    if (pId && String(opts.projectDriveUrl).includes('/folders/')) {
+      targetFolderId = pId;
+    }
+  }
+  if (!targetFolderId && clientesDriveFolderId) {
+    const wantedClient = normalizeDriveName(opts.clientName || '');
+    if (wantedClient) {
+      const subfolders = await listDriveSubfoldersRaw(accessToken, clientesDriveFolderId);
+      const matched = subfolders.find(
+        (f) =>
+          normalizeDriveName(f.name) === wantedClient ||
+          normalizeDriveName(f.name).includes(wantedClient) ||
+          wantedClient.includes(normalizeDriveName(f.name))
+      );
+      if (matched) targetFolderId = matched.id;
+    }
+    if (!targetFolderId) {
+      targetFolderId = clientesDriveFolderId;
+    }
+  }
+  if (!targetFolderId) {
+    targetFolderId = DRIVE_ROOT_FOLDER_ID;
+  }
+
+  if (!isAdmin) {
+    if (!targetFolderId || targetFolderId === 'root') {
+      throw createFolderForbiddenError('Debes seleccionar una carpeta autorizada en Google Drive.');
+    }
+    const allowedTarget = await verifyDriveFolderDescendant(accessToken, targetFolderId, allowedAncestorIds);
+    if (!allowedTarget) {
+      throw createFolderForbiddenError('No tienes permisos para guardar archivos en esta carpeta de Google Drive.');
+    }
+  }
+
+  const uploaded = await uploadFileToDrive(accessToken, {
+    fileName: cleanName,
+    fileMimeType: 'application/json',
+    fileBase64: Buffer.from(formattedJson, 'utf8').toString('base64'),
+    folderId: targetFolderId,
+    projectDriveUrl: opts.projectDriveUrl,
+  });
+  const folderMeta = await resolveDriveFolderMeta(accessToken, targetFolderId);
+
+  return {
+    driveFileId: uploaded.driveFileId,
+    driveUrl: uploaded.driveUrl,
+    fileName: cleanName,
+    folderId: targetFolderId,
+    folderName: folderMeta?.name || '',
+    overwritten: false,
+  };
 }
 
 function inferDocCategory(name: string, folderPath: string): string {

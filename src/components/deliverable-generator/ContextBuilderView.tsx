@@ -6,6 +6,7 @@ import {
   Check,
   CheckSquare,
   Clipboard,
+  Cloud,
   CloudArrowUp,
   FileEarmarkPdf,
   FileEarmarkSlides,
@@ -57,6 +58,7 @@ interface ContextBuilderViewProps {
   onChangeContext: (next: ClientContext) => void;
   onSyncContextToDocument: () => void;
   onImportMasterJson: (masterObj: Record<string, unknown>) => void;
+  onOpenCloudDriveManager?: (tab: 'cloud' | 'drive') => void;
   onNotify: (message: string) => void;
 }
 
@@ -127,6 +129,7 @@ export function ContextBuilderView({
   onChangeContext,
   onSyncContextToDocument,
   onImportMasterJson,
+  onOpenCloudDriveManager,
   onNotify,
 }: ContextBuilderViewProps) {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
@@ -288,6 +291,17 @@ export function ContextBuilderView({
               <FolderSymlink className="w-3.5 h-3.5" />
               <span>Cargar Maestro IPLACEX</span>
             </button>
+            {onOpenCloudDriveManager && (
+              <button
+                type="button"
+                onClick={() => onOpenCloudDriveManager('drive')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-500/12 hover:bg-indigo-500/22 border border-indigo-500/35 text-indigo-700 dark:text-[#BFB2EA] transition cursor-pointer"
+                title="Guardar o abrir JSON Maestro desde la carpeta del cliente en Google Drive o Firestore"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                <span>Drive / Firestore</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

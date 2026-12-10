@@ -65,7 +65,9 @@ import {
   deleteCalendarEvent,
   listDriveFolderItems,
   readDriveFilesForContext,
+  readDriveJsonFile,
   resolveAllowedDriveAncestors,
+  saveMasterJsonToDrive,
   sendGmailMessage,
   sendUserWelcomeEmail,
   syncCalendarBidirectional,
@@ -888,6 +890,10 @@ async function startServer() {
           fileName: String(body.fileName),
           fileMimeType: mimeType || 'application/octet-stream',
           fileBase64: String(body.fileBase64),
+          targetDriveMimeType:
+            body.targetDriveMimeType === 'application/vnd.google-apps.document'
+              ? 'application/vnd.google-apps.document'
+              : undefined,
           folderId: effectiveUploadFolderId || undefined,
           projectDriveUrl: body.projectDriveUrl ? String(body.projectDriveUrl) : undefined,
         });
@@ -1848,6 +1854,100 @@ async function startServer() {
       }
       res.status(errObj?.status === 401 || errObj?.status === 403 ? 401 : 500).json({
         error: error instanceof Error ? error.message : 'Error listando Google Drive.',
+      });
+    }
+  });
+
+  app.post('/api/workspace/drive/read-json', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      if (!actorHasModule(req, 'entregables') && !actorHasModule(req, 'proyectos')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Entregables & Drive.' });
+        return;
+      }
+      const wsToken = extractWorkspaceToken(req);
+      if (!wsToken) {
+        res.status(401).json({
+          error: 'Tu sesión de Google Workspace expiró. Vuelve a conectar Drive.',
+          code: 'WORKSPACE_AUTH_REQUIRED',
+        });
+        return;
+      }
+      const scoped = await getScopedCrmContext(req.crmActor!);
+      const result = await readDriveJsonFile(wsToken, String(req.body?.fileId || ''), {
+        actor: req.crmActor,
+        allRootFolders: scoped.full.driveRootFolders || [],
+        visibleClientNames: scoped.visibleClientNames,
+        visibleProjectDriveUrls: scoped.data.proyectos.map((p) => p.driveUrl).filter(Boolean),
+      });
+      res.json(result);
+    } catch (error: unknown) {
+      const errObj = error as { status?: number; code?: string };
+      if (errObj?.code === 'FOLDER_FORBIDDEN') {
+        res.status(403).json({
+          error: error instanceof Error ? error.message : 'No tienes permisos sobre este archivo.',
+        });
+        return;
+      }
+      if (errObj?.status === 401 || errObj?.status === 403) {
+        res.status(401).json({
+          error: error instanceof Error ? error.message : 'Tu sesión de Google Workspace expiró.',
+          code: 'WORKSPACE_AUTH_REQUIRED',
+        });
+        return;
+      }
+      res.status(errObj?.status || 500).json({
+        error: error instanceof Error ? error.message : 'No se pudo leer el JSON Maestro desde Google Drive.',
+      });
+    }
+  });
+
+  app.post('/api/workspace/drive/save-master-json', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      if (!actorHasModule(req, 'entregables') && !actorHasModule(req, 'proyectos')) {
+        res.status(403).json({ error: 'Tu perfil no tiene acceso al módulo de Entregables & Drive.' });
+        return;
+      }
+      const wsToken = extractWorkspaceToken(req);
+      if (!wsToken) {
+        res.status(401).json({
+          error: 'Tu sesión de Google Workspace expiró. Vuelve a conectar Drive.',
+          code: 'WORKSPACE_AUTH_REQUIRED',
+        });
+        return;
+      }
+      const scoped = await getScopedCrmContext(req.crmActor!);
+      const body = req.body || {};
+      const result = await saveMasterJsonToDrive(wsToken, {
+        clientName: String(body.clientName || ''),
+        fileName: typeof body.fileName === 'string' ? body.fileName : undefined,
+        folderId: typeof body.folderId === 'string' ? body.folderId : undefined,
+        projectDriveUrl: typeof body.projectDriveUrl === 'string' ? body.projectDriveUrl : undefined,
+        existingFileId: typeof body.existingFileId === 'string' ? body.existingFileId : undefined,
+        confirmOverwrite: body.confirmOverwrite === true,
+        masterJson: body.masterJson,
+        actor: req.crmActor,
+        allRootFolders: scoped.full.driveRootFolders || [],
+        visibleClientNames: scoped.visibleClientNames,
+        visibleProjectDriveUrls: scoped.data.proyectos.map((p) => p.driveUrl).filter(Boolean),
+      });
+      res.json(result);
+    } catch (error: unknown) {
+      const errObj = error as { status?: number; code?: string };
+      if (errObj?.code === 'FOLDER_FORBIDDEN') {
+        res.status(403).json({
+          error: error instanceof Error ? error.message : 'No tienes permisos para guardar en esta carpeta.',
+        });
+        return;
+      }
+      if (errObj?.status === 401 || errObj?.status === 403) {
+        res.status(401).json({
+          error: error instanceof Error ? error.message : 'Tu sesión de Google Workspace expiró.',
+          code: 'WORKSPACE_AUTH_REQUIRED',
+        });
+        return;
+      }
+      res.status(errObj?.status || 500).json({
+        error: error instanceof Error ? error.message : 'Error guardando JSON Maestro en Google Drive.',
       });
     }
   });

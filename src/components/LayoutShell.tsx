@@ -36,6 +36,9 @@ import {
   CloudSnow,
   CloudFog2,
   Wind,
+  Droplet,
+  Moisture,
+  Calendar3,
 } from 'react-bootstrap-icons';
 import {
   AuthUser,
@@ -217,7 +220,10 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [entregablesMenuOpen, setEntregablesMenuOpen] = useState(currentView === 'entregables');
   const [collapsedSubmenuOpen, setCollapsedSubmenuOpen] = useState(false);
+  const [weatherFlipped, setWeatherFlipped] = useState(false);
+  const [weatherPanelOpen, setWeatherPanelOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
+  const weatherPanelRef = useRef<HTMLDivElement>(null);
   const collapsedSubmenuTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -227,14 +233,26 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   }, [currentView]);
 
   useEffect(() => {
+    if (!weather) return;
+    const id = window.setInterval(() => {
+      setWeatherFlipped((prev) => !prev);
+    }, 4500);
+    return () => window.clearInterval(id);
+  }, [weather]);
+
+  useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
       if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
         setProfileMenuOpen(false);
+      }
+      if (weatherPanelRef.current && !weatherPanelRef.current.contains(e.target as Node)) {
+        setWeatherPanelOpen(false);
       }
     };
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setProfileMenuOpen(false);
+        setWeatherPanelOpen(false);
         setMobileMenuOpen(false);
         setCollapsedSubmenuOpen(false);
       }
@@ -811,55 +829,267 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                   )}
                 </button>
 
-                {/* Today's Weather Widget (to the right of Filters toggle) */}
-                <button
-                  type="button"
-                  onClick={onOpenEditProfile}
-                  title={
-                    weather
-                      ? `${weather.locationLabel} · ${weather.description} · Máx ${Math.round(
-                          weather.maxTempC
-                        )}° / Mín ${Math.round(weather.minTempC)}° (Clic para cambiar ubicación)`
-                      : weatherLoading
-                      ? 'Consultando clima de hoy...'
-                      : !hasConfiguredLocation
-                      ? 'Configura tu ubicación geográfica en Editar perfil para ver el clima de hoy'
-                      : weatherError || 'No se pudo cargar el clima. Clic para revisar tu ubicación'
-                  }
-                  aria-label="Clima de hoy y ubicación geográfica"
-                  className="inline-flex items-center gap-1.5 px-1 py-1 text-[11px] sm:text-xs font-semibold text-[var(--ink-primary)] hover:opacity-75 transition-opacity cursor-pointer"
-                >
-                  {weather ? (
-                    <>
-                      {renderWeatherIcon(weather.conditionType, weather.isDaytime)}
-                      <span className="tabular-nums whitespace-nowrap">
-                        <span className="font-bold">{Math.round(weather.maxTempC)}°</span>
-                        <span className="text-[var(--ink-muted)] font-normal mx-0.5">/</span>
-                        <span className="text-[var(--ink-secondary)]">{Math.round(weather.minTempC)}°</span>
-                      </span>
-                      {weather.locationLabel && (
-                        <span className="hidden lg:inline text-[11px] font-medium text-[var(--ink-secondary)] max-w-[115px] truncate">
-                          {weather.locationLabel.split(',')[0]}
-                        </span>
-                      )}
-                    </>
-                  ) : weatherLoading ? (
-                    <>
-                      <CloudSun className="w-4 h-4 text-[var(--ink-muted)] animate-pulse shrink-0" />
-                      <span className="hidden sm:inline text-[var(--ink-muted)]">Clima...</span>
-                    </>
-                  ) : !hasConfiguredLocation ? (
-                    <>
-                      <GeoAlt className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA] shrink-0" />
-                      <span className="hidden sm:inline text-[var(--ink-secondary)]">Ubicación</span>
-                    </>
-                  ) : (
-                    <>
-                      <CloudSun className="w-4 h-4 text-amber-500 shrink-0" />
-                      <span className="hidden sm:inline text-[var(--ink-secondary)]">Clima</span>
-                    </>
-                  )}
-                </button>
+                {/* Rotating Weather Card + 5-Day Forecast Trigger */}
+                {weather ? (
+                  <div ref={weatherPanelRef} className="relative flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setWeatherFlipped((prev) => !prev)}
+                      title={`${weather.locationLabel} · ${weather.description} · Actual ${Math.round(
+                        weather.currentTempC ?? weather.maxTempC
+                      )}° (Máx ${Math.round(weather.maxTempC)}° / Mín ${Math.round(
+                        weather.minTempC
+                      )}°) — Clic para girar`}
+                      aria-label="Panel rotativo de clima: temperatura actual y mínima/máxima"
+                      className="weather-flip-scene h-8 w-[108px] sm:w-[118px] rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition-colors cursor-pointer px-2"
+                    >
+                      <div
+                        className={`weather-flip-card w-full h-full ${
+                          weatherFlipped ? 'is-flipped' : ''
+                        }`}
+                      >
+                        {/* Cara A: Temperatura actual + ícono + ciudad */}
+                        <div className="weather-flip-face absolute inset-0 flex items-center justify-center gap-1.5 text-[11px] sm:text-xs text-[var(--ink-primary)]">
+                          {renderWeatherIcon(weather.conditionType, weather.isDaytime)}
+                          <span className="font-bold tabular-nums">
+                            {Math.round(weather.currentTempC ?? weather.maxTempC)}°
+                          </span>
+                          <span className="text-[10px] font-medium text-[var(--ink-secondary)] truncate max-w-[54px]">
+                            {weather.locationLabel
+                              ? weather.locationLabel.split(',')[0]
+                              : 'Ahora'}
+                          </span>
+                        </div>
+
+                        {/* Cara B: Mín / Máx + ícono */}
+                        <div className="weather-flip-face weather-flip-face-back absolute inset-0 flex items-center justify-center gap-1.5 text-[11px] sm:text-xs text-[var(--ink-primary)]">
+                          {renderWeatherIcon(weather.conditionType, weather.isDaytime)}
+                          <span className="tabular-nums whitespace-nowrap">
+                            <span className="text-[var(--ink-secondary)] font-semibold">
+                              {Math.round(weather.minTempC)}°
+                            </span>
+                            <span className="text-[var(--ink-muted)] mx-0.5">/</span>
+                            <span className="font-bold">{Math.round(weather.maxTempC)}°</span>
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setWeatherPanelOpen((prev) => !prev)}
+                      aria-expanded={weatherPanelOpen}
+                      aria-label="Abrir pronóstico extendido de 5 días"
+                      title="Pronóstico extendido de 5 días (lluvia, humedad y viento)"
+                      className={`h-8 w-8 rounded-xl border inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                        weatherPanelOpen
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                          : 'bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-indigo-600 dark:text-[#BFB2EA]'
+                      }`}
+                    >
+                      <Calendar3 className="w-3.5 h-3.5" />
+                    </button>
+
+                    {weatherPanelOpen && (
+                      <div
+                        role="dialog"
+                        aria-label="Pronóstico extendido de 5 días"
+                        className="fixed inset-x-3 top-16 sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-[410px] z-50 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl p-4 space-y-3.5 text-xs text-[var(--ink-primary)]"
+                      >
+                        {/* Cabecera clima actual */}
+                        <div className="flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-10 h-10 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+                              {renderWeatherIcon(weather.conditionType, weather.isDaytime)}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-lg font-extrabold tabular-nums leading-none">
+                                  {Math.round(weather.currentTempC ?? weather.maxTempC)}°C
+                                </span>
+                                <span className="text-[11px] font-semibold text-[var(--ink-secondary)] truncate">
+                                  · {weather.description}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-[var(--ink-muted)] truncate mt-0.5">
+                                {weather.locationLabel} · Mín {Math.round(weather.minTempC)}° / Máx{' '}
+                                {Math.round(weather.maxTempC)}°
+                                {weather.feelsLikeC !== undefined
+                                  ? ` · Sensación ${Math.round(weather.feelsLikeC)}°`
+                                  : ''}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setWeatherPanelOpen(false);
+                                onOpenEditProfile();
+                              }}
+                              title="Cambiar ubicación geográfica"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[10px] font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+                            >
+                              <GeoAlt className="w-3 h-3 text-indigo-600 dark:text-[#BFB2EA]" />
+                              <span>Ubicación</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setWeatherPanelOpen(false)}
+                              aria-label="Cerrar panel de clima"
+                              className="w-7 h-7 rounded-lg bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] inline-flex items-center justify-center cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Métricas atmosféricas actuales */}
+                        <div className="grid grid-cols-3 gap-2">
+                          <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] px-2.5 py-2">
+                            <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                              <Droplet className="w-3 h-3 text-sky-500 shrink-0" />
+                              <span>Lluvia</span>
+                            </div>
+                            <div className="text-sm font-bold tabular-nums mt-0.5">
+                              {weather.precipitationChancePct !== undefined
+                                ? `${weather.precipitationChancePct}%`
+                                : '0%'}
+                            </div>
+                          </div>
+
+                          <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] px-2.5 py-2">
+                            <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                              <Moisture className="w-3 h-3 text-indigo-500 dark:text-[#BFB2EA] shrink-0" />
+                              <span>Humedad</span>
+                            </div>
+                            <div className="text-sm font-bold tabular-nums mt-0.5">
+                              {weather.humidityPct !== undefined
+                                ? `${weather.humidityPct}%`
+                                : '—'}
+                            </div>
+                          </div>
+
+                          <div className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] px-2.5 py-2">
+                            <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                              <Wind className="w-3 h-3 text-teal-600 dark:text-teal-300 shrink-0" />
+                              <span>Viento</span>
+                            </div>
+                            <div className="text-sm font-bold tabular-nums mt-0.5 truncate">
+                              {weather.windSpeedKmh !== undefined
+                                ? `${weather.windSpeedKmh} km/h${
+                                    weather.windDirectionCardinal
+                                      ? ` ${weather.windDirectionCardinal}`
+                                      : ''
+                                  }`
+                                : '—'}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Pronóstico extendido de 5 días */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                            <span>Pronóstico extendido · 5 días</span>
+                            <span>Mín / Máx</span>
+                          </div>
+
+                          {Array.isArray(weather.forecastDays) && weather.forecastDays.length > 0 ? (
+                            <div className="space-y-1.5">
+                              {weather.forecastDays.map((day) => (
+                                <div
+                                  key={day.dateIso}
+                                  className="rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] px-3 py-2 flex items-center justify-between gap-2"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                    {renderWeatherIcon(day.conditionType, true)}
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="font-bold text-xs text-[var(--ink-primary)] shrink-0">
+                                          {day.dayLabel}
+                                        </span>
+                                        <span className="text-[11px] text-[var(--ink-secondary)] truncate">
+                                          · {day.description}
+                                        </span>
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-[var(--ink-muted)] mt-0.5">
+                                        <span className="inline-flex items-center gap-1">
+                                          <Droplet className="w-2.5 h-2.5 text-sky-500" />
+                                          {day.precipitationChancePct ?? 0}%
+                                        </span>
+                                        {day.humidityPct !== undefined && (
+                                          <span className="inline-flex items-center gap-1">
+                                            <Moisture className="w-2.5 h-2.5 text-indigo-500 dark:text-[#BFB2EA]" />
+                                            {day.humidityPct}%
+                                          </span>
+                                        )}
+                                        {day.windSpeedKmh !== undefined && (
+                                          <span className="inline-flex items-center gap-1">
+                                            <Wind className="w-2.5 h-2.5 text-teal-600 dark:text-teal-300" />
+                                            {day.windSpeedKmh} km/h
+                                            {day.windDirectionCardinal
+                                              ? ` ${day.windDirectionCardinal}`
+                                              : ''}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div className="text-xs tabular-nums whitespace-nowrap shrink-0">
+                                    <span className="text-[var(--ink-secondary)] font-semibold">
+                                      {Math.round(day.minTempC)}°
+                                    </span>
+                                    <span className="text-[var(--ink-muted)] mx-1">/</span>
+                                    <span className="font-bold text-[var(--ink-primary)]">
+                                      {Math.round(day.maxTempC)}°
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-[var(--ink-muted)] py-2 text-center">
+                              Pronóstico extendido disponible tras actualizar el clima.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onOpenEditProfile}
+                    title={
+                      weatherLoading
+                        ? 'Consultando clima de hoy...'
+                        : !hasConfiguredLocation
+                        ? 'Configura tu ubicación geográfica en Editar perfil para ver el clima de hoy'
+                        : weatherError || 'No se pudo cargar el clima. Clic para revisar tu ubicación'
+                    }
+                    aria-label="Clima de hoy y ubicación geográfica"
+                    className="inline-flex items-center gap-1.5 px-2 py-1 h-8 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[11px] sm:text-xs font-semibold text-[var(--ink-primary)] hover:opacity-80 transition-opacity cursor-pointer"
+                  >
+                    {weatherLoading ? (
+                      <>
+                        <CloudSun className="w-4 h-4 text-[var(--ink-muted)] animate-pulse shrink-0" />
+                        <span className="hidden sm:inline text-[var(--ink-muted)]">Clima...</span>
+                      </>
+                    ) : !hasConfiguredLocation ? (
+                      <>
+                        <GeoAlt className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA] shrink-0" />
+                        <span className="hidden sm:inline text-[var(--ink-secondary)]">Ubicación</span>
+                      </>
+                    ) : (
+                      <>
+                        <CloudSun className="w-4 h-4 text-amber-500 shrink-0" />
+                        <span className="hidden sm:inline text-[var(--ink-secondary)]">Clima</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
             </div>
 

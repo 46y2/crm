@@ -1,0 +1,163 @@
+{
+  "entities": {
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted database marker for CRM administrators verified by UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        }
+      },
+      "required": ["uid", "email"]
+    },
+    "MasterProject": {
+      "title": "MasterProject",
+      "description": "Persisted Outside Framework V2.2 Master Project bundle (Stages 1 to 5) per client/project with optional linked Google Drive file metadata.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "memberEmails": {
+          "type": "array",
+          "description": "Authorized team emails (1..25) allowed to access and collaborate on this Master Project."
+        },
+        "clientName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "crmCliente": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "crmProyectoId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "industry": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "horizon": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "sponsor": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "loadedCount": {
+          "type": "integer"
+        },
+        "driveFileId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "driveUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "driveFileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "driveFolderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "driveFolderName": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "clientContext": {
+          "type": "object"
+        },
+        "deliverables": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "ownerEmail",
+        "updatedByEmail",
+        "memberEmails",
+        "clientName",
+        "crmCliente",
+        "crmProyectoId",
+        "industry",
+        "horizon",
+        "sponsor",
+        "loadedCount",
+        "driveFileId",
+        "driveUrl",
+        "driveFileName",
+        "driveFolderId",
+        "driveFolderName",
+        "clientContext",
+        "deliverables",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConnectionCheck": {
+      "title": "ConnectionCheck",
+      "description": "Lightweight read-only connectivity check document.",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Admin UID markers for privileged CRM roles."
+    },
+    "/master_projects/{projectId}": {
+      "schema": { "$ref": "#/entities/MasterProject" },
+      "description": "Cloud-persisted Master JSON projects (Stages 1-5) shared across authorized team members and synced with client Google Drive folders."
+    },
+    "/test/connection": {
+      "schema": { "$ref": "#/entities/ConnectionCheck" },
+      "description": "Read-only connection health probe."
+    }
+  }
+}

@@ -253,6 +253,19 @@ export interface AuthUser {
   canUseAgent?: boolean;
 }
 
+export interface WeatherForecastDay {
+  dateIso: string;
+  dayLabel: string;
+  conditionType: string;
+  description: string;
+  maxTempC: number;
+  minTempC: number;
+  precipitationChancePct?: number;
+  humidityPct?: number;
+  windSpeedKmh?: number;
+  windDirectionCardinal?: string;
+}
+
 export interface WeatherTodayInfo {
   locationLabel: string;
   lat: number;
@@ -262,8 +275,15 @@ export interface WeatherTodayInfo {
   maxTempC: number;
   minTempC: number;
   currentTempC?: number;
+  feelsLikeC?: number;
+  humidityPct?: number;
+  precipitationChancePct?: number;
+  windSpeedKmh?: number;
+  windDirectionCardinal?: string;
+  uvIndex?: number;
   isDaytime?: boolean;
   iconBaseUri?: string;
+  forecastDays?: WeatherForecastDay[];
   updatedAt: string;
 }
 

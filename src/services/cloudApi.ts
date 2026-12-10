@@ -659,6 +659,45 @@ export async function listWorkspaceDrive(opts: {
   });
 }
 
+export async function readDriveMasterJson(fileId: string): Promise<{
+  driveFileId: string;
+  fileName: string;
+  driveUrl: string;
+  folderId: string;
+  folderName: string;
+  modifiedTime: string;
+  json: Record<string, unknown>;
+}> {
+  return apiFetch('/api/workspace/drive/read-json', {
+    method: 'POST',
+    body: { fileId },
+    requireWorkspaceToken: true,
+  });
+}
+
+export async function saveDriveMasterJson(payload: {
+  clientName: string;
+  fileName?: string;
+  folderId?: string;
+  projectDriveUrl?: string;
+  existingFileId?: string;
+  confirmOverwrite?: boolean;
+  masterJson: Record<string, unknown>;
+}): Promise<{
+  driveFileId: string;
+  driveUrl: string;
+  fileName: string;
+  folderId: string;
+  folderName: string;
+  overwritten: boolean;
+}> {
+  return apiFetch('/api/workspace/drive/save-master-json', {
+    method: 'POST',
+    body: payload,
+    requireWorkspaceToken: true,
+  });
+}
+
 export async function syncWorkspaceDrive(cliente?: string): Promise<{
   data: AppData;
   syncSummary: DriveSyncResult;

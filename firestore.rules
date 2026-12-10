@@ -1,0 +1,200 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser()
+        && (
+          request.auth.token.email == 'ricardo.herrera.doren@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isProjectMember(data) {
+      return isVerifiedUser()
+        && (
+          data.ownerUid == request.auth.uid
+          || (data.memberEmails is list && request.auth.token.email in data.memberEmails)
+        );
+    }
+
+    function isValidMasterProject(data) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'ownerEmail',
+          'updatedByEmail',
+          'memberEmails',
+          'clientName',
+          'crmCliente',
+          'crmProyectoId',
+          'industry',
+          'horizon',
+          'sponsor',
+          'loadedCount',
+          'driveFileId',
+          'driveUrl',
+          'driveFileName',
+          'driveFolderId',
+          'driveFolderName',
+          'clientContext',
+          'deliverables',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'ownerEmail',
+          'updatedByEmail',
+          'memberEmails',
+          'clientName',
+          'crmCliente',
+          'crmProyectoId',
+          'industry',
+          'horizon',
+          'sponsor',
+          'loadedCount',
+          'driveFileId',
+          'driveUrl',
+          'driveFileName',
+          'driveFolderId',
+          'driveFolderName',
+          'clientContext',
+          'deliverables',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 160
+        && data.updatedByEmail is string && data.updatedByEmail.size() >= 3 && data.updatedByEmail.size() <= 160
+        && data.memberEmails is list
+          && data.memberEmails.size() >= 1
+          && data.memberEmails.size() <= 25
+          && data.memberEmails[0] is string
+          && data.memberEmails[0].size() <= 160
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 180
+        && data.crmCliente is string && data.crmCliente.size() <= 180
+        && data.crmProyectoId is string && data.crmProyectoId.size() <= 128
+        && data.industry is string && data.industry.size() <= 240
+        && data.horizon is string && data.horizon.size() <= 240
+        && data.sponsor is string && data.sponsor.size() <= 240
+        && data.loadedCount is int && data.loadedCount >= 0 && data.loadedCount <= 20
+        && data.driveFileId is string && data.driveFileId.size() <= 128
+        && data.driveUrl is string && data.driveUrl.size() <= 500
+        && data.driveFileName is string && data.driveFileName.size() <= 200
+        && data.driveFolderId is string && data.driveFolderId.size() <= 128
+        && data.driveFolderName is string && data.driveFolderName.size() <= 180
+        && data.clientContext is map && data.clientContext.keys().size() <= 20
+        && data.deliverables is map && data.deliverables.keys().size() <= 20
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 3. Collection Rules
+    match /test/connection {
+      allow get: if isVerifiedUser();
+      allow list, create, update, delete: if false;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+
+    match /master_projects/{projectId} {
+      allow get: if isVerifiedUser()
+        && isValidId(projectId)
+        && (isAdmin() || isProjectMember(existing()));
+
+      allow list: if isVerifiedUser()
+        && (
+          isAdmin()
+          || (existing().memberEmails is list && request.auth.token.email in existing().memberEmails)
+          || existing().ownerUid == request.auth.uid
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(projectId)
+        && isValidMasterProject(incoming())
+        && incoming().id == projectId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().ownerEmail == request.auth.token.email
+        && incoming().updatedByEmail == request.auth.token.email
+        && request.auth.token.email in incoming().memberEmails
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(projectId)
+        && isValidMasterProject(incoming())
+        && (isAdmin() || isProjectMember(existing()))
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().updatedByEmail == request.auth.token.email
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'updatedByEmail',
+          'memberEmails',
+          'clientName',
+          'crmCliente',
+          'crmProyectoId',
+          'industry',
+          'horizon',
+          'sponsor',
+          'loadedCount',
+          'driveFileId',
+          'driveUrl',
+          'driveFileName',
+          'driveFolderId',
+          'driveFolderName',
+          'clientContext',
+          'deliverables',
+          'updatedAt'
+        ])
+        && (
+          isAdmin()
+          || existing().ownerUid == request.auth.uid
+          || incoming().memberEmails == existing().memberEmails
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(projectId)
+        && (isAdmin() || existing().ownerUid == request.auth.uid);
+    }
+  }
+}

@@ -38,7 +38,10 @@ import type {
   OutsideStage,
 } from '../../types/outsideDeliverable';
 import { ModalShell } from '../ui/CardPrimitives';
-import { buildOutsideDeliverableHtml } from './exportDocumentHtml';
+import {
+  buildOutsideDeliverableGoogleDocHtml,
+  buildOutsideDeliverableHtml,
+} from './exportDocumentHtml';
 
 interface SaveGeneratedDeliverableModalProps {
   open: boolean;
@@ -69,6 +72,7 @@ interface SaveGeneratedDeliverableModalProps {
     fileBase64?: string;
     fileName?: string;
     fileMimeType?: string;
+    targetDriveMimeType?: string;
     localPreviewUrl?: string;
   }) => Promise<Entregable>;
   onCreateHito: (payload: Omit<Hito, 'id'>) => Promise<void>;
@@ -205,7 +209,7 @@ export const SaveGeneratedDeliverableModal: React.FC<SaveGeneratedDeliverableMod
   const [estadoDoc, setEstadoDoc] = useState('Borrador');
   const [responsable, setResponsable] = useState('');
   const [notas, setNotas] = useState('');
-  const [fileFormat, setFileFormat] = useState<'html' | 'json'>('html');
+  const [fileFormat, setFileFormat] = useState<'gdoc' | 'html' | 'json'>('gdoc');
 
   // Drive folder selection state
   const [selectedRootId, setSelectedRootId] = useState('clientes');
@@ -259,7 +263,7 @@ export const SaveGeneratedDeliverableModal: React.FC<SaveGeneratedDeliverableMod
         payload.metadata?.horizon ? ` · Horizonte: ${payload.metadata.horizon}` : ''
       }`
     );
-    setFileFormat('html');
+    setFileFormat('gdoc');
 
     const clientesRoot =
       configuredRoots.find((r) => r.kind === 'clients' || r.id === 'clientes') || configuredRoots[0];
@@ -435,30 +439,39 @@ export const SaveGeneratedDeliverableModal: React.FC<SaveGeneratedDeliverableMod
     setSaving(true);
     try {
       const slug = sanitizeFileSlug(cleanTitulo);
+      const isGdoc = fileFormat === 'gdoc';
       const isHtml = fileFormat === 'html';
-      const fileName = `${slug}.${isHtml ? 'html' : 'json'}`;
-      const fileMimeType = isHtml ? 'text/html' : 'application/json';
+      const fileName = isGdoc ? cleanTitulo : `${slug}.${isHtml ? 'html' : 'json'}`;
+      const fileMimeType = isGdoc || isHtml ? 'text/html' : 'application/json';
+      const targetDriveMimeType = isGdoc ? 'application/vnd.google-apps.document' : undefined;
 
-      const fileContent = isHtml
-        ? buildOutsideDeliverableHtml({
-            spec,
-            stage,
-            payload,
-            frameworkStageLabel: etapaFramework,
-            crmMeta: {
-              cliente: cleanCliente,
-              proyecto: selectedProyecto ? `${selectedProyecto.id} · ${selectedProyecto.iniciativa}` : '',
-              estadoDoc,
-              version: version.trim() || 'v1.0',
-              responsable,
-              carpetaDrive: computedFolderPath,
-            },
-          })
+      const commonHtmlParams = {
+        spec,
+        stage,
+        payload,
+        frameworkStageLabel: etapaFramework,
+        crmMeta: {
+          cliente: cleanCliente,
+          proyecto: selectedProyecto ? `${selectedProyecto.id} · ${selectedProyecto.iniciativa}` : '',
+          estadoDoc,
+          version: version.trim() || 'v1.0',
+          responsable,
+          carpetaDrive: computedFolderPath,
+        },
+      };
+
+      const fileContent = isGdoc
+        ? buildOutsideDeliverableGoogleDocHtml(commonHtmlParams)
+        : isHtml
+        ? buildOutsideDeliverableHtml(commonHtmlParams)
         : JSON.stringify(payload, null, 2);
+
+      const previewContent = isGdoc ? buildOutsideDeliverableHtml(commonHtmlParams) : fileContent;
+      const previewMime = isGdoc ? 'text/html' : fileMimeType;
 
       const fileBase64 = encodeUtf8Base64(fileContent);
       const localPreviewUrl = URL.createObjectURL(
-        new Blob([fileContent], { type: `${fileMimeType};charset=utf-8` })
+        new Blob([previewContent], { type: `${previewMime};charset=utf-8` })
       );
 
       const enrichedNotes = [
@@ -483,6 +496,7 @@ export const SaveGeneratedDeliverableModal: React.FC<SaveGeneratedDeliverableMod
         fileBase64,
         fileName,
         fileMimeType,
+        targetDriveMimeType,
         localPreviewUrl,
       });
 
@@ -598,10 +612,11 @@ export const SaveGeneratedDeliverableModal: React.FC<SaveGeneratedDeliverableMod
               </label>
               <select
                 value={fileFormat}
-                onChange={(e) => setFileFormat(e.target.value as 'html' | 'json')}
+                onChange={(e) => setFileFormat(e.target.value as 'gdoc' | 'html' | 'json')}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
               >
-                <option value="html">Documento Ejecutivo (.html — Visor Drive & CRM)</option>
+                <option value="gdoc">Google Docs (Legible y editable desde Drive)</option>
+                <option value="html">Archivo Web (.html — Descarga local)</option>
                 <option value="json">Payload Estructurado (.json)</option>
               </select>
             </div>

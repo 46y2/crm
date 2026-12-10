@@ -1,13 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Component, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  ArrowCounterclockwise,
   ArrowRepeat,
   Book,
   CloudArrowUp,
   CodeSlash,
-  Download,
   FileEarmarkText,
+  Files,
   Printer,
   Sliders,
   Stars,
@@ -19,15 +18,24 @@ import {
 } from '../../data/deliverables/catalog';
 import { CLIENT_CONTEXT_PRESETS } from '../../data/deliverables/presets';
 import { OUTSIDE_STAGES } from '../../data/deliverables/stages';
+import { auth } from '../../lib/firebase';
 import {
   generateCloudDeliverable,
   WorkspaceAuthRequiredError,
 } from '../../services/cloudApi';
+import {
+  listCloudMasterProjects,
+  saveCloudMasterProject,
+  type CloudMasterDriveLink,
+  type CloudMasterProjectRecord,
+} from '../../services/masterProjectsFirestore';
 import type { AppData, Entregable, GlobalFilters, Hito, Proyecto, ToastItem } from '../../types';
 import type {
   ClientContext,
   DeliverablePayload,
+  DeliverableSpec,
   GeneratorSubView,
+  OutsideStage,
   StageId,
 } from '../../types/outsideDeliverable';
 import {
@@ -40,16 +48,70 @@ import {
   buildCrmHistoryContext,
   buildPriorDeliverablesContext,
 } from '../../utils/sequentialContext';
-import { ModuleHeaderCard } from '../ui/CardPrimitives';
+import { ModuleHeaderCard, SemanticCard } from '../ui/CardPrimitives';
 import {
   ContextBuilderView,
   type SelectedDriveContextFile,
 } from './ContextBuilderView';
-import { buildOutsideDeliverableHtml } from './exportDocumentHtml';
+import {
+  buildAllOutsideDeliverablesHtml,
+  buildOutsideDeliverableHtml,
+} from './exportDocumentHtml';
 import { JsonEditorView } from './JsonEditorView';
+import { MasterCloudDriveModal } from './MasterCloudDriveModal';
 import { MethodologySpecView } from './MethodologySpecView';
 import { DocumentCanvas } from './renderers/DocumentCanvas';
 import { SaveGeneratedDeliverableModal } from './SaveGeneratedDeliverableModal';
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string;
+}
+
+class DeliverableCloudErrorBoundary extends Component<
+  { children: React.ReactNode },
+  ErrorBoundaryState
+> {
+  state: ErrorBoundaryState = { hasError: false, errorMessage: '' };
+
+  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
+    const raw = error instanceof Error ? error.message : String(error || 'Error inesperado');
+    let friendly = raw;
+    try {
+      const parsed = JSON.parse(raw) as { error?: string };
+      if (parsed?.error) friendly = parsed.error;
+    } catch {
+      // plain string error
+    }
+    return { hasError: true, errorMessage: friendly };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          role="alert"
+          className="rounded-2xl bg-[var(--bg-surface)] border border-rose-500/35 p-6 space-y-3 text-xs"
+        >
+          <h3 className="text-sm font-bold text-[var(--ink-primary)]">
+            Se produjo un error al sincronizar el espacio de entregables
+          </h3>
+          <p className="text-[var(--ink-secondary)] leading-relaxed">
+            {this.state.errorMessage || 'Verifica tu sesión o permisos de acceso en Firestore.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
+          >
+            Reintentar
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const LEGACY_DRAFTS_STORAGE_KEY = 'outside_crm_deliverable_drafts_v1';
 const DRAFTS_BY_CLIENT_STORAGE_KEY = 'outside_crm_deliverable_drafts_by_client_v2';
@@ -97,6 +159,7 @@ interface DeliverableGeneratorWorkspaceProps {
   filters: GlobalFilters;
   isAuthenticated: boolean;
   hasWorkspaceToken: boolean;
+  isAdmin?: boolean;
   allowedFolders?: string[];
   currentUserNombre?: string;
   onReconnectWorkspace: () => Promise<void>;
@@ -116,6 +179,7 @@ interface DeliverableGeneratorWorkspaceProps {
     fileBase64?: string;
     fileName?: string;
     fileMimeType?: string;
+    targetDriveMimeType?: string;
     localPreviewUrl?: string;
   }) => Promise<Entregable>;
   onCreateHito: (payload: Omit<Hito, 'id'>) => Promise<void>;
@@ -130,6 +194,7 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
   filters,
   isAuthenticated,
   hasWorkspaceToken,
+  isAdmin = false,
   allowedFolders,
   currentUserNombre,
   onReconnectWorkspace,
@@ -144,11 +209,19 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
   const [activeDeliverableId, setActiveDeliverableId] = useState<string>('ficha-mandato');
   const [subView, setSubView] = useState<GeneratorSubView>('document');
   const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [cloudDriveModalOpen, setCloudDriveModalOpen] = useState(false);
+  const [cloudDriveModalTab, setCloudDriveModalTab] = useState<'cloud' | 'drive'>('cloud');
+  const [printAllActive, setPrintAllActive] = useState(false);
 
   const [clientContext, setClientContext] = useState<ClientContext>(() => loadInitialContext());
   const [draftsByClient, setDraftsByClient] = useState<
     Record<string, Record<string, DeliverablePayload>>
   >(() => loadInitialDraftsByClient(loadInitialContext()));
+
+  const [activeCloudProjectId, setActiveCloudProjectId] = useState<string | null>(null);
+  const [activeDriveLink, setActiveDriveLink] = useState<CloudMasterDriveLink | null>(null);
+  const [activeMemberEmails, setActiveMemberEmails] = useState<string[]>([]);
+  const [cloudSyncState, setCloudSyncState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
 
   const [aiGeneratedMap, setAiGeneratedMap] = useState<Record<string, boolean>>({});
   const [isGenerating, setIsGenerating] = useState(false);
@@ -167,6 +240,9 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
   const lastScopeRef = useRef<string>(scopeKey);
   const lastSpecScopeRef = useRef<string>('');
   const knownPriorIdsRef = useRef<Set<string>>(new Set());
+  const skipNextScopeResetRef = useRef<boolean>(false);
+  const lastCloudSignatureRef = useRef<string>('');
+  const initialCloudCheckDoneRef = useRef<boolean>(false);
 
   const setDraftForScope = (
     targetScope: string,
@@ -342,14 +418,126 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
     [clientContext, data]
   );
 
-  // Clear Drive attachments when switching CRM client scope
+  // Clear Drive attachments and cloud link when switching CRM client scope
   useEffect(() => {
     if (lastScopeRef.current !== scopeKey) {
       lastScopeRef.current = scopeKey;
       setSelectedDriveFiles([]);
       knownPriorIdsRef.current = new Set();
+      if (skipNextScopeResetRef.current) {
+        skipNextScopeResetRef.current = false;
+      } else {
+        setActiveCloudProjectId(null);
+        setActiveDriveLink(null);
+        setActiveMemberEmails([]);
+        setCloudSyncState('idle');
+        lastCloudSignatureRef.current = '';
+      }
     }
   }, [scopeKey]);
+
+  // On verified auth boot, check if a matching project already exists in Firestore (hydrate only when local scope has no drafts)
+  useEffect(() => {
+    const user = auth.currentUser;
+    if (!isAuthenticated || !user || !user.emailVerified || initialCloudCheckDoneRef.current) {
+      return;
+    }
+    initialCloudCheckDoneRef.current = true;
+    let cancelled = false;
+    void listCloudMasterProjects(isAdmin)
+      .then((records) => {
+        if (cancelled || records.length === 0) return;
+        const matched = records.find(
+          (r) =>
+            (clientContext.crmProyectoId && r.crmProyectoId === clientContext.crmProyectoId) ||
+            isSameClientName(r.clientName, clientContext.client)
+        );
+        if (!matched) return;
+        if (Object.keys(draftsByDeliverable).length === 0 && matched.loadedCount > 0) {
+          const nextScopeKey = getClientScopeKey(matched.clientContext);
+          skipNextScopeResetRef.current = nextScopeKey !== scopeKey;
+          lastCloudSignatureRef.current = JSON.stringify({
+            clientContext: matched.clientContext,
+            deliverables: matched.deliverables,
+          });
+          setClientContext(matched.clientContext);
+          setDraftsByClient((prev) => ({
+            ...prev,
+            [nextScopeKey]: { ...matched.deliverables },
+          }));
+          setActiveCloudProjectId(matched.id);
+          setActiveMemberEmails(matched.memberEmails);
+          setActiveDriveLink(
+            matched.driveFileId
+              ? {
+                  driveFileId: matched.driveFileId,
+                  driveUrl: matched.driveUrl,
+                  driveFileName: matched.driveFileName,
+                  driveFolderId: matched.driveFolderId,
+                  driveFolderName: matched.driveFolderName,
+                }
+              : null
+          );
+          setCloudSyncState('saved');
+        }
+      })
+      .catch(() => {
+        // Silent fallback when offline or unprovisioned; manual open/save reports detailed errors
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, isAdmin]);
+
+  // Debounced auto-save to Firestore when a cloud project is linked and content changed
+  const cloudPayloadSignature = useMemo(
+    () =>
+      JSON.stringify({
+        clientContext,
+        deliverables: draftsByDeliverable,
+      }),
+    [clientContext, draftsByDeliverable]
+  );
+
+  useEffect(() => {
+    const user = auth.currentUser;
+    if (!isAuthenticated || !user || !user.emailVerified || !activeCloudProjectId) {
+      return;
+    }
+    if (cloudPayloadSignature === lastCloudSignatureRef.current) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setCloudSyncState('saving');
+      void saveCloudMasterProject({
+        projectId: activeCloudProjectId,
+        clientContext,
+        deliverables: draftsByDeliverable,
+        memberEmails: activeMemberEmails,
+        driveLink: activeDriveLink || undefined,
+        isAdminHint: isAdmin,
+      })
+        .then((saved) => {
+          lastCloudSignatureRef.current = cloudPayloadSignature;
+          setActiveMemberEmails(saved.memberEmails);
+          setCloudSyncState('saved');
+        })
+        .catch(() => {
+          setCloudSyncState('error');
+        });
+    }, 2600);
+    return () => window.clearTimeout(timer);
+  }, [
+    isAuthenticated,
+    isAdmin,
+    activeCloudProjectId,
+    cloudPayloadSignature,
+    clientContext,
+    draftsByDeliverable,
+    activeMemberEmails,
+    activeDriveLink,
+  ]);
 
   // Auto-select prior stages whenever active deliverable/client changes or new prior stages appear
   useEffect(() => {
@@ -404,6 +592,38 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
   }, [draftsByDeliverable, activeSpec, clientContext]);
 
   const isCustomized = Boolean(draftsByDeliverable[activeSpec.id]);
+
+  const orderedCatalogItems = useMemo(() => {
+    const isMetroContext =
+      clientContext.id === 'metromuv' || isSameClientName(clientContext.client, 'MetroMUV');
+    const hasAnyCustom = Object.keys(draftsByDeliverable).length > 0;
+    const list: Array<{ spec: DeliverableSpec; stage: OutsideStage; payload: DeliverablePayload }> = [];
+    for (const st of OUTSIDE_STAGES) {
+      for (const spec of getDeliverablesForStage(st.id)) {
+        const draft = draftsByDeliverable[spec.id];
+        if (draft) {
+          list.push({ spec, stage: st, payload: draft });
+        } else if (isMetroContext) {
+          const base = structuredClone(spec.defaultPayload) as DeliverablePayload;
+          if (clientContext.client) {
+            base.metadata = {
+              ...(base.metadata || {}),
+              client: clientContext.client,
+              horizon: clientContext.horizon || base.metadata?.horizon,
+            };
+          }
+          list.push({ spec, stage: st, payload: base });
+        } else if (!hasAnyCustom) {
+          list.push({
+            spec,
+            stage: st,
+            payload: createClientSkeletonPayload(spec, clientContext, draftsByDeliverable),
+          });
+        }
+      }
+    }
+    return list;
+  }, [clientContext, draftsByDeliverable]);
 
   const notify = (message: string, type: ToastItem['type'] = 'info') => {
     onNotify?.(message, type);
@@ -547,6 +767,91 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
     notify('JSON Maestro (Etapas 1 a 5) exportado correctamente.', 'success');
+  };
+
+  const handleLoadCloudRecord = (record: CloudMasterProjectRecord) => {
+    const nextCtx = record.clientContext;
+    const nextScopeKey = getClientScopeKey(nextCtx);
+    skipNextScopeResetRef.current = nextScopeKey !== scopeKey;
+    lastCloudSignatureRef.current = JSON.stringify({
+      clientContext: nextCtx,
+      deliverables: record.deliverables,
+    });
+    setClientContext(nextCtx);
+    setDraftsByClient((prev) => ({
+      ...prev,
+      [nextScopeKey]: { ...record.deliverables },
+    }));
+    setActiveCloudProjectId(record.id);
+    setActiveMemberEmails(record.memberEmails);
+    setActiveDriveLink(
+      record.driveFileId
+        ? {
+            driveFileId: record.driveFileId,
+            driveUrl: record.driveUrl,
+            driveFileName: record.driveFileName,
+            driveFolderId: record.driveFolderId,
+            driveFolderName: record.driveFolderName,
+          }
+        : null
+    );
+    setCloudSyncState('saved');
+    const firstId = record.deliverables['ficha-mandato']
+      ? 'ficha-mandato'
+      : Object.keys(record.deliverables)[0];
+    if (firstId) setActiveDeliverableId(firstId);
+    setSubView('document');
+    notify(
+      `Proyecto "${record.clientName}" cargado desde Firestore (${record.loadedCount}/16 etapas).`,
+      'success'
+    );
+  };
+
+  const handleLoadDriveMasterJson = (
+    masterObj: Record<string, unknown>,
+    driveLink: CloudMasterDriveLink,
+    cloudRecord?: CloudMasterProjectRecord | null
+  ) => {
+    skipNextScopeResetRef.current = true;
+    handleImportMasterJson(masterObj);
+    setActiveDriveLink(driveLink);
+    if (cloudRecord) {
+      setActiveCloudProjectId(cloudRecord.id);
+      setActiveMemberEmails(cloudRecord.memberEmails);
+      setCloudSyncState('saved');
+    } else {
+      setActiveCloudProjectId(null);
+      setCloudSyncState('idle');
+    }
+  };
+
+  const handleCloudSaved = (record: CloudMasterProjectRecord) => {
+    lastCloudSignatureRef.current = JSON.stringify({
+      clientContext,
+      deliverables: draftsByDeliverable,
+    });
+    setActiveCloudProjectId(record.id);
+    setActiveMemberEmails(record.memberEmails);
+    if (record.driveFileId) {
+      setActiveDriveLink({
+        driveFileId: record.driveFileId,
+        driveUrl: record.driveUrl,
+        driveFileName: record.driveFileName,
+        driveFolderId: record.driveFolderId,
+        driveFolderName: record.driveFolderName,
+      });
+    }
+    setCloudSyncState('saved');
+  };
+
+  const handleCloudDeleted = (deletedId: string) => {
+    if (activeCloudProjectId === deletedId) {
+      setActiveCloudProjectId(null);
+      setActiveDriveLink(null);
+      setActiveMemberEmails([]);
+      setCloudSyncState('idle');
+      lastCloudSignatureRef.current = '';
+    }
   };
 
   const handleSyncContextToDocument = () => {
@@ -765,6 +1070,100 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
     }
   };
 
+  const handleDownloadAllHtml = (silent = false) => {
+    if (orderedCatalogItems.length === 0) {
+      notify('No hay entregables cargados para exportar.', 'warning');
+      return;
+    }
+    const clientName = clientContext.crmCliente || clientContext.client || 'Proyecto Outside';
+    const owner = currentUserNombre || activeData.metadata?.owner || 'OUTSIDE CO.';
+    const html = buildAllOutsideDeliverablesHtml({
+      items: orderedCatalogItems.map((item) => ({
+        spec: item.spec,
+        stage: item.stage,
+        payload: item.payload,
+        frameworkStageLabel: item.stage.crmStageMatch,
+        crmMeta: {
+          cliente: clientName,
+          responsable: item.payload.metadata?.owner || owner,
+        },
+      })),
+      clientName,
+      horizon: clientContext.horizon,
+      sponsor: clientContext.sponsor,
+      owner,
+    });
+    const slug = clientName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40);
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug || 'outside'}-todos-los-entregables.html`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    if (!silent) {
+      notify(
+        `Dossier HTML descargado con ${orderedCatalogItems.length} entregables.`,
+        'success'
+      );
+    }
+  };
+
+  const handlePrintAllDocuments = () => {
+    if (orderedCatalogItems.length === 0) {
+      notify('No hay entregables cargados para imprimir.', 'warning');
+      return;
+    }
+
+    flushSync(() => {
+      setPrintAllActive(true);
+    });
+
+    let beforePrintFired = false;
+    const onBeforePrint = () => {
+      beforePrintFired = true;
+    };
+    const onAfterPrint = () => {
+      window.removeEventListener('afterprint', onAfterPrint);
+      setPrintAllActive(false);
+    };
+    window.addEventListener('beforeprint', onBeforePrint);
+    window.addEventListener('afterprint', onAfterPrint);
+    const startedAt = Date.now();
+
+    try {
+      window.print();
+    } catch {
+      beforePrintFired = false;
+    } finally {
+      window.removeEventListener('beforeprint', onBeforePrint);
+    }
+
+    const elapsedMs = Date.now() - startedAt;
+    const isEmbeddedIframe = window.self !== window.top;
+
+    if (!beforePrintFired && isEmbeddedIframe && elapsedMs < 120) {
+      window.removeEventListener('afterprint', onAfterPrint);
+      setPrintAllActive(false);
+      handleDownloadAllHtml(true);
+      notify(
+        `La vista previa integrada bloquea el diálogo de impresión. Se descargó el dossier HTML con los ${orderedCatalogItems.length} entregables; ábrelo y usa Ctrl/Cmd+P o "Imprimir / Guardar PDF".`,
+        'warning'
+      );
+    } else if (!beforePrintFired) {
+      window.setTimeout(() => {
+        window.removeEventListener('afterprint', onAfterPrint);
+        setPrintAllActive(false);
+      }, 1000);
+    }
+  };
+
   const navButtons: Array<{
     id: GeneratorSubView;
     label: string;
@@ -779,6 +1178,7 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
   const loadedCount = Object.keys(draftsByDeliverable).length;
 
   return (
+    <DeliverableCloudErrorBoundary>
     <div className="space-y-4 sm:space-y-5">
       {/* Unified CRM Module Header Card — Single source of controls (zero duplicates) */}
       <ModuleHeaderCard
@@ -789,41 +1189,22 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
           clientContext.client ? `Cliente: ${clientContext.client}` : 'Sin cliente definido'
         }${isCustomized ? ' · Borrador cargado' : ''}${
           loadedCount > 1 ? ` · ${loadedCount}/16 en proyecto` : ''
+        }${
+          activeCloudProjectId
+            ? cloudSyncState === 'saving'
+              ? ' · Sincronizando nube...'
+              : cloudSyncState === 'error'
+              ? ' · Error de sincronización'
+              : ' · Guardado en nube'
+            : ''
         }`}
         actions={
           <>
-            <div
-              className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] flex-wrap"
-              role="tablist"
-              aria-label="Vistas del generador"
-            >
-              {navButtons.map(({ id, label, Icon }) => {
-                const active = subView === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setSubView(id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                      active
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
             <button
               type="button"
               onClick={() => void handleGenerateWithAi()}
               disabled={isGenerating}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] text-xs font-semibold cursor-pointer disabled:opacity-60 transition whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] text-xs font-semibold cursor-pointer disabled:opacity-60 transition whitespace-nowrap shrink-0"
               title="Generar contenido del entregable con Gemini IA"
             >
               {isGenerating ? (
@@ -836,35 +1217,23 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
 
             <button
               type="button"
-              onClick={() => handleDownloadHtml()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] text-xs font-semibold cursor-pointer transition whitespace-nowrap"
-              title="Descargar archivo HTML"
-            >
-              <Download className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
-              <span>HTML</span>
-            </button>
-
-            <button
-              type="button"
               onClick={handlePrintDocument}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] text-xs font-semibold cursor-pointer transition whitespace-nowrap"
-              title="Imprimir o exportar a PDF"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] text-xs font-semibold cursor-pointer transition whitespace-nowrap shrink-0"
+              title="Imprimir o exportar a PDF el entregable actual"
             >
               <Printer className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
               <span>Imprimir</span>
             </button>
 
-            {isCustomized && (
-              <button
-                type="button"
-                onClick={handleResetDeliverable}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] text-xs font-semibold cursor-pointer transition whitespace-nowrap"
-                title="Restablecer ejemplo base o plantilla limpia"
-              >
-                <ArrowCounterclockwise className="w-3.5 h-3.5" />
-                <span>Restablecer</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handlePrintAllDocuments}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] text-xs font-semibold cursor-pointer transition whitespace-nowrap shrink-0"
+              title={`Imprimir los ${orderedCatalogItems.length} entregables del proyecto en un solo documento`}
+            >
+              <Files className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
+              <span>Imprimir Todo ({orderedCatalogItems.length})</span>
+            </button>
 
             <button
               type="button"
@@ -877,103 +1246,138 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
           </>
         }
         subToolbar={
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 text-xs">
-            <div className="space-y-1">
-              <label
-                htmlFor="gen-stage-select"
-                className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]"
+          <div className="space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div
+                className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] flex-wrap"
+                role="tablist"
+                aria-label="Vistas del generador"
               >
-                Etapa Framework
-              </label>
-              <select
-                id="gen-stage-select"
-                value={activeStage.id}
-                onChange={(e) => handleStageChange(e.target.value as StageId)}
-                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] focus:outline-none focus:border-[var(--border-strong)] cursor-pointer"
-              >
-                {OUTSIDE_STAGES.map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {st.code} · {st.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label
-                htmlFor="gen-deliverable-select"
-                className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]"
-              >
-                Entregable ({stageDeliverables.length})
-              </label>
-              <select
-                id="gen-deliverable-select"
-                value={activeSpec.id}
-                onChange={(e) => handleDeliverableChange(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] focus:outline-none focus:border-[var(--border-strong)] cursor-pointer"
-              >
-                {stageDeliverables.map((item) => {
-                  const tag = aiGeneratedMap[`${scopeKey}:${item.id}`]
-                    ? ' (IA)'
-                    : draftsByDeliverable[item.id]
-                    ? ' (Cargado)'
-                    : '';
+                {navButtons.map(({ id, label, Icon }) => {
+                  const active = subView === id;
                   return (
-                    <option key={item.id} value={item.id}>
-                      {item.code} · {item.title}
-                      {tag}
-                    </option>
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setSubView(id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{label}</span>
+                    </button>
                   );
                 })}
-              </select>
+              </div>
+
+              <p className="text-[11px] text-[var(--ink-secondary)] hidden lg:block truncate max-w-xl">
+                {activeSpec.purpose}
+              </p>
             </div>
 
-            <div className="space-y-1">
-              <label
-                htmlFor="gen-client-select"
-                className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]"
-              >
-                Cliente CRM
-              </label>
-              <select
-                id="gen-client-select"
-                value={clientContext.crmCliente || ''}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  hydrateFromClientAndProject(val);
-                  if (val) notify(`Contexto vinculado a "${val}".`, 'info');
-                }}
-                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] focus:outline-none focus:border-[var(--border-strong)] cursor-pointer"
-              >
-                <option value="">— Selección manual / Preset —</option>
-                {clientOptions.map((empresa) => (
-                  <option key={empresa} value={empresa}>
-                    {empresa}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+              <div className="space-y-1">
+                <label
+                  htmlFor="gen-stage-select"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]"
+                >
+                  Etapa Framework
+                </label>
+                <select
+                  id="gen-stage-select"
+                  value={activeStage.id}
+                  onChange={(e) => handleStageChange(e.target.value as StageId)}
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] focus:outline-none focus:border-[var(--border-strong)] cursor-pointer"
+                >
+                  {OUTSIDE_STAGES.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.code} · {st.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            <div className="space-y-1">
-              <label
-                htmlFor="gen-project-select"
-                className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]"
-              >
-                Proyecto CRM
-              </label>
-              <select
-                id="gen-project-select"
-                value={clientContext.crmProyectoId || ''}
-                onChange={(e) => handleSelectProject(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] focus:outline-none focus:border-[var(--border-strong)] cursor-pointer"
-              >
-                <option value="">— Sin proyecto específico —</option>
-                {filteredProjects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.id} · {p.iniciativa}
-                  </option>
-                ))}
-              </select>
+              <div className="space-y-1">
+                <label
+                  htmlFor="gen-deliverable-select"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]"
+                >
+                  Entregable ({stageDeliverables.length})
+                </label>
+                <select
+                  id="gen-deliverable-select"
+                  value={activeSpec.id}
+                  onChange={(e) => handleDeliverableChange(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] focus:outline-none focus:border-[var(--border-strong)] cursor-pointer"
+                >
+                  {stageDeliverables.map((item) => {
+                    const tag = aiGeneratedMap[`${scopeKey}:${item.id}`]
+                      ? ' (IA)'
+                      : draftsByDeliverable[item.id]
+                      ? ' (Cargado)'
+                      : '';
+                    return (
+                      <option key={item.id} value={item.id}>
+                        {item.code} · {item.title}
+                        {tag}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="gen-client-select"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]"
+                >
+                  Cliente CRM
+                </label>
+                <select
+                  id="gen-client-select"
+                  value={clientContext.crmCliente || ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    hydrateFromClientAndProject(val);
+                    if (val) notify(`Contexto vinculado a "${val}".`, 'info');
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] focus:outline-none focus:border-[var(--border-strong)] cursor-pointer"
+                >
+                  <option value="">— Selección manual / Preset —</option>
+                  {clientOptions.map((empresa) => (
+                    <option key={empresa} value={empresa}>
+                      {empresa}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="gen-project-select"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]"
+                >
+                  Proyecto CRM
+                </label>
+                <select
+                  id="gen-project-select"
+                  value={clientContext.crmProyectoId || ''}
+                  onChange={(e) => handleSelectProject(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--ink-primary)] focus:outline-none focus:border-[var(--border-strong)] cursor-pointer"
+                >
+                  <option value="">— Sin proyecto específico —</option>
+                  {filteredProjects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.id} · {p.iniciativa}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
         }
@@ -989,7 +1393,7 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
       )}
 
       {/* Main Content Area — Natively styled to CRM Light/Dark theme */}
-      <div className="min-w-0">
+      <div className={printAllActive ? 'min-w-0 print:hidden' : 'min-w-0'}>
         {subView === 'document' && (
           <DocumentCanvas
             spec={activeSpec}
@@ -1020,6 +1424,10 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
             onChangeContext={setClientContext}
             onSyncContextToDocument={handleSyncContextToDocument}
             onImportMasterJson={handleImportMasterJson}
+            onOpenCloudDriveManager={(tab) => {
+              setCloudDriveModalTab(tab);
+              setCloudDriveModalOpen(true);
+            }}
             onNotify={(msg) => notify(msg, 'info')}
           />
         )}
@@ -1029,9 +1437,17 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
             spec={activeSpec}
             stage={activeStage}
             currentData={activeData}
+            isCustomized={isCustomized}
+            cloudProjectActive={Boolean(activeCloudProjectId)}
+            cloudSyncState={cloudSyncState}
             onApplyJson={handleApplyJson}
             onImportMasterJson={handleImportMasterJson}
             onExportMasterJson={handleExportMasterJson}
+            onResetDeliverable={handleResetDeliverable}
+            onOpenCloudDriveManager={(tab) => {
+              setCloudDriveModalTab(tab);
+              setCloudDriveModalOpen(true);
+            }}
             onNotify={(msg) => notify(msg, 'info')}
           />
         )}
@@ -1040,6 +1456,70 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
           <MethodologySpecView spec={activeSpec} stage={activeStage} />
         )}
       </div>
+
+      {/* Consolidated Print-All View (rendered into print DOM only when Imprimir Todo is active) */}
+      {printAllActive && (
+        <div className="hidden print:block space-y-8">
+          <SemanticCard
+            accent="indigo"
+            className="hero-card p-6 sm:p-8 print-break-inside-avoid space-y-4"
+          >
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-indigo-600 dark:text-[#BFB2EA]">
+              <span>DOSSIER CONSOLIDADO · FRAMEWORK OUTSIDE V2.2</span>
+              {clientContext.horizon && (
+                <>
+                  <span aria-hidden="true" className="text-[var(--ink-muted)]">
+                    ·
+                  </span>
+                  <span className="text-emerald-700 dark:text-emerald-400">
+                    {clientContext.horizon}
+                  </span>
+                </>
+              )}
+            </div>
+
+            <h2 className="font-extrabold text-xl sm:text-3xl leading-tight text-[var(--ink-primary)] tracking-tight">
+              Compendio de Entregables: {clientContext.crmCliente || clientContext.client || 'Proyecto Outside'}
+            </h2>
+
+            <p className="text-xs sm:text-sm text-[var(--ink-secondary)] leading-relaxed">
+              Impresión continua de los {orderedCatalogItems.length} entregables del proyecto ordenados por etapa metodológica.
+            </p>
+
+            <div className="pt-4 border-t border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              {orderedCatalogItems.map((item) => (
+                <div
+                  key={`toc-${item.spec.id}`}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--bg-well)] border border-[var(--border-subtle)]"
+                >
+                  <div className="min-w-0">
+                    <span className="font-mono font-bold text-indigo-600 dark:text-[#BFB2EA] mr-1.5">
+                      {item.stage.code} · {item.spec.code}
+                    </span>
+                    <span className="font-semibold text-[var(--ink-primary)]">
+                      {item.spec.title}
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono text-[var(--ink-muted)] shrink-0">
+                    {item.spec.version}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </SemanticCard>
+
+          {orderedCatalogItems.map((item) => (
+            <article key={`print-all-${item.spec.id}`} className="print-page-break">
+              <DocumentCanvas
+                spec={item.spec}
+                stage={item.stage}
+                data={item.payload}
+                onIncludeKpi={handleIncludeKpiFromCatalog}
+              />
+            </article>
+          ))}
+        </div>
+      )}
 
       {/* Save to Google Drive & CRM Modal */}
       <SaveGeneratedDeliverableModal
@@ -1065,6 +1545,30 @@ export const DeliverableGeneratorWorkspace: React.FC<DeliverableGeneratorWorkspa
           onSavedToDocuments?.(saved);
         }}
       />
+
+      {/* Firestore Cloud & Client Drive Folder Master JSON Manager */}
+      <MasterCloudDriveModal
+        open={cloudDriveModalOpen}
+        initialTab={cloudDriveModalTab}
+        onClose={() => setCloudDriveModalOpen(false)}
+        clientContext={clientContext}
+        draftsByDeliverable={draftsByDeliverable}
+        projectDriveUrl={activeProjectDriveUrl}
+        isAuthenticated={isAuthenticated}
+        hasWorkspaceToken={hasWorkspaceToken}
+        isAdmin={isAdmin}
+        activeCloudProjectId={activeCloudProjectId}
+        activeDriveLink={activeDriveLink}
+        activeMemberEmails={activeMemberEmails}
+        onReconnectWorkspace={onReconnectWorkspace}
+        onWorkspaceAuthExpired={onWorkspaceAuthExpired}
+        onLoadCloudRecord={handleLoadCloudRecord}
+        onLoadDriveMasterJson={handleLoadDriveMasterJson}
+        onCloudSaved={handleCloudSaved}
+        onCloudDeleted={handleCloudDeleted}
+        onNotify={notify}
+      />
     </div>
+    </DeliverableCloudErrorBoundary>
   );
 };

@@ -1,8 +1,11 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import {
+  ArrowCounterclockwise,
   BoxArrowUpRight,
   Check,
   Clipboard,
+  Cloud,
+  CloudCheck,
   Download,
   FolderSymlink,
   Magic,
@@ -15,9 +18,14 @@ interface JsonEditorViewProps {
   spec: DeliverableSpec;
   stage: OutsideStage;
   currentData: DeliverablePayload;
+  isCustomized?: boolean;
+  cloudProjectActive?: boolean;
+  cloudSyncState?: 'idle' | 'saving' | 'saved' | 'error';
   onApplyJson: (next: DeliverablePayload) => void;
   onImportMasterJson: (masterObj: Record<string, unknown>) => void;
   onExportMasterJson: () => void;
+  onResetDeliverable?: () => void;
+  onOpenCloudDriveManager?: (tab: 'cloud' | 'drive') => void;
   onNotify: (message: string) => void;
 }
 
@@ -25,9 +33,14 @@ export function JsonEditorView({
   spec,
   stage,
   currentData,
+  isCustomized = false,
+  cloudProjectActive = false,
+  cloudSyncState = 'idle',
   onApplyJson,
   onImportMasterJson,
   onExportMasterJson,
+  onResetDeliverable,
+  onOpenCloudDriveManager,
   onNotify,
 }: JsonEditorViewProps) {
   const [draft, setDraft] = useState(() => JSON.stringify(currentData, null, 2));
@@ -164,10 +177,42 @@ export function JsonEditorView({
             <span>Exportar Maestro</span>
           </button>
 
+          {onOpenCloudDriveManager && (
+            <button
+              type="button"
+              onClick={() => onOpenCloudDriveManager('cloud')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition whitespace-nowrap ${
+                cloudProjectActive && cloudSyncState === 'saved'
+                  ? 'bg-emerald-500/12 hover:bg-emerald-500/20 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-indigo-500/12 hover:bg-indigo-500/22 border-indigo-500/35 text-indigo-700 dark:text-[#BFB2EA]'
+              }`}
+              title="Guardar o abrir JSON Maestro directamente en Firestore o carpeta del cliente en Drive"
+            >
+              {cloudProjectActive && cloudSyncState === 'saved' ? (
+                <CloudCheck className="w-3.5 h-3.5" />
+              ) : (
+                <Cloud className="w-3.5 h-3.5" />
+              )}
+              <span>Nube & Drive</span>
+            </button>
+          )}
+
+          {isCustomized && onResetDeliverable && (
+            <button
+              type="button"
+              onClick={onResetDeliverable}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer transition whitespace-nowrap"
+              title="Restablecer este entregable al ejemplo base o plantilla limpia"
+            >
+              <ArrowCounterclockwise className="w-3.5 h-3.5" />
+              <span>Restablecer</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleFormat}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] cursor-pointer transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] cursor-pointer transition whitespace-nowrap"
           >
             <Magic className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
             <span>Formatear</span>
@@ -176,7 +221,7 @@ export function JsonEditorView({
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] cursor-pointer transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] cursor-pointer transition whitespace-nowrap"
           >
             {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Clipboard className="w-3.5 h-3.5" />}
             <span>{copied ? 'Copiado' : 'Copiar'}</span>
@@ -185,7 +230,7 @@ export function JsonEditorView({
           <button
             type="button"
             onClick={handleDownload}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] cursor-pointer transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-well)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--ink-primary)] cursor-pointer transition whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5 text-indigo-600 dark:text-[#BFB2EA]" />
             <span>Descargar .json</span>

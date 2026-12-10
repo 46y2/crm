@@ -1,6 +1,61 @@
-import type { WeatherTodayInfo } from '../types.ts';
+import type { WeatherForecastDay, WeatherTodayInfo } from '../types.ts';
 
 const GMP_ATTRIBUTION_ID = 'gmp_mcp_codeassist_v1_aistudio';
+
+const CARDINAL_ES: Record<string, string> = {
+  NORTH: 'N',
+  NORTH_NORTHEAST: 'NNE',
+  NORTHEAST: 'NE',
+  EAST_NORTHEAST: 'ENE',
+  EAST: 'E',
+  EAST_SOUTHEAST: 'ESE',
+  SOUTHEAST: 'SE',
+  SOUTH_SOUTHEAST: 'SSE',
+  SOUTH: 'S',
+  SOUTH_SOUTHWEST: 'SSO',
+  SOUTHWEST: 'SO',
+  WEST_SOUTHWEST: 'OSO',
+  WEST: 'O',
+  WEST_NORTHWEST: 'ONO',
+  NORTHWEST: 'NO',
+  NORTH_NORTHWEST: 'NNO',
+};
+
+function formatWindCardinal(cardinal?: string): string | undefined {
+  const key = String(cardinal || '').toUpperCase().trim();
+  if (!key) return undefined;
+  return CARDINAL_ES[key] || key.slice(0, 3);
+}
+
+function formatForecastDayInfo(
+  displayDate: { year?: number; month?: number; day?: number } | undefined,
+  index: number
+): { dateIso: string; dayLabel: string } {
+  const y = Number(displayDate?.year);
+  const m = Number(displayDate?.month);
+  const d = Number(displayDate?.day);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d) || y < 2000) {
+    return {
+      dateIso: `day-${index}`,
+      dayLabel: index === 0 ? 'Hoy' : index === 1 ? 'Mañana' : `Día ${index + 1}`,
+    };
+  }
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const dateIso = `${y}-${pad(m)}-${pad(d)}`;
+  if (index === 0) return { dateIso, dayLabel: 'Hoy' };
+  if (index === 1) return { dateIso, dayLabel: 'Mañana' };
+  const utcDate = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  const raw = utcDate.toLocaleDateString('es-CL', {
+    weekday: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+  const formatted = raw.replace(/\./g, '').trim();
+  return {
+    dateIso,
+    dayLabel: formatted.charAt(0).toUpperCase() + formatted.slice(1),
+  };
+}
 
 const WEATHER_TYPE_ES: Record<string, string> = {
   CLEAR: 'Despejado',
@@ -418,7 +473,7 @@ export async function fetchTodayWeatherServer(params: {
 
   const roundedLat = lat.toFixed(2);
   const roundedLng = lng.toFixed(2);
-  const cacheKey = `${roundedLat},${roundedLng}`;
+  const cacheKey = `v2:${roundedLat},${roundedLng}`;
   const cached = weatherCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return { ...cached.value, locationLabel };
@@ -436,7 +491,8 @@ export async function fetchTodayWeatherServer(params: {
   dailyUrl.searchParams.set('key', apiKey);
   dailyUrl.searchParams.set('location.latitude', String(lat));
   dailyUrl.searchParams.set('location.longitude', String(lng));
-  dailyUrl.searchParams.set('days', '1');
+  dailyUrl.searchParams.set('days', '5');
+  dailyUrl.searchParams.set('pageSize', '5');
 
   const currentUrl = new URL('https://weather.googleapis.com/v1/currentConditions:lookup');
   currentUrl.searchParams.set('key', apiKey);
@@ -459,25 +515,31 @@ export async function fetchTodayWeatherServer(params: {
     throw new WeatherServiceError('No se pudo conectar con Google Weather API.', 502);
   }
 
+  interface RawDaySegmentForecast {
+    weatherCondition?: {
+      type?: string;
+      iconBaseUri?: string;
+      description?: { text?: string };
+    };
+    relativeHumidity?: number;
+    uvIndex?: number;
+    precipitation?: {
+      probability?: { percent?: number; type?: string };
+    };
+    wind?: {
+      direction?: { degrees?: number; cardinal?: string };
+      speed?: { value?: number; unit?: string };
+    };
+  }
+
   const dailyResp = dailySettled.value;
   const dailyJson = (await dailyResp.json().catch(() => ({}))) as {
     forecastDays?: Array<{
+      displayDate?: { year?: number; month?: number; day?: number };
       maxTemperature?: { degrees?: number };
       minTemperature?: { degrees?: number };
-      daytimeForecast?: {
-        weatherCondition?: {
-          type?: string;
-          iconBaseUri?: string;
-          description?: { text?: string };
-        };
-      };
-      nighttimeForecast?: {
-        weatherCondition?: {
-          type?: string;
-          iconBaseUri?: string;
-          description?: { text?: string };
-        };
-      };
+      daytimeForecast?: RawDaySegmentForecast;
+      nighttimeForecast?: RawDaySegmentForecast;
     }>;
     error?: { message?: string; status?: string };
   };
@@ -498,6 +560,12 @@ export async function fetchTodayWeatherServer(params: {
   }
 
   let currentTempC: number | undefined;
+  let feelsLikeC: number | undefined;
+  let humidityPct: number | undefined;
+  let precipitationChancePct: number | undefined;
+  let windSpeedKmh: number | undefined;
+  let windDirectionCardinal: string | undefined;
+  let uvIndex: number | undefined;
   let currentCondition:
     | { type?: string; iconBaseUri?: string; description?: { text?: string } }
     | undefined;
@@ -508,6 +576,16 @@ export async function fetchTodayWeatherServer(params: {
     const cJson = (await cResp.json().catch(() => ({}))) as {
       isDaytime?: boolean;
       temperature?: { degrees?: number };
+      feelsLikeTemperature?: { degrees?: number };
+      relativeHumidity?: number;
+      uvIndex?: number;
+      precipitation?: {
+        probability?: { percent?: number };
+      };
+      wind?: {
+        direction?: { cardinal?: string };
+        speed?: { value?: number };
+      };
       weatherCondition?: { type?: string; iconBaseUri?: string; description?: { text?: string } };
     };
     if (isQuotaError(cResp.status, cJson)) {
@@ -521,6 +599,24 @@ export async function fetchTodayWeatherServer(params: {
       if (typeof cJson.temperature?.degrees === 'number') {
         currentTempC = Math.round(cJson.temperature.degrees);
       }
+      if (typeof cJson.feelsLikeTemperature?.degrees === 'number') {
+        feelsLikeC = Math.round(cJson.feelsLikeTemperature.degrees);
+      }
+      if (typeof cJson.relativeHumidity === 'number') {
+        humidityPct = Math.round(cJson.relativeHumidity);
+      }
+      if (typeof cJson.precipitation?.probability?.percent === 'number') {
+        precipitationChancePct = Math.round(cJson.precipitation.probability.percent);
+      }
+      if (typeof cJson.wind?.speed?.value === 'number') {
+        windSpeedKmh = Math.round(cJson.wind.speed.value);
+      }
+      if (cJson.wind?.direction?.cardinal) {
+        windDirectionCardinal = formatWindCardinal(cJson.wind.direction.cardinal);
+      }
+      if (typeof cJson.uvIndex === 'number') {
+        uvIndex = Math.round(cJson.uvIndex);
+      }
       if (typeof cJson.isDaytime === 'boolean') {
         isDaytime = cJson.isDaytime;
       }
@@ -530,15 +626,70 @@ export async function fetchTodayWeatherServer(params: {
     }
   }
 
+  const forecastDays: WeatherForecastDay[] = dailyJson.forecastDays.slice(0, 5).map((dayItem, idx) => {
+    const { dateIso, dayLabel } = formatForecastDayInfo(dayItem.displayDate, idx);
+    const primarySeg =
+      idx === 0 && isDaytime === false
+        ? dayItem.nighttimeForecast || dayItem.daytimeForecast
+        : dayItem.daytimeForecast || dayItem.nighttimeForecast;
+    const altSeg =
+      primarySeg === dayItem.daytimeForecast
+        ? dayItem.nighttimeForecast
+        : dayItem.daytimeForecast;
+
+    const cond = primarySeg?.weatherCondition || altSeg?.weatherCondition;
+    const dayRain = primarySeg?.precipitation?.probability?.percent;
+    const nightRain = altSeg?.precipitation?.probability?.percent;
+    const bestRain =
+      typeof dayRain === 'number' || typeof nightRain === 'number'
+        ? Math.max(Number(dayRain ?? 0), Number(nightRain ?? 0))
+        : undefined;
+
+    const hum = primarySeg?.relativeHumidity ?? altSeg?.relativeHumidity;
+    const windVal = primarySeg?.wind?.speed?.value ?? altSeg?.wind?.speed?.value;
+    const windDir = primarySeg?.wind?.direction?.cardinal ?? altSeg?.wind?.direction?.cardinal;
+
+    return {
+      dateIso,
+      dayLabel,
+      conditionType: String(cond?.type || 'CLEAR'),
+      description: translateWeatherType(cond?.type, cond?.description?.text),
+      maxTempC: Math.round(Number(dayItem.maxTemperature?.degrees ?? currentTempC ?? 0)),
+      minTempC: Math.round(Number(dayItem.minTemperature?.degrees ?? currentTempC ?? 0)),
+      ...(bestRain !== undefined ? { precipitationChancePct: Math.round(bestRain) } : {}),
+      ...(typeof hum === 'number' ? { humidityPct: Math.round(hum) } : {}),
+      ...(typeof windVal === 'number' ? { windSpeedKmh: Math.round(windVal) } : {}),
+      ...(windDir ? { windDirectionCardinal: formatWindCardinal(windDir) } : {}),
+    };
+  });
+
   const today = dailyJson.forecastDays[0];
-  const fallbackCond =
+  const todaySegment =
     isDaytime === false
-      ? today.nighttimeForecast?.weatherCondition || today.daytimeForecast?.weatherCondition
-      : today.daytimeForecast?.weatherCondition || today.nighttimeForecast?.weatherCondition;
-  const activeCond = currentCondition || fallbackCond;
+      ? today.nighttimeForecast || today.daytimeForecast
+      : today.daytimeForecast || today.nighttimeForecast;
+  const activeCond = currentCondition || todaySegment?.weatherCondition;
 
   const maxTempC = Math.round(Number(today.maxTemperature?.degrees ?? currentTempC ?? 0));
   const minTempC = Math.round(Number(today.minTemperature?.degrees ?? currentTempC ?? 0));
+
+  const resolvedHumidity =
+    humidityPct ??
+    (typeof todaySegment?.relativeHumidity === 'number'
+      ? Math.round(todaySegment.relativeHumidity)
+      : undefined);
+  const resolvedRainChance =
+    precipitationChancePct ?? forecastDays[0]?.precipitationChancePct;
+  const resolvedWindSpeed =
+    windSpeedKmh ??
+    (typeof todaySegment?.wind?.speed?.value === 'number'
+      ? Math.round(todaySegment.wind.speed.value)
+      : undefined);
+  const resolvedWindCardinal =
+    windDirectionCardinal ?? formatWindCardinal(todaySegment?.wind?.direction?.cardinal);
+  const resolvedUv =
+    uvIndex ??
+    (typeof todaySegment?.uvIndex === 'number' ? Math.round(todaySegment.uvIndex) : undefined);
 
   const weatherInfo: WeatherTodayInfo = {
     locationLabel,
@@ -549,8 +700,15 @@ export async function fetchTodayWeatherServer(params: {
     maxTempC,
     minTempC,
     ...(currentTempC !== undefined ? { currentTempC } : {}),
+    ...(feelsLikeC !== undefined ? { feelsLikeC } : {}),
+    ...(resolvedHumidity !== undefined ? { humidityPct: resolvedHumidity } : {}),
+    ...(resolvedRainChance !== undefined ? { precipitationChancePct: resolvedRainChance } : {}),
+    ...(resolvedWindSpeed !== undefined ? { windSpeedKmh: resolvedWindSpeed } : {}),
+    ...(resolvedWindCardinal ? { windDirectionCardinal: resolvedWindCardinal } : {}),
+    ...(resolvedUv !== undefined ? { uvIndex: resolvedUv } : {}),
     ...(isDaytime !== undefined ? { isDaytime } : {}),
     ...(activeCond?.iconBaseUri ? { iconBaseUri: activeCond.iconBaseUri } : {}),
+    forecastDays,
     updatedAt: new Date().toISOString(),
   };
 

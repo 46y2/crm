@@ -107,8 +107,8 @@ export const ModuleHeaderCard: React.FC<ModuleHeaderCardProps> = ({
 }) => {
   return (
     <SemanticCard accent={accent} className={`p-4 sm:p-5 space-y-3.5 ${className}`}>
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-start xl:items-center justify-between gap-x-6 gap-y-3">
+        <div className="flex-1 min-w-[260px]">
           <h2 className="text-sm sm:text-base font-bold text-[var(--ink-primary)] tracking-tight leading-snug">
             {title}
           </h2>
@@ -117,7 +117,7 @@ export const ModuleHeaderCard: React.FC<ModuleHeaderCardProps> = ({
           </p>
         </div>
         {actions && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             {actions}
           </div>
         )}

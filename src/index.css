@@ -262,6 +262,30 @@
   border-radius: 6px;
 }
 
+/* Rotating 3D flip weather widget */
+.weather-flip-scene {
+  perspective: 700px;
+}
+
+.weather-flip-card {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.weather-flip-card.is-flipped {
+  transform: rotateX(180deg);
+}
+
+.weather-flip-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.weather-flip-face-back {
+  transform: rotateX(180deg);
+}
+
 @media print {
   @page {
     size: A4 portrait;
@@ -282,6 +306,11 @@
 
   .print-only-header {
     display: flex !important;
+  }
+
+  .print-page-break {
+    break-before: page;
+    page-break-before: always;
   }
 
   .print-break-inside-avoid {
